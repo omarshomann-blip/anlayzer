@@ -1,0 +1,657 @@
+{
+  "jobId": "job_1797528881473_df0bqm",
+  "positions": [
+    {
+      "index": 0,
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "eval": 0.38,
+      "cp": 38,
+      "mate": null,
+      "winPercent": 53.49,
+      "bestMove": "e2e4",
+      "pv": [
+        "e2e4",
+        "c7c5",
+        "b1c3",
+        "e7e6",
+        "g1f3"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 1,
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "eval": 0.39,
+      "cp": 39,
+      "mate": null,
+      "winPercent": 53.58,
+      "bestMove": "c7c5",
+      "pv": [
+        "c7c5",
+        "g1f3",
+        "b8c6",
+        "d2d4",
+        "c5d4"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 2,
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "eval": 0.34,
+      "cp": 34,
+      "mate": null,
+      "winPercent": 53.13,
+      "bestMove": "g1f3",
+      "pv": [
+        "g1f3",
+        "b8c6",
+        "d2d4",
+        "e5d4",
+        "f3d4"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 3,
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+      "eval": 0.38,
+      "cp": 38,
+      "mate": null,
+      "winPercent": 53.49,
+      "bestMove": "b8c6",
+      "pv": [
+        "b8c6",
+        "d2d4",
+        "e5d4",
+        "f3d4",
+        "g8f6"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 4,
+      "fen": "rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+      "eval": 0.48,
+      "cp": 48,
+      "mate": null,
+      "winPercent": 54.41,
+      "bestMove": "d2d4",
+      "pv": [
+        "d2d4",
+        "e5d4",
+        "f3d4",
+        "g8f6",
+        "b1c3"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 5,
+      "fen": "rnbqkbnr/ppp2ppp/3p4/4p3/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
+      "eval": 0.59,
+      "cp": 59,
+      "mate": null,
+      "winPercent": 55.41,
+      "bestMove": "g8f6",
+      "pv": [
+        "g8f6",
+        "d4e5",
+        "f6e4",
+        "c1e3",
+        "c8e6",
+        "f1d3"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "e5d4",
+        "f3d4",
+        "g8f6",
+        "b1c3"
+      ]
+    },
+    {
+      "index": 6,
+      "fen": "rn1qkbnr/ppp2ppp/3p4/4p3/3PP1b1/5N2/PPP2PPP/RNBQKB1R w KQkq - 1 4",
+      "eval": 1.17,
+      "cp": 117,
+      "mate": null,
+      "winPercent": 60.61,
+      "bestMove": "c1e3",
+      "pv": [
+        "c1e3",
+        "e5d4",
+        "d1d4",
+        "b8c6",
+        "d4d2"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 7,
+      "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P1b1/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 4",
+      "eval": 0.92,
+      "cp": 92,
+      "mate": null,
+      "winPercent": 58.39,
+      "bestMove": "b8d7",
+      "pv": [
+        "b8d7",
+        "e5d6",
+        "f8d6",
+        "h2h3",
+        "g4h5"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 8,
+      "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P3/5b2/PPP2PPP/RNBQKB1R w KQkq - 0 5",
+      "eval": 1.33,
+      "cp": 133,
+      "mate": null,
+      "winPercent": 62.0,
+      "bestMove": "d1f3",
+      "pv": [
+        "d1f3",
+        "d6e5",
+        "f3b3",
+        "b8d7",
+        "c1e3"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 9,
+      "fen": "rn1qkbnr/ppp2ppp/3p4/4P3/4P3/5Q2/PPP2PPP/RNB1KB1R b KQkq - 0 5",
+      "eval": 1.41,
+      "cp": 141,
+      "mate": null,
+      "winPercent": 62.7,
+      "bestMove": "d6e5",
+      "pv": [
+        "d6e5",
+        "f3b3",
+        "b8d7",
+        "c1e3",
+        "f8c5"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 10,
+      "fen": "rn1qkbnr/ppp2ppp/8/4p3/4P3/5Q2/PPP2PPP/RNB1KB1R w KQkq - 0 6",
+      "eval": 1.43,
+      "cp": 143,
+      "mate": null,
+      "winPercent": 62.87,
+      "bestMove": "f1c4",
+      "pv": [
+        "f1c4",
+        "d8f6",
+        "f3h3",
+        "b8d7",
+        "b1c3"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 11,
+      "fen": "rn1qkbnr/ppp2ppp/8/4p3/2B1P3/5Q2/PPP2PPP/RNB1K2R b KQkq - 1 6",
+      "eval": 1.13,
+      "cp": 113,
+      "mate": null,
+      "winPercent": 60.25,
+      "bestMove": "d8f6",
+      "pv": [
+        "d8f6",
+        "f3b3",
+        "b8d7",
+        "b3b7",
+        "a8b8",
+        "b7a6"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "d8d7",
+        "f3b3",
+        "c7c6",
+        "c1e3"
+      ]
+    },
+    {
+      "index": 12,
+      "fen": "rn1qkb1r/ppp2ppp/5n2/4p3/2B1P3/5Q2/PPP2PPP/RNB1K2R w KQkq - 2 7",
+      "eval": 2.31,
+      "cp": 231,
+      "mate": null,
+      "winPercent": 70.07,
+      "bestMove": "f3b3",
+      "pv": [
+        "f3b3",
+        "f8c5",
+        "c4f7",
+        "e8f8",
+        "f7d5"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 13,
+      "fen": "rn1qkb1r/ppp2ppp/5n2/4p3/2B1P3/1Q6/PPP2PPP/RNB1K2R b KQkq - 3 7",
+      "eval": 2.38,
+      "cp": 238,
+      "mate": null,
+      "winPercent": 70.61,
+      "bestMove": "d8d7",
+      "pv": [
+        "d8d7",
+        "b3b7",
+        "f8c5",
+        "c4b5",
+        "c7c6"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 14,
+      "fen": "rn2kb1r/ppp1qppp/5n2/4p3/2B1P3/1Q6/PPP2PPP/RNB1K2R w KQkq - 4 8",
+      "eval": 2.48,
+      "cp": 248,
+      "mate": null,
+      "winPercent": 71.36,
+      "bestMove": "b3b7",
+      "pv": [
+        "b3b7",
+        "e7b4",
+        "b7b4",
+        "f8b4",
+        "c1d2"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 15,
+      "fen": "rn2kb1r/ppp1qppp/5n2/4p3/2B1P3/1QN5/PPP2PPP/R1B1K2R b KQkq - 5 8",
+      "eval": 2.55,
+      "cp": 255,
+      "mate": null,
+      "winPercent": 71.89,
+      "bestMove": "c7c6",
+      "pv": [
+        "c7c6",
+        "c1g5",
+        "b8a6",
+        "g5f6",
+        "g7f6"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 16,
+      "fen": "rn2kb1r/pp2qppp/2p2n2/4p3/2B1P3/1QN5/PPP2PPP/R1B1K2R w KQkq - 0 9",
+      "eval": 2.55,
+      "cp": 255,
+      "mate": null,
+      "winPercent": 71.89,
+      "bestMove": "c1g5",
+      "pv": [
+        "c1g5",
+        "b8a6",
+        "c4a6",
+        "b7a6",
+        "e1g1"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 17,
+      "fen": "rn2kb1r/pp2qppp/2p2n2/4p1B1/2B1P3/1QN5/PPP2PPP/R3K2R b KQkq - 1 9",
+      "eval": 2.45,
+      "cp": 245,
+      "mate": null,
+      "winPercent": 71.14,
+      "bestMove": "b8a6",
+      "pv": [
+        "b8a6",
+        "c4a6",
+        "b7a6",
+        "e1g1",
+        "e7b4",
+        "f1d1"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "e8d8",
+        "c4f7",
+        "d8c7",
+        "e1c1"
+      ]
+    },
+    {
+      "index": 18,
+      "fen": "rn2kb1r/p3qppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10",
+      "eval": 3.37,
+      "cp": 337,
+      "mate": null,
+      "winPercent": 77.57,
+      "bestMove": "c3b5",
+      "pv": [
+        "c3b5",
+        "e7b4",
+        "b3b4",
+        "f8b4",
+        "c2c3"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 19,
+      "fen": "rn2kb1r/p3qppp/2p2n2/1N2p1B1/2B1P3/1Q6/PPP2PPP/R3K2R b KQkq - 0 10",
+      "eval": 3.62,
+      "cp": 362,
+      "mate": null,
+      "winPercent": 79.13,
+      "bestMove": "e7b4",
+      "pv": [
+        "e7b4",
+        "b3b4",
+        "f8b4",
+        "c2c3",
+        "c6b5",
+        "c4b5"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "b8a6",
+        "e1c1",
+        "a6c5",
+        "b3c3"
+      ]
+    },
+    {
+      "index": 20,
+      "fen": "rn2kb1r/p3qppp/5n2/1p2p1B1/2B1P3/1Q6/PPP2PPP/R3K2R w KQkq - 0 11",
+      "eval": 4.79,
+      "cp": 479,
+      "mate": null,
+      "winPercent": 85.37,
+      "bestMove": "c4b5",
+      "pv": [
+        "c4b5",
+        "b8d7",
+        "e1c1",
+        "a8d8",
+        "d1d7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 21,
+      "fen": "rn2kb1r/p3qppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/R3K2R b KQkq - 0 11",
+      "eval": 5.0,
+      "cp": 500,
+      "mate": null,
+      "winPercent": 86.31,
+      "bestMove": "e8d8",
+      "pv": [
+        "e8d8",
+        "e1c1",
+        "d8c8",
+        "d1d3",
+        "e7c7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 22,
+      "fen": "r3kb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/R3K2R w KQkq - 1 12",
+      "eval": 5.13,
+      "cp": 513,
+      "mate": null,
+      "winPercent": 86.86,
+      "bestMove": "e1c1",
+      "pv": [
+        "e1c1",
+        "e7c5",
+        "g5f6",
+        "f8d6",
+        "f6g7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 23,
+      "fen": "r3kb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R b kq - 2 12",
+      "eval": 5.43,
+      "cp": 543,
+      "mate": null,
+      "winPercent": 88.07,
+      "bestMove": "e7c5",
+      "pv": [
+        "e7c5",
+        "g5f6",
+        "f8d6",
+        "b5d7",
+        "e8d7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 24,
+      "fen": "3rkb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R w k - 3 13",
+      "eval": 5.07,
+      "cp": 507,
+      "mate": null,
+      "winPercent": 86.61,
+      "bestMove": "d1d7",
+      "pv": [
+        "d1d7",
+        "d8d7",
+        "h1d1",
+        "e7c5",
+        "g5f6"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 25,
+      "fen": "3rkb1r/p2Rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R b k - 0 13",
+      "eval": 5.28,
+      "cp": 528,
+      "mate": null,
+      "winPercent": 87.48,
+      "bestMove": "f6d7",
+      "pv": [
+        "f6d7",
+        "g5e7",
+        "f8e7",
+        "b5d7",
+        "e8d7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 26,
+      "fen": "4kb1r/p2rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2K4R w k - 0 14",
+      "eval": 5.66,
+      "cp": 566,
+      "mate": null,
+      "winPercent": 88.93,
+      "bestMove": "h1d1",
+      "pv": [
+        "h1d1",
+        "e7c5",
+        "g5f6",
+        "f8d6",
+        "b5d7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 27,
+      "fen": "4kb1r/p2rqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 1 14",
+      "eval": 5.57,
+      "cp": 557,
+      "mate": null,
+      "winPercent": 88.6,
+      "bestMove": "e7c5",
+      "pv": [
+        "e7c5",
+        "g5f6",
+        "f8d6",
+        "b5d7",
+        "e8d7"
+      ],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    },
+    {
+      "index": 28,
+      "fen": "4kb1r/p2r1ppp/4qn2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 2 15",
+      "eval": 8.81,
+      "cp": 881,
+      "mate": null,
+      "winPercent": 96.25,
+      "bestMove": "b5d7",
+      "pv": [
+        "b5d7",
+        "e6d7",
+        "b3b8",
+        "e8e7",
+        "b8e5",
+        "e7d8"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "g5f6",
+        "g7f6",
+        "b5d7",
+        "e6d7"
+      ]
+    },
+    {
+      "index": 29,
+      "fen": "4kb1r/p2B1ppp/4qn2/4p1B1/4P3/1Q6/PPP2PPP/2KR4 b k - 0 15",
+      "eval": 9.04,
+      "cp": 904,
+      "mate": null,
+      "winPercent": 96.54,
+      "bestMove": "e6d7",
+      "pv": [
+        "e6d7",
+        "b3b8",
+        "e8e7",
+        "b8e5",
+        "e7d8",
+        "g5f6"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "e8e7",
+        "b3b4",
+        "e6d6",
+        "b4d6"
+      ]
+    },
+    {
+      "index": 30,
+      "fen": "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16",
+      "eval": 100.0,
+      "cp": 10000,
+      "mate": 2,
+      "winPercent": 100.0,
+      "bestMove": "b3b8",
+      "pv": [
+        "b3b8",
+        "d7b8",
+        "d1d8"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "b3b7",
+        "f7f6",
+        "b7c8",
+        "e8e7"
+      ]
+    },
+    {
+      "index": 31,
+      "fen": "1Q2kb1r/p2n1ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 b k - 1 16",
+      "eval": 100.0,
+      "cp": 10000,
+      "mate": 1,
+      "winPercent": 100.0,
+      "bestMove": "d7b8",
+      "pv": [
+        "d7b8",
+        "d1d8"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": []
+    },
+    {
+      "index": 32,
+      "fen": "1n2kb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2KR4 w k - 0 17",
+      "eval": 100.0,
+      "cp": 10000,
+      "mate": 1,
+      "winPercent": 100.0,
+      "bestMove": "d1d8",
+      "pv": [
+        "d1d8"
+      ],
+      "depth": 18,
+      "source": "GitHub Actions (Stockfish)",
+      "pv2": [
+        "f2f4",
+        "b8c6",
+        "c2c3",
+        "e6a2"
+      ]
+    },
+    {
+      "index": 33,
+      "fen": "1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17",
+      "eval": -100.0,
+      "cp": -10000,
+      "mate": 0,
+      "winPercent": 0.0,
+      "bestMove": null,
+      "pv": [],
+      "depth": 12,
+      "source": "GitHub Actions (Stockfish)"
+    }
+  ]
+}
