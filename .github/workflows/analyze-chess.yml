@@ -1,0 +1,57 @@
+name: Analyze Chess Game
+
+on:
+  workflow_dispatch:
+    inputs:
+      pgn:
+        description: 'PGN text'
+        required: true
+        type: string
+      job_id:
+        description: 'Unique job ID'
+        required: true
+        type: string
+      depth:
+        description: 'Search depth'
+        required: false
+        default: '16'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Stockfish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python-chess
+        run: pip install python-chess
+
+      - name: Run analysis
+        env:
+          PGN_INPUT: ${{ inputs.pgn }}
+          JOB_ID: ${{ inputs.job_id }}
+          DEPTH: ${{ inputs.depth }}
+        run: python scripts/analyze_pgn.py
+
+      - name: Commit result JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add results/${{ inputs.job_id }}.json
+          git commit -m "Add analysis result for ${{ inputs.job_id }}" || exit 0
+          git push
+          
