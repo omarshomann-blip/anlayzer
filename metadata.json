@@ -1,0 +1,6 @@
+{
+  "name": "محلل الشطرنج الاحترافي — مراجعة المباريات",
+  "description": "تطبيق احترافي مجاني لتحليل ومراجعة مباريات الشطرنج بدقة عالية باستخدام محرك Stockfish 19 داخل المتصفح مع تصنيف النقلات العشرة وحساب الدقة والمدرب الذكي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
