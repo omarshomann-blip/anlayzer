@@ -5,6 +5,8 @@ import os
 import platform
 import shutil
 import time
+import urllib.parse
+import urllib.request
 import chess
 import chess.engine
 import chess.pgn
@@ -18,14 +20,22 @@ PIECE_VALUES = {
     chess.KING: 0,
 }
 
-SCHEMA_VERSION = "2.1"
-PASS1_DEPTH = 14
+SCHEMA_VERSION = "2.2"
+PASS1_DEPTH = 16
+PASS2_DEFAULT_DEPTH = 20
 MPV_PASS1 = 2
 MPV_PASS2 = 3
-HASH_MB = 256
-PASS1_TIME_LIMIT = 6.0
-PASS2_TIME_LIMIT = 10.0
-ROOT_TIME_LIMIT = 8.0
+HASH_MB = 512
+PASS1_TIME_LIMIT = 3.5
+PASS2_TIME_LIMIT = 6.5
+ROOT_TIME_LIMIT = 4.0
+THREAT_DEPTH = 10
+THREAT_TIME_LIMIT = 0.45
+MAX_CRITICAL_MOVES = 35
+
+
+def clamp_cp(cp: int, limit: int = 1000) -> int:
+    return max(-limit, min(limit, int(cp)))
 
 
 def mate_to_cp(mate_val: int) -> int:
@@ -49,7 +59,7 @@ def extract_score_fields(score_obj, turn: bool):
         if mate_val is None or mate_val == 0:
             cp_val = -10000 if turn == chess.WHITE else 10000
             win_val = 0.0 if turn == chess.WHITE else 100.0
-            return cp_val, None, cp_val, "cp", win_val
+            return cp_val, None, cp_val, "cp", round(win_val, 2)
         cp_val = mate_to_cp(mate_val)
         win_val = 100.0 if mate_val > 0 else 0.0
         return cp_val, mate_val, mate_val, "mate", round(win_val, 2)
@@ -59,23 +69,123 @@ def extract_score_fields(score_obj, turn: bool):
     return cp_val, None, cp_val, "cp", round(win_val, 2)
 
 
-def is_sacrifice_candidate(board_before: chess.Board, move: chess.Move) -> bool:
-    moved_piece = board_before.piece_at(move.from_square)
-    if not moved_piece:
-        return False
-    moved_val = PIECE_VALUES.get(moved_piece.piece_type, 0)
-    if moved_val < 3:
-        return False
-    captured_piece = board_before.piece_at(move.to_square)
-    captured_val = PIECE_VALUES.get(captured_piece.piece_type, 0) if captured_piece else 0
-    board_after = board_before.copy(stack=False)
-    board_after.push(move)
-    attacked = board_after.is_attacked_by(not board_before.turn, move.to_square)
-    return bool(attacked and moved_val > captured_val)
+def material_diff_for_color(board: chess.Board, color: bool) -> int:
+    total = 0
+    for piece in board.piece_map().values():
+        val = PIECE_VALUES.get(piece.piece_type, 0)
+        total += val if piece.color == color else -val
+    return total
 
 
-def build_terminal_position(board: chess.Board, idx: int, played_move_uci):
+def compute_material_trace(board_before: chess.Board, played_move: chess.Move, played_pv: list):
+    mover = board_before.turn
+    before_diff = material_diff_for_color(board_before, mover)
+    temp = board_before.copy(stack=False)
+    temp.push(played_move)
+    after_move_diff = material_diff_for_color(temp, mover)
+    after_reply_diff = after_move_diff
+    after_pv2_diff = after_move_diff
+
+    start_idx = 1 if (played_pv and played_pv[0] == played_move.uci()) else 0
+    if len(played_pv) > start_idx:
+        try:
+            rep = chess.Move.from_uci(played_pv[start_idx])
+            if rep in temp.legal_moves:
+                temp.push(rep)
+                after_reply_diff = material_diff_for_color(temp, mover)
+                if len(played_pv) > start_idx + 1:
+                    follow = chess.Move.from_uci(played_pv[start_idx + 1])
+                    if follow in temp.legal_moves:
+                        temp.push(follow)
+                        after_pv2_diff = material_diff_for_color(temp, mover)
+        except Exception:
+            pass
+
+    moved_piece = board_before.piece_at(played_move.from_square)
+    moved_val = PIECE_VALUES.get(moved_piece.piece_type, 0) if moved_piece else 0
+    temp_after = board_before.copy(stack=False)
+    temp_after.push(played_move)
+    left_attacked = temp_after.is_attacked_by(not mover, played_move.to_square)
+    net_loss_reply = after_reply_diff - before_diff
+    net_loss_pv2 = after_pv2_diff - before_diff
+    is_real_sac = bool(moved_val >= 3 and (net_loss_reply <= -2 or (left_attacked and net_loss_pv2 <= -2)))
+
+    return {
+        "materialBeforeDiffMover": before_diff,
+        "materialAfterMoveDiffMover": after_move_diff,
+        "materialAfterReplyDiffMover": after_reply_diff,
+        "materialAfterPv2DiffMover": after_pv2_diff,
+        "netLossAfterReply": net_loss_reply,
+        "netLossAfterPv2": net_loss_pv2,
+        "movedPieceAttacked": bool(left_attacked),
+        "isRealSacrificeCandidate": is_real_sac,
+    }
+
+
+def fetch_tablebase(board: chess.Board, cache: dict):
+    if len(board.piece_map()) > 7 or board.is_game_over(claim_draw=False):
+        return None
+    key = " ".join(board.fen().split(" ")[:4])
+    if key in cache:
+        return cache[key]
+    url = "https://tablebase.lichess.ovh/standard?fen=" + urllib.parse.quote(board.fen(), safe="")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "chess-analyzer-actions/2.2"})
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            if resp.status != 200:
+                cache[key] = None
+                return None
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        cache[key] = None
+        return None
+
+    cat = data.get("category", "unknown")
+    dtm = data.get("dtm")
+    dtz = data.get("dtz")
+    flip = {
+        "win": "loss",
+        "loss": "win",
+        "cursed-win": "blessed-loss",
+        "blessed-loss": "cursed-win",
+        "maybe-win": "maybe-loss",
+        "maybe-loss": "maybe-win",
+        "draw": "draw",
+        "unknown": "unknown",
+    }
+    cat_white = cat if board.turn == chess.WHITE else flip.get(cat, "unknown")
+    dtm_white = (dtm if board.turn == chess.WHITE else -dtm) if isinstance(dtm, int) else None
+    moves_list = data.get("moves") or []
+    res = {
+        "category": cat,
+        "categoryWhite": cat_white,
+        "dtm": dtm,
+        "dtmWhite": dtm_white,
+        "dtz": dtz,
+        "bestMove": moves_list[0].get("uci") if moves_list else None,
+    }
+    cache[key] = res
+    return res
+
+
+def terminal_type_of(board: chess.Board) -> str:
     if board.is_checkmate():
+        return "checkmate"
+    if board.is_stalemate():
+        return "stalemate"
+    if board.is_insufficient_material():
+        return "insufficient_material"
+    if board.is_seventyfive_moves():
+        return "seventyfive_moves"
+    if board.is_fivefold_repetition():
+        return "fivefold_repetition"
+    return "draw"
+
+
+def build_terminal_position(board: chess.Board, idx: int):
+    t_type = terminal_type_of(board)
+    is_mate = t_type == "checkmate"
+    if is_mate:
         cp_white = -10000 if board.turn == chess.WHITE else 10000
         win_white = 0.0 if board.turn == chess.WHITE else 100.0
     else:
@@ -85,7 +195,11 @@ def build_terminal_position(board: chess.Board, idx: int, played_move_uci):
     return {
         "index": idx,
         "fen": board.fen(),
+        "isTerminal": True,
+        "terminalType": t_type,
+        "legalMovesCount": board.legal_moves.count(),
         "cpWhite": cp_white,
+        "cpWhiteClamped": clamp_cp(cp_white),
         "mateWhite": None,
         "rawScore": cp_white,
         "rawScoreType": "cp",
@@ -93,9 +207,19 @@ def build_terminal_position(board: chess.Board, idx: int, played_move_uci):
         "winPercentWhite": win_white,
         "bestScoreCpWhite": cp_white,
         "secondBestScoreCpWhite": None,
+        "secondBestMateWhite": None,
         "thirdBestScoreCpWhite": None,
-        "playedMoveUci": played_move_uci,
+        "thirdBestMateWhite": None,
+        "playedMoveUci": None,
         "playedMoveScoreCpWhite": None,
+        "playedMoveMateWhite": None,
+        "playedMovePv": [],
+        "playedMoveEvalMethod": None,
+        "materialTrace": None,
+        "tablebase": None,
+        "threatMoveUci": None,
+        "threatRefutationPv": [],
+        "threatCpWhite": None,
         "bestMove": None,
         "pv": [],
         "pv2": [],
@@ -123,20 +247,19 @@ def build_engine_position(
     engine_name: str,
     elapsed_ms: float,
     fallback_depth: int,
+    tablebase_info,
 ):
     best_info = info_list[0]
     cp1, mate1, raw_score, raw_type, win1 = extract_score_fields(best_info["score"], board.turn)
 
-    cp2 = None
-    pv2 = []
+    cp2, mate2, pv2 = None, None, []
     if len(info_list) > 1 and "score" in info_list[1]:
-        cp2, _, _, _, _ = extract_score_fields(info_list[1]["score"], board.turn)
+        cp2, mate2, _, _, _ = extract_score_fields(info_list[1]["score"], board.turn)
         pv2 = [m.uci() for m in info_list[1].get("pv", [])[:6]]
 
-    cp3 = None
-    pv3 = []
+    cp3, mate3, pv3 = None, None, []
     if len(info_list) > 2 and "score" in info_list[2]:
-        cp3, _, _, _, _ = extract_score_fields(info_list[2]["score"], board.turn)
+        cp3, mate3, _, _, _ = extract_score_fields(info_list[2]["score"], board.turn)
         pv3 = [m.uci() for m in info_list[2].get("pv", [])[:6]]
 
     pv1 = [m.uci() for m in best_info.get("pv", [])[:8]]
@@ -151,7 +274,11 @@ def build_engine_position(
     return {
         "index": idx,
         "fen": board.fen(),
+        "isTerminal": False,
+        "terminalType": None,
+        "legalMovesCount": board.legal_moves.count(),
         "cpWhite": cp1,
+        "cpWhiteClamped": clamp_cp(cp1),
         "mateWhite": mate1,
         "rawScore": raw_score,
         "rawScoreType": raw_type,
@@ -159,9 +286,19 @@ def build_engine_position(
         "winPercentWhite": win1,
         "bestScoreCpWhite": cp1,
         "secondBestScoreCpWhite": cp2,
+        "secondBestMateWhite": mate2,
         "thirdBestScoreCpWhite": cp3,
+        "thirdBestMateWhite": mate3,
         "playedMoveUci": played_move_uci,
-        "playedMoveScoreCpWhite": cp1 if (played_move_uci and played_move_uci == best_move) else None,
+        "playedMoveScoreCpWhite": None,
+        "playedMoveMateWhite": None,
+        "playedMovePv": [],
+        "playedMoveEvalMethod": None,
+        "materialTrace": None,
+        "tablebase": tablebase_info,
+        "threatMoveUci": None,
+        "threatRefutationPv": [],
+        "threatCpWhite": None,
         "bestMove": best_move,
         "pv": pv1,
         "pv2": pv2,
@@ -181,13 +318,108 @@ def build_engine_position(
     }
 
 
+def attach_played_move_eval(engine, pos: dict, board: chess.Board, next_board: chess.Board, played_move: chess.Move):
+    played_uci = played_move.uci()
+    if pos["bestMove"] == played_uci:
+        pos["playedMoveScoreCpWhite"] = pos["bestScoreCpWhite"]
+        pos["playedMoveMateWhite"] = pos["mateWhite"]
+        pos["playedMovePv"] = pos["pv"]
+        pos["playedMoveEvalMethod"] = "best_move"
+        pos["materialTrace"] = compute_material_trace(board, played_move, pos["pv"])
+        return 0
+
+    if next_board.is_checkmate():
+        cp_m = 10000 if board.turn == chess.WHITE else -10000
+        pos["playedMoveScoreCpWhite"] = cp_m
+        pos["playedMoveMateWhite"] = 1 if board.turn == chess.WHITE else -1
+        pos["playedMovePv"] = [played_uci]
+        pos["playedMoveEvalMethod"] = "checkmate"
+        pos["materialTrace"] = compute_material_trace(board, played_move, [played_uci])
+        return 0
+
+    if next_board.is_game_over(claim_draw=False):
+        pos["playedMoveScoreCpWhite"] = 0
+        pos["playedMoveMateWhite"] = None
+        pos["playedMovePv"] = [played_uci]
+        pos["playedMoveEvalMethod"] = "terminal_draw"
+        pos["materialTrace"] = compute_material_trace(board, played_move, [played_uci])
+        return 0
+
+    if pos["legalMovesCount"] <= 1:
+        pos["playedMoveScoreCpWhite"] = pos["bestScoreCpWhite"]
+        pos["playedMoveMateWhite"] = pos["mateWhite"]
+        pos["playedMovePv"] = pos["pv"]
+        pos["playedMoveEvalMethod"] = "forced"
+        pos["materialTrace"] = compute_material_trace(board, played_move, pos["pv"])
+        return 0
+
+    if pos["pv2"] and pos["pv2"][0] == played_uci and pos["secondBestScoreCpWhite"] is not None:
+        pos["playedMoveScoreCpWhite"] = pos["secondBestScoreCpWhite"]
+        pos["playedMoveMateWhite"] = pos["secondBestMateWhite"]
+        pos["playedMovePv"] = pos["pv2"]
+        pos["playedMoveEvalMethod"] = "multipv2"
+        pos["materialTrace"] = compute_material_trace(board, played_move, pos["pv2"])
+        return 0
+
+    if pos["pv3"] and pos["pv3"][0] == played_uci and pos["thirdBestScoreCpWhite"] is not None:
+        pos["playedMoveScoreCpWhite"] = pos["thirdBestScoreCpWhite"]
+        pos["playedMoveMateWhite"] = pos["thirdBestMateWhite"]
+        pos["playedMovePv"] = pos["pv3"]
+        pos["playedMoveEvalMethod"] = "multipv3"
+        pos["materialTrace"] = compute_material_trace(board, played_move, pos["pv3"])
+        return 0
+
+    search_depth = pos["depth"] if pos["depth"] >= PASS1_DEPTH else PASS1_DEPTH
+    root_info = engine.analyse(
+        board,
+        chess.engine.Limit(depth=search_depth, time=ROOT_TIME_LIMIT),
+        multipv=1,
+        root_moves=[played_move],
+    )
+    if root_info and "score" in root_info[0]:
+        cp_r, mate_r, _, _, _ = extract_score_fields(root_info[0]["score"], board.turn)
+        pv_r = [m.uci() for m in root_info[0].get("pv", [])[:6]]
+        pos["playedMoveScoreCpWhite"] = cp_r
+        pos["playedMoveMateWhite"] = mate_r
+        pos["playedMovePv"] = pv_r
+        pos["playedMoveEvalMethod"] = "root_moves"
+        pos["materialTrace"] = compute_material_trace(board, played_move, pv_r)
+        return 1
+    return 0
+
+
+def attach_null_move_threat(engine, pos: dict, board: chess.Board) -> int:
+    if board.is_check() or board.is_game_over(claim_draw=False):
+        return 0
+    try:
+        null_b = board.copy(stack=False)
+        null_b.push(chess.Move.null())
+        if not null_b.is_valid() or null_b.is_game_over(claim_draw=False):
+            return 0
+        t_info = engine.analyse(
+            null_b,
+            chess.engine.Limit(depth=THREAT_DEPTH, time=THREAT_TIME_LIMIT),
+            multipv=1,
+        )
+        if t_info and "score" in t_info[0]:
+            t_cp, _, _, _, _ = extract_score_fields(t_info[0]["score"], null_b.turn)
+            t_pv = [m.uci() for m in t_info[0].get("pv", [])[:4]]
+            pos["threatMoveUci"] = t_pv[0] if t_pv else None
+            pos["threatRefutationPv"] = t_pv
+            pos["threatCpWhite"] = t_cp
+            return 1
+    except Exception:
+        return 0
+    return 0
+
+
 def main():
     started_at = time.perf_counter()
     pgn_text = os.environ.get("PGN_INPUT", "")
     job_id = os.environ.get("JOB_ID", "test_job").strip() or "test_job"
-    depth_raw = os.environ.get("DEPTH", "18").strip()
-    target_depth = int(depth_raw) if depth_raw.isdigit() else 18
-    pass2_depth = max(18, min(target_depth, 20))
+    depth_raw = os.environ.get("DEPTH", str(PASS2_DEFAULT_DEPTH)).strip()
+    target_depth = int(depth_raw) if depth_raw.isdigit() else PASS2_DEFAULT_DEPTH
+    pass2_depth = max(PASS2_DEFAULT_DEPTH, min(target_depth, 22))
 
     if not pgn_text.strip():
         raise ValueError("Empty PGN_INPUT")
@@ -206,8 +438,10 @@ def main():
     engine_path = shutil.which("stockfish") or "/usr/games/stockfish"
     threads = max(1, os.cpu_count() or 2)
     positions = []
-    deep_indices = set()
+    tb_cache = {}
+    tb_hits = 0
     root_checks_done = 0
+    threat_checks_done = 0
 
     with chess.engine.SimpleEngine.popen_uci(engine_path) as engine:
         raw_engine_name = engine.id.get("name")
@@ -228,18 +462,18 @@ def main():
 
         applied_threads = config.get("Threads", threads)
         applied_hash = config.get("Hash", HASH_MB)
-        print(
-            f"Engine={engine_name} | Moves={len(moves)} | Threads={applied_threads} | Hash={applied_hash}MB | Pass1={PASS1_DEPTH}/MPV{MPV_PASS1} | Pass2={pass2_depth}/MPV{MPV_PASS2}",
-            flush=True,
-        )
 
-        # المرحلة 1: مسح متكافئ لجميع الوضعيات بعمق 14 و MultiPV = 2
-        t1 = time.perf_counter()
+        # المرحلة 1: مسح بعمق 16 و MultiPV=2 ومطابقة فورية داخل نفس الشجرة لكل نقلة غير أفضل
         for idx, board in enumerate(boards):
-            played_uci = moves[idx].uci() if idx < len(moves) else None
+            played_move = moves[idx] if idx < len(moves) else None
+            played_uci = played_move.uci() if played_move else None
             if board.is_game_over(claim_draw=False):
-                positions.append(build_terminal_position(board, idx, played_uci))
+                positions.append(build_terminal_position(board, idx))
                 continue
+
+            tb_info = fetch_tablebase(board, tb_cache)
+            if tb_info:
+                tb_hits += 1
 
             step_start = time.perf_counter()
             info_list = engine.analyse(
@@ -248,50 +482,56 @@ def main():
                 multipv=MPV_PASS1,
             )
             elapsed_ms = (time.perf_counter() - step_start) * 1000.0
-            positions.append(
-                build_engine_position(
-                    info_list,
-                    board,
-                    idx,
-                    played_uci,
-                    engine_name,
-                    elapsed_ms,
-                    PASS1_DEPTH,
-                )
+            pos = build_engine_position(
+                info_list,
+                board,
+                idx,
+                played_uci,
+                engine_name,
+                elapsed_ms,
+                PASS1_DEPTH,
+                tb_info,
             )
-        print(f"Pass1 finished in {time.perf_counter() - t1:.1f}s", flush=True)
+            if played_move is not None:
+                root_checks_done += attach_played_move_eval(engine, pos, board, boards[idx + 1], played_move)
+            positions.append(pos)
 
-        # تحديد الوضعيات الحرجة لتعميق متناظر للطرفين قبل وبعد النقلة
+        # انتقاء أهم النقلات الحرجة (بحد أقصى 35 نقلة / 70 وضعية متناظرة) للتعميق إلى 20-22
+        scored_moves = []
         for idx in range(len(moves)):
-            pos_before = positions[idx]
-            pos_after = positions[idx + 1]
-            if pos_before["source"] == "local-terminal":
+            pos_b = positions[idx]
+            pos_a = positions[idx + 1]
+            if pos_b["source"] == "local-terminal" or pos_b["legalMovesCount"] <= 1:
                 continue
-
-            win_diff = abs(pos_before["winPercentWhite"] - pos_after["winPercentWhite"])
-            cp_diff = abs(pos_before["cpWhite"] - pos_after["cpWhite"])
-            mate_involved = (pos_before["mateWhite"] is not None) or (pos_after["mateWhite"] is not None)
-            sac_candidate = is_sacrifice_candidate(boards[idx], moves[idx])
-            played_uci = moves[idx].uci()
-            is_non_best = pos_before["bestMove"] is not None and played_uci != pos_before["bestMove"]
-            sharp_gap = (
-                pos_before["secondBestScoreCpWhite"] is not None
-                and pos_before["bestScoreCpWhite"] is not None
-                and abs(pos_before["bestScoreCpWhite"] - pos_before["secondBestScoreCpWhite"]) >= 40
+            played_cp = pos_b["playedMoveScoreCpWhite"] if pos_b["playedMoveScoreCpWhite"] is not None else pos_a["cpWhite"]
+            best_cp = pos_b["bestScoreCpWhite"]
+            cp_gap = abs(clamp_cp(best_cp) - clamp_cp(played_cp))
+            win_gap = abs(cp_to_win_percent(best_cp) - cp_to_win_percent(played_cp))
+            mate_flag = (pos_b["mateWhite"] is not None) or (pos_a["mateWhite"] is not None)
+            sac_flag = bool((pos_b.get("materialTrace") or {}).get("isRealSacrificeCandidate"))
+            sharp_flag = (
+                pos_b["secondBestScoreCpWhite"] is not None
+                and abs(clamp_cp(best_cp) - clamp_cp(pos_b["secondBestScoreCpWhite"])) >= 80
             )
-            sharp_non_best = is_non_best and abs(pos_before["cpWhite"]) <= 250 and (cp_diff >= 35 or sharp_gap)
+            priority = win_gap * 10 + cp_gap * 0.1 + (200 if sac_flag else 0) + (150 if mate_flag else 0) + (80 if sharp_flag else 0)
+            if win_gap >= 2.0 or cp_gap >= 40 or mate_flag or sac_flag or sharp_flag:
+                scored_moves.append((priority, idx))
 
-            if win_diff >= 2.5 or cp_diff >= 60 or mate_involved or sac_candidate or sharp_non_best:
-                if boards[idx].legal_moves.count() > 1:
-                    deep_indices.add(idx)
-                if pos_after["source"] != "local-terminal" and boards[idx + 1].legal_moves.count() > 1:
-                    deep_indices.add(idx + 1)
+        scored_moves.sort(key=lambda item: item[0], reverse=True)
+        selected_moves = [idx for _, idx in scored_moves[:MAX_CRITICAL_MOVES]]
+        deep_indices = set()
+        for idx in selected_moves:
+            deep_indices.add(idx)
+            if positions[idx + 1]["source"] != "local-terminal" and positions[idx + 1]["legalMovesCount"] > 1:
+                deep_indices.add(idx + 1)
 
-        # المرحلة 2: تعميق متناظر بعمق 18-20 و MultiPV = 3
-        t2 = time.perf_counter()
+        # المرحلة 2: تعميق متناظر للوضعيات الحرجة مع فحص root_moves فوري والجدول ما زال ساخناً
         for idx in sorted(deep_indices):
             board = boards[idx]
-            played_uci = moves[idx].uci() if idx < len(moves) else None
+            played_move = moves[idx] if idx < len(moves) else None
+            played_uci = played_move.uci() if played_move else None
+            tb_info = positions[idx].get("tablebase")
+
             step_start = time.perf_counter()
             info_list = engine.analyse(
                 board,
@@ -299,88 +539,5 @@ def main():
                 multipv=MPV_PASS2,
             )
             elapsed_ms = (time.perf_counter() - step_start) * 1000.0
-            positions[idx] = build_engine_position(
-                info_list,
-                board,
-                idx,
-                played_uci,
-                engine_name,
-                elapsed_ms,
-                pass2_depth,
-            )
-        print(f"Pass2 ({len(deep_indices)} positions) finished in {time.perf_counter() - t2:.1f}s", flush=True)
-
-        # فحص root_moves للنقلة الملعوبة داخل نفس شجرة البحث والعمق لإزالة أثر الأفق
-        t3 = time.perf_counter()
-        for idx in sorted(deep_indices):
-            if idx >= len(moves):
-                continue
-            pos = positions[idx]
-            if pos["source"] == "local-terminal":
-                continue
-            played_move = moves[idx]
-            played_uci = played_move.uci()
-            if pos["bestMove"] == played_uci:
-                pos["playedMoveScoreCpWhite"] = pos["bestScoreCpWhite"]
-                continue
-            if boards[idx + 1].is_checkmate():
-                pos["playedMoveScoreCpWhite"] = 10000 if boards[idx].turn == chess.WHITE else -10000
-                continue
-            if boards[idx].legal_moves.count() <= 1:
-                pos["playedMoveScoreCpWhite"] = pos["bestScoreCpWhite"]
-                continue
-
-            search_depth = pos["depth"] if pos["depth"] >= PASS1_DEPTH else pass2_depth
-            root_info = engine.analyse(
-                boards[idx],
-                chess.engine.Limit(depth=search_depth, time=ROOT_TIME_LIMIT),
-                multipv=1,
-                root_moves=[played_move],
-            )
-            if root_info and "score" in root_info[0]:
-                cp_r, _, _, _, _ = extract_score_fields(root_info[0]["score"], boards[idx].turn)
-                pos["playedMoveScoreCpWhite"] = cp_r
-                root_checks_done += 1
-        print(f"Root checks ({root_checks_done}) finished in {time.perf_counter() - t3:.1f}s", flush=True)
-
-    total_ms = int(round((time.perf_counter() - started_at) * 1000))
-    payload = {
-        "schemaVersion": SCHEMA_VERSION,
-        "jobId": job_id,
-        "engineMeta": {
-            "schemaVersion": SCHEMA_VERSION,
-            "provider": "github-actions",
-            "engineName": engine_name,
-            "engineDeclared": bool(raw_engine_name),
-            "engineAuthor": engine_author,
-            "enginePathOrUrl": engine_path,
-            "threads": applied_threads,
-            "hashMB": applied_hash,
-            "machine": platform.machine(),
-            "targetDepth": pass2_depth,
-            "pass1Depth": PASS1_DEPTH,
-            "pass2Depth": pass2_depth,
-            "multiPVPass1": MPV_PASS1,
-            "multiPVPass2": MPV_PASS2,
-            "multiPVRequested": MPV_PASS2,
-            "deepenedPositions": len(deep_indices),
-            "rootMoveChecks": root_checks_done,
-            "jobId": job_id,
-            "runId": os.environ.get("GITHUB_RUN_ID") or None,
-            "commitSha": os.environ.get("GITHUB_SHA") or None,
-            "analyzedAt": int(time.time() * 1000),
-            "durationMs": total_ms,
-        },
-        "positions": positions,
-    }
-
-    os.makedirs("results", exist_ok=True)
-    out_path = os.path.join("results", f"{job_id}.json")
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
-    print(f"Saved {out_path} in {total_ms / 1000:.1f}s", flush=True)
-
-
-if __name__ == "__main__":
-    main()
+            pos = build_engine_position(
             
