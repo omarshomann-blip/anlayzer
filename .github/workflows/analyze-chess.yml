@@ -1,18 +1,18 @@
-name: Analyze Chess PGN (Background Stockfish v2.1)
+name: Analyze Chess Game
 
 on:
   workflow_dispatch:
     inputs:
       pgn:
-        description: 'Game PGN text to analyze'
+        description: 'PGN text'
         required: true
         type: string
       job_id:
-        description: 'Unique client job ID for result lookup'
+        description: 'Unique job ID'
         required: true
         type: string
       depth:
-        description: 'Target Pass-2 deep analysis depth (18-20)'
+        description: 'Search depth'
         required: false
         default: '18'
         type: string
@@ -28,35 +28,42 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Stockfish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+
+      - name: Print Stockfish version
+        run: |
+          BIN=$(which stockfish || echo /usr/games/stockfish)
+          echo "Binary: $BIN"
+          printf "uci\nquit\n" | "$BIN" | grep "^id " || true
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Install native Stockfish and python-chess
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y stockfish
-          pip install --no-cache-dir python-chess
-          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+      - name: Install python-chess
+        run: pip install python-chess
 
-      - name: Run two-stage symmetric Stockfish analysis (Schema 2.1)
+      - name: Run analysis
         env:
-          INPUT_PGN: ${{ github.event.inputs.pgn }}
-          JOB_ID: ${{ github.event.inputs.job_id }}
-          TARGET_DEPTH: ${{ github.event.inputs.depth }}
+          PGN_INPUT: ${{ inputs.pgn }}
+          JOB_ID: ${{ inputs.job_id }}
+          DEPTH: ${{ inputs.depth }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_SHA: ${{ github.sha }}
-        run: |
-          python scripts/analyze_pgn.py --job-id "$JOB_ID" --depth "$TARGET_DEPTH"
+        run: python scripts/analyze_pgn.py
 
-      - name: Commit and push result JSON
+      - name: Commit result JSON
         env:
-          JOB_ID: ${{ github.event.inputs.job_id }}
+          JOB_ID: ${{ inputs.job_id }}
         run: |
-          git config user.name "chess-analyzer-bot"
-          git config user.email "actions@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add chess analysis result ${JOB_ID} (v2.1)"
-          git pull --rebase origin "${GITHUB_REF_NAME}" || true
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          git commit -m "Add analysis result for ${JOB_ID}" || exit 0
+          git pull --rebase origin "${GITHUB_REF_NAME:-main}" || true
+          git push
+          
