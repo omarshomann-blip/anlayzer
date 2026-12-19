@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.1, SCRIPT_REV = 401).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.2, SCRIPT_REV = 402).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -42,8 +42,8 @@ def main() -> int:
         cfg_path = SCRIPT_DIR / "review_config.json"
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        assert raw.get("schemaVersion") == "4.1", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 401, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert raw.get("schemaVersion") == "4.2", f"schemaVersion={raw.get('schemaVersion')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 402, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -56,9 +56,10 @@ def main() -> int:
         ):
             assert section in raw, f"Missing config section: {section}"
         eng = raw["engine"]
-        assert eng["pass1Depth"] == 18 and eng["pass2Depth"] == 22, f"Unexpected depths: {eng}"
-        assert eng["pass1MultiPV"] == 3 and eng["pass2MultiPV"] == 4, f"Unexpected MultiPV: {eng}"
-        assert eng["hashMB"] == 512 and eng["maxCriticalMoves"] == 45
+        assert eng["pass1Depth"] == 14 and eng["pass2Depth"] == 17, f"Unexpected depths: {eng}"
+        assert eng["pass1MultiPV"] == 2 and eng["pass2MultiPV"] == 3, f"Unexpected MultiPV: {eng}"
+        assert eng["hashMB"] == 256 and eng["maxCriticalMoves"] == 22
+        assert eng["threatDepth"] == 10 and eng["targetSoftWallSeconds"] == 95
         for preset in ("standard", "strict", "lenient"):
             assert preset in raw["classificationPresets"], f"Missing preset: {preset}"
             assert raw["classificationPresets"][preset]["bestMaxWinLoss"] == 0.0, (
@@ -274,12 +275,12 @@ def main() -> int:
         assert cls == "best" and forced is True, f"Expected forced best, got {cls}, forced={forced}"
 
     def test_rating_curve_delta_and_cap() -> None:
-        r_good, _ = ap.compute_estimated_rating(6.5, 95.0, None, 20, config)
-        r_avg, _ = ap.compute_estimated_rating(21.7, 84.0, None, 20, config)
+        r_good, _ = ap.compute_match_performance_rating(6.5, 96.0, None, 20, config)
+        r_avg, _ = ap.compute_match_performance_rating(21.7, 84.0, None, 20, config)
         assert r_good is not None and r_avg is not None, f"Ratings None: {r_good}, {r_avg}"
-        assert r_good <= 2350, f"Unrated cap breached: {r_good}"
+        assert 1650 <= r_good <= 2050, f"High performance out of band: {r_good}"
         delta = r_good - r_avg
-        assert 250 <= delta <= 420, f"Expected delta ~250-400, got {delta} ({r_good} vs {r_avg})"
+        assert delta >= 250, f"Expected delta >= 250, got {delta} ({r_good} vs {r_avg})"
 
     def test_tactics_real_fens() -> None:
         # 1. Fork: White knight jumps to c7 forking king on e8 and rook on a8
@@ -483,8 +484,126 @@ def main() -> int:
         assert pm_b["defensiveResilience"]["moveCount"] == 1
         assert pm_w["practicalErrorCost"]["total"] > 0.0
 
+    def test_v42_speed_budget_and_adaptive_config() -> None:
+        eng = config["engine"]
+        assert eng["pass1Depth"] == 14 and eng["pass1MultiPV"] == 2 and eng["pass1TimeLimit"] == 1.0
+        assert eng["pass2Depth"] == 17 and eng["pass2MultiPV"] == 3 and eng["pass2TimeLimit"] == 2.5
+        assert eng["rootTimeLimitPass1"] == 0.6 and eng["rootTimeLimitPass2"] == 1.2
+        assert eng["maxCriticalMoves"] == 22 and eng["hashMB"] == 256
+        assert eng["threatDepth"] == 10 and eng["threatTimeLimit"] == 0.35
+        st_ok, _, _ = ap.check_runtime_budget_sanity(92000, True, "nps<2000000")
+        st_warn, _, _ = ap.check_runtime_budget_sanity(210000, False, None)
+        assert st_ok == "pass" and st_warn == "warn"
+
+    def test_v42_missed_opponent_mistake_is_miss() -> None:
+        cls, _, _ = ap.classify_move_v4(
+            is_book=False,
+            legal_moves_count=22,
+            mover_white=True,
+            played_uci="a2a3",
+            played_san="a3",
+            best_move_uci="d1h5",
+            win_before=65.0,
+            win_loss=15.0,
+            cp_loss=180,
+            mate_event=None,
+            pv_gap_win12=14.0,
+            is_real_sacrifice=False,
+            played_cp_mover=90,
+            config=config,
+            prev_opp_win_loss=22.0,
+            prev_opp_cp_loss=240,
+            win_after=50.0,
+        )
+        assert cls == "miss", f"Expected miss for unpunished opponent mistake, got {cls}"
+
+    def test_v42_13_ooo_cp295_wl138_is_mistake_not_blunder() -> None:
+        cls, _, _ = ap.classify_move_v4(
+            is_book=False,
+            legal_moves_count=26,
+            mover_white=True,
+            played_uci="e1c1",
+            played_san="O-O-O",
+            best_move_uci="e2e4",
+            win_before=75.0,
+            win_loss=13.8,
+            cp_loss=295,
+            mate_event=None,
+            pv_gap_win12=10.0,
+            is_real_sacrifice=False,
+            played_cp_mover=150,
+            config=config,
+            prev_opp_win_loss=2.0,
+            prev_opp_cp_loss=20,
+            win_after=61.2,
+        )
+        assert cls == "mistake", f"13. O-O-O must be mistake (never blunder from cpLoss alone), got {cls}"
+
+    def test_v42_blown_winning_position_is_miss() -> None:
+        cls, _, _ = ap.classify_move_v4(
+            is_book=False,
+            legal_moves_count=20,
+            mover_white=True,
+            played_uci="g2g4",
+            played_san="g4",
+            best_move_uci="d1d8",
+            win_before=60.0,
+            win_loss=15.0,
+            cp_loss=140,
+            mate_event=None,
+            pv_gap_win12=20.0,
+            is_real_sacrifice=False,
+            played_cp_mover=0,
+            config=config,
+            win_after=45.0,
+        )
+        assert cls == "miss", f"Blown winning position must be miss, got {cls}"
+
+    def test_v42_match_performance_rating_bands() -> None:
+        bands = [
+            ("low_50", (125.0, 50.0, None, 30, 4, 2, 1), 350, 500),
+            ("low_55", (104.0, 55.0, None, 30, 3, 2, 1), 420, 580),
+            ("mid_70", (60.0, 70.0, None, 30, 1, 2, 1), 850, 1050),
+            ("good_85", (25.0, 85.0, None, 30, 0, 1, 0), 1300, 1500),
+            ("high_96", (6.5, 96.0, None, 30, 0, 0, 0), 1650, 2050),
+        ]
+        for label, args, lo, hi in bands:
+            acpl, caps, opp, n, b, mt, ms = args
+            r, note = ap.compute_match_performance_rating(acpl, caps, opp, n, config, b, mt, ms)
+            assert r is not None and lo <= r <= hi, f"{label}: got {r}, expected {lo}-{hi}"
+            assert "FIDE" in note
+        rc_ok, _, _ = ap.check_rating_calibration_sanity(
+            {"matchPerformanceRating": 420, "acpl": 120.0, "calibratedAccuracy": 52.0},
+            {"matchPerformanceRating": 1850, "acpl": 7.0, "calibratedAccuracy": 95.0},
+        )
+        rc_warn, _, _ = ap.check_rating_calibration_sanity(
+            {"matchPerformanceRating": 1250, "acpl": 110.0, "calibratedAccuracy": 52.0},
+            {"matchPerformanceRating": 1850, "acpl": 7.0, "calibratedAccuracy": 95.0},
+        )
+        assert rc_ok == "pass" and rc_warn == "warn"
+
+    def test_v42_opening_translation_caro_kann_breyer() -> None:
+        ar = ap.translate_opening_name("Caro-Kann Defense: Breyer Variation", config)
+        assert ar == "دفاع كارو-كان: تفريع براير", f"Unexpected translation: {ar}"
+        for eng, must_not_have in [
+            ("Sicilian Defense: Najdorf Variation", ["Defense", "Variation", "Najdorf", "Sicilian"]),
+            ("French Defense: Advance Variation", ["Defense", "Variation", "Advance", "French"]),
+            ("Ruy Lopez: Berlin Defense", ["Defense", "Berlin"]),
+        ]:
+            tr = ap.translate_opening_name(eng, config)
+            for leftover in must_not_have:
+                assert leftover.lower() not in tr.lower(), f"Leftover '{leftover}' in '{tr}' from '{eng}'"
+
+    def test_v42_match_summary_verdict_ar() -> None:
+        msg = ap.build_match_summary_verdict_ar(
+            {"calibratedAccuracy": 55.4, "counts": {"blunder": 3, "miss": 1, "mistake": 2}},
+            {"calibratedAccuracy": 50.8, "counts": {"blunder": 5, "miss": 2, "mistake": 3}},
+            "1-0",
+        )
+        assert "55.4%" in msg and "50.8%" in msg and "الأخطاء الفادحة" in msg
+
     tests = [
-        ("review_config.json integrity & Arabic translations (4.1/401)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.2/402)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -492,7 +611,7 @@ def main() -> int:
         ("Receiving M10 -> no mateThreat / no backRankMate + Check 18", test_receiving_mate_no_false_mate_threat_or_back_rank),
         ("Non-best 1cp drop -> excellent (never best)", test_non_best_1cp_drop_is_excellent),
         ("Forced single legal move -> best / forced=True", test_forced_single_legal_move),
-        ("Logarithmic ACPL rating curve delta 250-400 & cap 2350", test_rating_curve_delta_and_cap),
+        ("Continuous match rating curve delta >= 250 & band check", test_rating_curve_delta_and_cap),
         ("Tactics on real FENs (fork, pin, hanging, backRankMate)", test_tactics_real_fens),
         ("v4.1 aggregate_accuracy = 0.5*(weightedMean+harmonicMean)", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
         ("v4.1 strict ordering CAPS <= balanced <= Lichess + Check 19", test_v41_accuracy_ordering_strict_caps_le_balanced_le_lichess),
@@ -500,6 +619,13 @@ def main() -> int:
         ("v4.1 9. Bg3 inaccuracy strips sacrifice + Check 20", test_v41_sacrifice_stripped_on_inaccuracy_9bg3),
         ("v4.1 receiver never gets mateThreat/checkmatePattern", test_v41_receiver_never_gets_mate_threat_or_checkmate_pattern),
         ("v4.1 all 5 proMetrics compute cleanly without NaN", test_v41_pro_metrics_clean_no_nan),
+        ("v4.2 speed budget & adaptive throttle sanity (Check 21)", test_v42_speed_budget_and_adaptive_config),
+        ("v4.2 unpunished opponent mistake -> miss", test_v42_missed_opponent_mistake_is_miss),
+        ("v4.2 13. O-O-O (cp=295, winLoss=13.8) -> mistake (not blunder)", test_v42_13_ooo_cp295_wl138_is_mistake_not_blunder),
+        ("v4.2 blown winning position (60 -> 45, gap=20) -> miss", test_v42_blown_winning_position_is_miss),
+        ("v4.2 match performance rating calibration bands (Check 22)", test_v42_match_performance_rating_bands),
+        ("v4.2 Caro-Kann Defense: Breyer Variation -> Arabic with no leftovers", test_v42_opening_translation_caro_kann_breyer),
+        ("v4.2 matchSummaryVerdictAr generated in clear Arabic", test_v42_match_summary_verdict_ar),
     ]
 
     for name, fn in tests:
