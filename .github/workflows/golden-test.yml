@@ -1,0 +1,29 @@
+name: Chess Analyzer Golden Tests (v4.0)
+
+on:
+  push:
+    paths:
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  golden-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python-chess
+        run: pip install --no-cache-dir python-chess
+
+      - name: Run deterministic golden test suite
+        run: python scripts/golden_test.py
