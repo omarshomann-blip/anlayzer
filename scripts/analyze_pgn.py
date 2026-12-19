@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.0).
+Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.1).
 - Reads parameters & Arabic translations from scripts/review_config.json (with safe built-in defaults).
 - Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, and GITHUB_SHA directly from os.environ.
 - Reads inputs strictly from os.environ (no legacy CLI flags, Gemini, or any LLM).
@@ -22,8 +22,8 @@ import chess
 import chess.engine
 import chess.pgn
 
-SCHEMA_VERSION = "4.0"
-SCRIPT_REV = 400
+SCHEMA_VERSION = "4.1"
+SCRIPT_REV = 401
 PROVIDER_ID = "github-actions"
 
 VENDOR_OPENINGS_DIR = Path("vendor/chess-openings")
@@ -68,6 +68,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "accuracy": {
         "defaultFormula": "lichess",
         "excludeBookByDefault": True,
+        "dynamicWindowMin": 2,
+        "dynamicWindowMax": 8,
         "lichess": {
             "a": 103.1668,
             "b": -0.04354,
@@ -78,25 +80,41 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "calibrated": {
             "maxCpLoss": 1000,
-            "winLossWeight": 0.55,
-            "cpPenaltyFactor": 0.085,
-            "winningThresholdCp": 300,
-            "winningExtraCpPenalty": 0.06,
-            "lostMatePenaltyMin": 9.5,
-            "lostMatePenaltyMax": 12.0,
-            "delayedMatePenalty": 3.0,
-            "allowedMatePenalty": 14.0,
+            "cpPenaltySlope": 0.025,
+            "cpPenaltyCap": 18.0,
+            "delayedMateMinDelayForPenalty": 4,
+            "matePenalties": {
+                "delayed_mate": 3.5,
+                "lost_mate_to_position": 10.0,
+                "missed_mate": 20.0,
+                "allowed_mate": 22.0,
+            },
         },
         "balanced": {
-            "maxCpLoss": 600,
-            "winLossWeight": 0.65,
-            "cpPenaltyFactor": 0.045,
+            "lichessWeight": 0.5,
+            "capsWeight": 0.5,
         },
+    },
+    "strictComparison": {
+        "blunderMinWinLoss": 15.0,
+        "mistakeMinWinLoss": 8.0,
+        "inaccuracyMinWinLoss": 4.0,
+    },
+    "proMetrics": {
+        "criticalPvGapCp": 150,
+        "criticalPvGapWin": 15.0,
+        "criticalMinMoves": 2,
+        "conversionMinCpBefore": 300,
+        "punishOpponentMinWinLoss": 10.0,
+        "punishOpponentMinCpLoss": 150,
+        "punishMaxMoverCpLoss": 30,
+        "defensiveMinCpBefore": -400,
+        "defensiveMaxCpBefore": -100,
     },
     "classificationPresets": {
         "standard": {
             "labelAr": "قياسي",
-            "bestMaxWinLoss": 0.2,
+            "bestMaxWinLoss": 0.0,
             "excellentMaxWinLoss": 2.0,
             "excellentMaxCpLoss": 30,
             "goodMaxWinLoss": 5.0,
@@ -116,7 +134,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "strict": {
             "labelAr": "صارم",
-            "bestMaxWinLoss": 0.1,
+            "bestMaxWinLoss": 0.0,
             "excellentMaxWinLoss": 1.5,
             "excellentMaxCpLoss": 20,
             "goodMaxWinLoss": 4.0,
@@ -125,7 +143,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "inaccuracyMinCpLoss": 40,
             "mistakeMinWinLoss": 8.0,
             "mistakeMinCpLoss": 100,
-            "blunderMinWinLoss": 16.0,
+            "blunderMinWinLoss": 15.0,
             "blunderMinCpLoss": 200,
             "brilliantMaxWinLoss": 0.5,
             "brilliantMaxCpLoss": 10,
@@ -136,7 +154,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
         "lenient": {
             "labelAr": "مرن",
-            "bestMaxWinLoss": 0.5,
+            "bestMaxWinLoss": 0.0,
             "excellentMaxWinLoss": 2.8,
             "excellentMaxCpLoss": 40,
             "goodMaxWinLoss": 6.5,
@@ -166,6 +184,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "delayedMateMinDelta": 4,
         "mateThreatMaxDistance": 5,
         "mateThreatMaxSequencePlies": 3,
+        "maxNonCriticalTacticTags": 2,
+        "sacrificeMaxCpLoss": 20,
+        "sacrificeMaxWinLoss": 2.0,
     },
     "performanceRating": {
         "minEvaluatedMoves": 6,
@@ -179,7 +200,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "blunderPenalty": 28,
         "mistakePenalty": 10,
         "missPenalty": 14,
-        "disclaimerUnratedAr": "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون (دون تصنيف FIDE رسمي أو تصنيف خصم).",
+        "disclaimerUnratedAr": "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون والأخطاء المسجلة (دون تصنيف FIDE رسمي أو تصنيف خصم).",
         "disclaimerRatedAr": "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN ومتوسط فقدان السنتي بون (ليس تصنيف FIDE رسمياً).",
     },
     "translations": {
@@ -484,7 +505,7 @@ def query_lichess_opening_explorer(
         url = f"https://explorer.lichess.ovh/masters?fen={fen_enc}"
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "chess-analyzer-actions/4.0", "Accept": "application/json"},
+            headers={"User-Agent": "chess-analyzer-actions/4.1", "Accept": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=min(1.5, timeout_sec)) as resp:
             if resp.status != 200:
@@ -711,7 +732,7 @@ def lookup_tablebase(
     url = f"https://tablebase.lichess.ovh/standard?fen={fen_encoded}"
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "chess-analyzer-actions/4.0", "Accept": "application/json"},
+        headers={"User-Agent": "chess-analyzer-actions/4.1", "Accept": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
@@ -1795,28 +1816,110 @@ def detect_strict_game_phase(board: chess.Board, ply: int, is_book: bool) -> str
     return "middlegame"
 
 
-def compute_lichess_move_accuracy(win_loss: float, config: Optional[Dict[str, Any]] = None) -> float:
+def win_white_from_cp(
+    cp_val: Optional[float],
+    mate_val: Optional[int] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> float:
+    """Official Lichess win% curve from White's perspective (0..100)."""
+    if mate_val is not None:
+        if mate_val > 0:
+            return 100.0
+        if mate_val < 0:
+            return 0.0
+        return 100.0 if (cp_val or 0.0) >= 0.0 else 0.0
+    slope = float(
+        (config or DEFAULT_CONFIG).get("accuracy", {}).get("lichess", {}).get("winSlope", 0.00368208)
+    )
+    val_cp = clamp(-4000.0, 4000.0, float(cp_val or 0.0))
+    return clamp(0.0, 100.0, 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-slope * val_cp)) - 1.0))
+
+
+def move_acc_lichess(win_loss: float, config: Optional[Dict[str, Any]] = None) -> float:
+    """Official Lichess move accuracy formula: clamp(103.1668 * exp(-0.04354 * winLoss) - 3.1669, 0, 100)."""
     cfg = (config or DEFAULT_CONFIG).get("accuracy", {}).get("lichess", {})
     a = float(cfg.get("a", 103.1668))
     b = float(cfg.get("b", -0.04354))
     c = float(cfg.get("c", -3.1669))
     raw = a * math.exp(b * max(0.0, float(win_loss))) + c
-    return round(clamp(0.0, 100.0, raw), 2)
+    return clamp(0.0, 100.0, raw)
 
 
-def compute_balanced_move_accuracy(
-    win_loss: float,
-    cp_loss: float,
+def compute_dynamic_window_size(game_length: int, config: Optional[Dict[str, Any]] = None) -> int:
+    """Dynamic volatility rolling window size constrained strictly to [2, 8] based on game length."""
+    acc_cfg = (config or DEFAULT_CONFIG).get("accuracy", {})
+    w_min = int(acc_cfg.get("dynamicWindowMin", 2))
+    w_max = int(acc_cfg.get("dynamicWindowMax", 8))
+    est = int(round(max(1, game_length) / 10.0))
+    return int(clamp(w_min, w_max, est))
+
+
+def aggregate_accuracy(
+    move_accs: List[float],
+    plies: List[int],
+    win_white_series: List[float],
+    game_length: Optional[int] = None,
     config: Optional[Dict[str, Any]] = None,
-) -> float:
-    cfg = (config or DEFAULT_CONFIG).get("accuracy", {}).get("balanced", {})
-    max_cp = float(cfg.get("maxCpLoss", 600))
-    w_weight = float(cfg.get("winLossWeight", 0.65))
-    cp_factor = float(cfg.get("cpPenaltyFactor", 0.045))
-    base = compute_lichess_move_accuracy(win_loss, config)
-    clamped_cp = clamp(0.0, max_cp, float(cp_loss))
-    cp_acc = 100.0 * math.exp(-cp_factor * clamped_cp / 10.0)
-    return round(clamp(0.0, 100.0, base * w_weight + cp_acc * (1.0 - w_weight)), 2)
+) -> Dict[str, Optional[float]]:
+    """
+    Unified v4.1 accuracy aggregator used identically by Lichess, strict CAPS, and Balanced:
+      - Rolling std dev of winWhite in a dynamic window [2..8], clamped to [0.5, 12.0] as weight w_i
+      - weightedMean = sum(acc_i * w_i) / sum(w_i)
+      - harmonicMean = N / sum(1.0 / max(1.0, acc_i))
+      - finalAccuracy = clamp(0.5 * (weightedMean + harmonicMean), 0, 100)
+    """
+    n = len(move_accs)
+    if n == 0:
+        return {"accuracy": None, "rawMean": None, "weightedMean": None, "harmonicMean": None}
+
+    l_cfg = (config or DEFAULT_CONFIG).get("accuracy", {}).get("lichess", {})
+    w_floor = float(l_cfg.get("volatilityWeightFloor", 0.5))
+    w_ceil = float(l_cfg.get("volatilityWeightCeil", 12.0))
+    total_len = game_length if (game_length is not None and game_length > 0) else max(len(win_white_series) - 1, n)
+    win_size = compute_dynamic_window_size(total_len, config)
+    half_back = win_size // 2
+    half_fwd = win_size - half_back
+
+    num = 0.0
+    den = 0.0
+    inv_sum = 0.0
+    raw_sum = 0.0
+
+    for acc_raw, ply in zip(move_accs, plies):
+        acc = clamp(0.0, 100.0, float(acc_raw))
+        raw_sum += acc
+        inv_sum += 1.0 / max(1.0, acc)
+        if win_white_series:
+            lo = max(0, int(ply) - half_back)
+            hi = min(len(win_white_series), int(ply) + half_fwd)
+            if hi - lo < 2:
+                lo = max(0, hi - min(2, len(win_white_series)))
+            window = win_white_series[lo:hi]
+            if len(window) >= 2:
+                mean = sum(window) / len(window)
+                std = math.sqrt(sum((x - mean) ** 2 for x in window) / len(window))
+            else:
+                std = 1.0
+        else:
+            std = 1.0
+        wt = clamp(w_floor, w_ceil, std)
+        num += acc * wt
+        den += wt
+
+    raw_mean = clamp(0.0, 100.0, raw_sum / n)
+    weighted_mean = clamp(0.0, 100.0, num / den) if den > 0 else raw_mean
+    harmonic_mean = clamp(0.0, 100.0, n / inv_sum) if inv_sum > 0 else raw_mean
+    final_acc = clamp(0.0, 100.0, 0.5 * (weighted_mean + harmonic_mean))
+    return {
+        "accuracy": round(final_acc, 1),
+        "rawMean": round(raw_mean, 1),
+        "weightedMean": round(weighted_mean, 1),
+        "harmonicMean": round(harmonic_mean, 1),
+    }
+
+
+def compute_lichess_move_accuracy(win_loss: float, config: Optional[Dict[str, Any]] = None) -> float:
+    return round(move_acc_lichess(win_loss, config), 2)
 
 
 def compute_calibrated_move_accuracy(
@@ -1825,39 +1928,68 @@ def compute_calibrated_move_accuracy(
     best_cp_mover: Optional[float] = None,
     mate_event: Optional[str] = None,
     config: Optional[Dict[str, Any]] = None,
+    mate_delay_plies: Optional[int] = None,
 ) -> float:
+    """
+    v4.1 Strict CAPS move accuracy:
+      cpPenalty = min(18.0, 0.025 * cpLossClamped)
+      matePenalty = { delayed_mate (delay > 4): 3.5, lost_mate_to_position: 10.0, missed_mate: 20.0, allowed_mate: 22.0 }
+      effWinLoss = winLoss + cpPenalty + matePenalty
+      moveAccCaps = min(moveAccLichess(winLoss), moveAccLichess(effWinLoss))
+    Guaranteed mathematically: moveAccCaps <= moveAccLichess on every move.
+    """
+    _ = best_cp_mover  # retained for signature compatibility
     cfg = (config or DEFAULT_CONFIG).get("accuracy", {}).get("calibrated", {})
     max_cp = float(cfg.get("maxCpLoss", 1000))
-    win_w = float(cfg.get("winLossWeight", 0.55))
-    cp_factor = float(cfg.get("cpPenaltyFactor", 0.085))
-    win_thresh = float(cfg.get("winningThresholdCp", 300))
-    win_extra = float(cfg.get("winningExtraCpPenalty", 0.06))
-    lost_min = float(cfg.get("lostMatePenaltyMin", 9.5))
-    lost_max = float(cfg.get("lostMatePenaltyMax", 12.0))
-    delayed_pen = float(cfg.get("delayedMatePenalty", 3.0))
-    allowed_pen = float(cfg.get("allowedMatePenalty", 14.0))
+    cp_slope = float(cfg.get("cpPenaltySlope", 0.025))
+    cp_cap = float(cfg.get("cpPenaltyCap", 18.0))
+    delay_min = int(cfg.get("delayedMateMinDelayForPenalty", 4))
+    mate_pens = cfg.get("matePenalties", {})
 
-    effective_loss = max(0.0, float(win_loss))
-    if mate_event == "lost_mate_to_position":
-        effective_loss = max(effective_loss, (lost_min + lost_max) / 2.0)
-    elif mate_event == "delayed_mate":
-        effective_loss = max(effective_loss, delayed_pen)
-    elif mate_event == "allowed_mate":
-        effective_loss = max(effective_loss, allowed_pen)
-
-    win_acc = compute_lichess_move_accuracy(effective_loss, config)
+    base_wl = max(0.0, float(win_loss))
     clamped_cp = clamp(0.0, max_cp, float(cp_loss))
-    cp_acc = 100.0 * math.exp(-cp_factor * clamped_cp / 10.0)
-    combined = win_acc * win_w + cp_acc * (1.0 - win_w)
+    cp_penalty = min(cp_cap, cp_slope * clamped_cp)
 
-    # Suppress winning-position accuracy inflation (+11 -> +7.5)
-    if best_cp_mover is not None and best_cp_mover >= win_thresh and clamped_cp >= 80.0:
-        combined -= win_extra * clamped_cp
-    # Ensure lost_mate_to_position drops strictly below 85% CAPS
-    if mate_event == "lost_mate_to_position":
-        combined = min(combined, 78.0)
+    mate_penalty = 0.0
+    if mate_event == "delayed_mate":
+        if mate_delay_plies is None or mate_delay_plies > delay_min:
+            mate_penalty = float(mate_pens.get("delayed_mate", 3.5))
+    elif mate_event == "lost_mate_to_position":
+        mate_penalty = float(mate_pens.get("lost_mate_to_position", 10.0))
+    elif mate_event == "missed_mate":
+        mate_penalty = float(mate_pens.get("missed_mate", 20.0))
+    elif mate_event == "allowed_mate":
+        mate_penalty = float(mate_pens.get("allowed_mate", 22.0))
 
-    return round(clamp(0.0, 100.0, combined), 2)
+    eff_win_loss = base_wl + cp_penalty + mate_penalty
+    lic = move_acc_lichess(base_wl, config)
+    caps_raw = move_acc_lichess(eff_win_loss, config)
+    return round(min(lic, caps_raw), 2)
+
+
+def compute_balanced_move_accuracy(
+    win_loss: float,
+    cp_loss: float,
+    config: Optional[Dict[str, Any]] = None,
+    mate_event: Optional[str] = None,
+    mate_delay_plies: Optional[int] = None,
+) -> float:
+    """
+    v4.1 Balanced move accuracy: exact midpoint between strict CAPS and official Lichess.
+    Guaranteed mathematically: moveAccCaps <= moveAccBalanced <= moveAccLichess.
+    """
+    lic = compute_lichess_move_accuracy(win_loss, config)
+    caps = compute_calibrated_move_accuracy(
+        win_loss, cp_loss, None, mate_event, config, mate_delay_plies=mate_delay_plies
+    )
+    b_cfg = (config or DEFAULT_CONFIG).get("accuracy", {}).get("balanced", {})
+    w_lic = float(b_cfg.get("lichessWeight", 0.5))
+    w_caps = float(b_cfg.get("capsWeight", 0.5))
+    total_w = w_lic + w_caps
+    if total_w <= 0:
+        return round(0.5 * (lic + caps), 2)
+    raw = (lic * w_lic + caps * w_caps) / total_w
+    return round(clamp(caps, lic, raw), 2)
 
 
 def compute_move_win_and_cp_loss_v4(
@@ -1954,6 +2086,7 @@ def compute_move_win_and_cp_loss_v4(
 
     # Strict Mate Event Classification
     mate_event: Optional[str] = None
+    mate_delay_plies: Optional[int] = None
     mover_had_mate = _attacker_holds_forced_mate(mate_before_w, mover_white)
     mover_has_mate_after = _attacker_holds_forced_mate(mate_after_w, mover_white)
     opp_had_mate = _attacker_holds_forced_mate(mate_before_w, not mover_white)
@@ -1965,6 +2098,7 @@ def compute_move_win_and_cp_loss_v4(
             d_after = abs(int(mate_after_w or 0))
             if d_after - d_before >= delayed_min_delta:
                 mate_event = "delayed_mate"
+                mate_delay_plies = d_after - d_before
             elif d_after <= d_before:
                 mate_event = "found_mate"
         else:
@@ -1989,6 +2123,7 @@ def compute_move_win_and_cp_loss_v4(
         "bestCpMover": best_cp_mover,
         "playedCpMover": played_cp_mover,
         "mateEvent": mate_event,
+        "mateDelayPlies": mate_delay_plies,
         "usedRootMoveTree": used_root_tree,
         "horizonProtected": horizon_protected,
         "deliveredCheckmate": False,
@@ -2222,11 +2357,24 @@ def compute_estimated_rating(
     opponent_elo: Optional[int],
     evaluated_count: int,
     config: Optional[Dict[str, Any]] = None,
+    blunder_count: int = 0,
+    mistake_count: int = 0,
+    miss_count: int = 0,
 ) -> Tuple[Optional[int], str]:
     cfg = (config or DEFAULT_CONFIG).get("performanceRating", {})
     min_moves = int(cfg.get("minEvaluatedMoves", 6))
-    disc_unrated = str(cfg.get("disclaimerUnratedAr", "تقدير تقريبي مبني على ACPL دون تصنيف FIDE."))
-    disc_rated = str(cfg.get("disclaimerRatedAr", "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN."))
+    disc_unrated = str(
+        cfg.get(
+            "disclaimerUnratedAr",
+            "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون والأخطاء المسجلة (دون تصنيف FIDE رسمي أو تصنيف خصم).",
+        )
+    )
+    disc_rated = str(
+        cfg.get(
+            "disclaimerRatedAr",
+            "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN ومتوسط فقدان السنتي بون (ليس تصنيف FIDE رسمياً).",
+        )
+    )
 
     if evaluated_count < min_moves or acpl is None:
         return None, disc_unrated
@@ -2237,8 +2385,16 @@ def compute_estimated_rating(
     unrated_min = int(cfg.get("unratedMin", 600))
     unrated_cap = int(cfg.get("unratedCap", 2350))
 
-    # Logarithmic ACPL curve: 6.5 -> ~2296, 21.7 -> ~1963 (333-point gap!)
-    acpl_est = unrated_base - unrated_coeff * math.log(safe_acpl + 1.0)
+    blunder_pen = float(cfg.get("blunderPenalty", 28))
+    mistake_pen = float(cfg.get("mistakePenalty", 10))
+    miss_pen = float(cfg.get("missPenalty", 14))
+    # Dampened per-move error pressure so games with blunders/misses drop conservatively
+    err_pressure = (
+        blunder_count * blunder_pen + mistake_count * mistake_pen + miss_count * miss_pen
+    ) / max(10.0, float(evaluated_count)) * 5.0
+
+    # Logarithmic ACPL curve: 6.5 -> ~2296, 21.7 -> ~1963 (~333-point gap when 0 errors)
+    acpl_est = unrated_base - unrated_coeff * math.log(safe_acpl + 1.0) - err_pressure
     acpl_est = clamp(float(unrated_min), float(unrated_cap), acpl_est)
 
     if opponent_elo is not None and opponent_elo > 0 and accuracy is not None:
@@ -2250,6 +2406,347 @@ def compute_estimated_rating(
         return int(round(clamp(float(r_min), float(r_cap), blended))), disc_rated
 
     return int(round(acpl_est)), disc_unrated
+
+
+TACTIC_PRIORITY_ORDER = (
+    "checkmatePattern",
+    "backRankMate",
+    "tablebaseBlunder",
+    "mateThreat",
+    "fork",
+    "discoveredCheck",
+    "discoveredAttack",
+    "pin",
+    "skewer",
+    "trappedPiece",
+    "hangingPiece",
+    "deflection",
+    "attraction",
+    "overloaded",
+    "sacrifice",
+    "promotion",
+    "advancedPawn",
+)
+
+
+def sanitize_move_tactics(
+    tags: List[str],
+    *,
+    classification: str,
+    cp_loss: int,
+    win_loss: float,
+    mover_white: bool,
+    mate_after_white: Optional[int],
+    delivered_checkmate: bool,
+    is_critical_move: bool = False,
+    mate_event: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """
+    v4.1 Strict tactical tag hygiene:
+      - NEVER tag 'sacrifice' on inaccuracy/mistake/miss/blunder OR cpLoss > 20 OR winLoss > 2.0.
+      - NEVER tag 'checkmatePattern' unless mover literally delivered checkmate.
+      - NEVER tag 'mateThreat' unless mover holds forced mate after the move (never receiving side).
+      - Cap tags on non-critical moves / delayed_mate at max 2 highest-priority tags.
+    """
+    cfg_cs = (config or DEFAULT_CONFIG).get("confidenceAndSharpness", {})
+    sac_max_cp = int(cfg_cs.get("sacrificeMaxCpLoss", 20))
+    sac_max_wl = float(cfg_cs.get("sacrificeMaxWinLoss", 2.0))
+    max_non_crit = int(cfg_cs.get("maxNonCriticalTacticTags", 2))
+
+    bad_classes = ("inaccuracy", "mistake", "miss", "blunder")
+    mover_holds_mate = _attacker_holds_forced_mate(mate_after_white, mover_white)
+
+    cleaned: List[str] = []
+    seen: Set[str] = set()
+    for t in tags:
+        if t in seen:
+            continue
+        if t == "sacrifice" and (classification in bad_classes or cp_loss > sac_max_cp or win_loss > sac_max_wl):
+            continue
+        if t == "checkmatePattern" and not delivered_checkmate:
+            continue
+        if t == "mateThreat" and not mover_holds_mate:
+            continue
+        seen.add(t)
+        cleaned.append(t)
+
+    prio = {tid: idx for idx, tid in enumerate(TACTIC_PRIORITY_ORDER)}
+    cleaned.sort(key=lambda tid: prio.get(tid, 99))
+
+    if (not is_critical_move or mate_event == "delayed_mate") and len(cleaned) > max_non_crit:
+        cleaned = cleaned[:max_non_crit]
+    return cleaned
+
+
+def compute_practical_error_cost(move: Dict[str, Any]) -> float:
+    """
+    Composite training-priority weight:
+      boosts clear tactical blunders (hangingPiece, fork, blunder, allowed_mate, lost_mate_to_position)
+      and dampens quiet positional drifts (<= 25cp).
+    """
+    wl = max(0.0, float(move.get("winLoss") or 0.0))
+    cp = min(1000.0, max(0.0, float(move.get("cpLoss") or 0.0)))
+    cls = str(move.get("classification") or "")
+    me = move.get("mateEvent")
+    all_tags = set(move.get("moveTactics") or []) | set(move.get("refutationTactics") or [])
+
+    if cls in ("book", "best", "brilliant", "great") or move.get("forced"):
+        return 0.0
+
+    base = wl * 1.4 + cp * 0.045
+    if cp <= 25.0 and wl <= 2.5:
+        base *= 0.25
+
+    mult = 1.0
+    if cls == "blunder":
+        mult += 0.55
+    elif cls == "miss":
+        mult += 0.40
+    elif cls == "mistake":
+        mult += 0.25
+
+    if me in ("allowed_mate", "lost_mate_to_position"):
+        base += 22.0
+    elif me == "missed_mate":
+        base += 18.0
+    elif me == "delayed_mate":
+        base += 6.0
+
+    if "hangingPiece" in all_tags:
+        base += 10.0
+    if "fork" in all_tags:
+        base += 8.0
+    if "backRankMate" in all_tags:
+        base += 12.0
+
+    return round(base * mult, 2)
+
+
+def compute_pro_metrics_for_side(
+    color: str,
+    moves: List[Dict[str, Any]],
+    win_white_series: List[float],
+    game_length: int,
+    config: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Computes 5 v4.1 pro training metrics for one player:
+      1) criticalAccuracy
+      2) conversionEfficiency
+      3) punishRate
+      4) defensiveResilience
+      5) practicalErrorCost (summary + top 3 worst mistakes)
+    """
+    pm_cfg = config.get("proMetrics", {})
+    crit_gap_cp = int(pm_cfg.get("criticalPvGapCp", 150))
+    crit_gap_win = float(pm_cfg.get("criticalPvGapWin", 15.0))
+    crit_min_moves = int(pm_cfg.get("criticalMinMoves", 2))
+    conv_min_cp = int(pm_cfg.get("conversionMinCpBefore", 300))
+    punish_opp_wl = float(pm_cfg.get("punishOpponentMinWinLoss", 10.0))
+    punish_opp_cp = int(pm_cfg.get("punishOpponentMinCpLoss", 150))
+    punish_max_cp = int(pm_cfg.get("punishMaxMoverCpLoss", 30))
+    def_min_cp = int(pm_cfg.get("defensiveMinCpBefore", -400))
+    def_max_cp = int(pm_cfg.get("defensiveMaxCpBefore", -100))
+
+    eval_pm = [m for m in moves if m["color"] == color and not m.get("isBook") and not m.get("forced")]
+
+    # 1. criticalAccuracy
+    crit_moves = [
+        m
+        for m in eval_pm
+        if (m.get("pvGapCp12") is not None and int(m["pvGapCp12"]) >= crit_gap_cp)
+        or (m.get("pvGapWin12") is not None and float(m["pvGapWin12"]) >= crit_gap_win)
+        or (m.get("mateEvent") is not None)
+    ]
+    if len(crit_moves) >= crit_min_moves:
+        crit_agg = aggregate_accuracy(
+            [float(m["lichessMoveAccuracy"]) for m in crit_moves],
+            [int(m["ply"]) for m in crit_moves],
+            win_white_series,
+            game_length,
+            config,
+        )
+        critical_accuracy = {
+            "accuracy": crit_agg["accuracy"],
+            "weightedMean": crit_agg["weightedMean"],
+            "harmonicMean": crit_agg["harmonicMean"],
+            "moveCount": len(crit_moves),
+            "insufficientSample": False,
+        }
+    else:
+        critical_accuracy = {
+            "accuracy": None,
+            "weightedMean": None,
+            "harmonicMean": None,
+            "moveCount": len(crit_moves),
+            "insufficientSample": True,
+        }
+
+    # 2. conversionEfficiency (positions where mover started >= +300cp)
+    conv_moves = [
+        m for m in eval_pm if m.get("bestCpMover") is not None and int(m["bestCpMover"]) >= conv_min_cp
+    ]
+    if conv_moves:
+        avg_conv_cp = round(sum(min(1000, int(m["cpLoss"])) for m in conv_moves) / len(conv_moves), 1)
+        drops_below = sum(
+            1 for m in conv_moves if m.get("playedCpMover") is not None and int(m["playedCpMover"]) < conv_min_cp
+        )
+        delayed_cnt = sum(1 for m in conv_moves if m.get("mateEvent") == "delayed_mate")
+        lost_mate_cnt = sum(
+            1 for m in conv_moves if m.get("mateEvent") in ("lost_mate_to_position", "missed_mate")
+        )
+        clean_cnt = sum(
+            1
+            for m in conv_moves
+            if (m.get("playedCpMover") is None or int(m["playedCpMover"]) >= conv_min_cp)
+            and m.get("mateEvent") not in ("lost_mate_to_position", "missed_mate")
+        )
+        conv_rate = round(clean_cnt / len(conv_moves) * 100.0, 1)
+        conversion_efficiency = {
+            "moveCount": len(conv_moves),
+            "avgCpLossClamped": avg_conv_cp,
+            "dropsBelow300": drops_below,
+            "delayedMateCount": delayed_cnt,
+            "lostMateCount": lost_mate_cnt,
+            "conversionRate": conv_rate,
+            "insufficientSample": False,
+        }
+    else:
+        conversion_efficiency = {
+            "moveCount": 0,
+            "avgCpLossClamped": None,
+            "dropsBelow300": 0,
+            "delayedMateCount": 0,
+            "lostMateCount": 0,
+            "conversionRate": None,
+            "insufficientSample": True,
+        }
+
+    # 3. punishRate (mover reply immediately after opponent lost >= 10% win% or >= 150cp)
+    opp_blunder_replies = []
+    for idx in range(1, len(moves)):
+        prev_m = moves[idx - 1]
+        cur_m = moves[idx]
+        if cur_m["color"] != color or prev_m["color"] == color:
+            continue
+        if prev_m.get("isBook") or cur_m.get("isBook") or cur_m.get("forced"):
+            continue
+        if float(prev_m.get("winLoss") or 0.0) >= punish_opp_wl or int(prev_m.get("cpLoss") or 0) >= punish_opp_cp:
+            opp_blunder_replies.append(cur_m)
+
+    if opp_blunder_replies:
+        punished = sum(
+            1
+            for m in opp_blunder_replies
+            if m.get("engineChoiceRank") == 1 or int(m.get("cpLoss") or 0) <= punish_max_cp
+        )
+        punish_rate = {
+            "opportunities": len(opp_blunder_replies),
+            "punishedCount": punished,
+            "rate": round(punished / len(opp_blunder_replies) * 100.0, 1),
+            "insufficientSample": False,
+        }
+    else:
+        punish_rate = {
+            "opportunities": 0,
+            "punishedCount": 0,
+            "rate": None,
+            "insufficientSample": True,
+        }
+
+    # 4. defensiveResilience (mover started between -400 and -100cp)
+    def_moves = [
+        m
+        for m in eval_pm
+        if m.get("bestCpMover") is not None and def_min_cp <= int(m["bestCpMover"]) <= def_max_cp
+    ]
+    if def_moves:
+        avg_def_wl = round(sum(float(m.get("winLoss") or 0.0) for m in def_moves) / len(def_moves), 1)
+        top2_cnt = sum(1 for m in def_moves if m.get("engineChoiceRank") in (1, 2))
+        defensive_resilience = {
+            "moveCount": len(def_moves),
+            "avgWinLoss": avg_def_wl,
+            "top2Rate": round(top2_cnt / len(def_moves) * 100.0, 1),
+            "insufficientSample": False,
+        }
+    else:
+        defensive_resilience = {
+            "moveCount": 0,
+            "avgWinLoss": None,
+            "top2Rate": None,
+            "insufficientSample": True,
+        }
+
+    # 5. practicalErrorCost
+    bad_costs = [m for m in eval_pm if float(m.get("practicalErrorCost") or 0.0) > 0.0]
+    bad_costs.sort(key=lambda m: (-float(m.get("practicalErrorCost") or 0.0), -float(m.get("winLoss") or 0.0)))
+    total_cost = round(sum(float(m.get("practicalErrorCost") or 0.0) for m in bad_costs), 1)
+    avg_cost = round(total_cost / len(bad_costs), 1) if bad_costs else 0.0
+    top3_mistakes = [
+        {
+            "ply": m["ply"],
+            "moveNumber": m["moveNumber"],
+            "color": m["color"],
+            "san": m["san"],
+            "bestMoveSan": m.get("bestMoveSan"),
+            "classification": m["classification"],
+            "winLoss": round(float(m["winLoss"]), 1),
+            "cpLoss": min(1000, int(m["cpLoss"])),
+            "practicalErrorCost": float(m.get("practicalErrorCost") or 0.0),
+        }
+        for m in bad_costs[:3]
+    ]
+
+    return {
+        "criticalAccuracy": critical_accuracy,
+        "conversionEfficiency": conversion_efficiency,
+        "punishRate": punish_rate,
+        "defensiveResilience": defensive_resilience,
+        "practicalErrorCost": {
+            "total": total_cost,
+            "average": avg_cost,
+            "topMistakes": top3_mistakes,
+        },
+    }
+
+
+def compute_strict_comparison_counts(
+    moves: List[Dict[str, Any]],
+    color: str,
+    config: Dict[str, Any],
+) -> Dict[str, int]:
+    """
+    Display-only reference counter: counts errors under strict 15% blunder threshold
+    vs standard 20% threshold (zero UI settings controls).
+    """
+    sc = config.get("strictComparison", {})
+    blunder_min = float(sc.get("blunderMinWinLoss", 15.0))
+    mistake_min = float(sc.get("mistakeMinWinLoss", 8.0))
+    inacc_min = float(sc.get("inaccuracyMinWinLoss", 4.0))
+
+    counts = {"inaccuracy": 0, "mistake": 0, "miss": 0, "blunder": 0}
+    for m in moves:
+        if m["color"] != color or m.get("isBook") or m.get("forced"):
+            continue
+        me = m.get("mateEvent")
+        wl = float(m.get("winLoss") or 0.0)
+        if me == "allowed_mate":
+            if float(m.get("winBefore") or 0.0) < 15.0:
+                counts["mistake"] += 1
+            else:
+                counts["blunder"] += 1
+        elif me in ("lost_mate_to_position", "missed_mate"):
+            counts["miss"] += 1
+        elif me == "delayed_mate":
+            counts["inaccuracy"] += 1
+        elif wl >= blunder_min:
+            counts["blunder"] += 1
+        elif wl >= mistake_min:
+            counts["mistake"] += 1
+        elif wl >= inacc_min:
+            counts["inaccuracy"] += 1
+    return counts
 
 
 def _format_score_short(cp_val: Optional[int], mate_val: Optional[int]) -> str:
@@ -2345,41 +2842,40 @@ def _compute_player_summary_v4(
         if m.get("forced"):
             forced_count += 1
 
-    # Exclude book moves from overall accuracy by default
+    # Exclude book moves & forced moves from primary accuracy
     eval_moves = [m for m in pm if not m.get("isBook") and not m.get("forced")]
+    with_book_moves = [m for m in pm if not m.get("forced")]
     book_count = sum(1 for m in pm if m.get("isBook"))
+    game_len = len(moves)
 
-    def _agg_acc(subset: List[Dict[str, Any]], key: str) -> Optional[float]:
+    def _agg_subset(subset: List[Dict[str, Any]], key: str) -> Dict[str, Optional[float]]:
         if not subset:
-            return None
-        return round(sum(float(m[key]) for m in subset) / len(subset), 1)
+            return {"accuracy": None, "rawMean": None, "weightedMean": None, "harmonicMean": None}
+        return aggregate_accuracy(
+            [float(m[key]) for m in subset],
+            [int(m["ply"]) for m in subset],
+            win_white_series,
+            game_len,
+            config,
+        )
 
-    def _weighted_lichess(subset: List[Dict[str, Any]]) -> Optional[float]:
-        if not subset:
-            return None
-        l_cfg = config.get("accuracy", {}).get("lichess", {})
-        w_floor = float(l_cfg.get("volatilityWeightFloor", 0.5))
-        w_ceil = float(l_cfg.get("volatilityWeightCeil", 12.0))
-        num = 0.0
-        den = 0.0
-        for m in subset:
-            ply = int(m["ply"])
-            lo = max(0, ply - 4)
-            hi = min(len(win_white_series), ply + 2)
-            window = win_white_series[lo:hi]
-            if len(window) >= 2:
-                mean = sum(window) / len(window)
-                std = math.sqrt(sum((x - mean) ** 2 for x in window) / len(window))
-            else:
-                std = 1.0
-            wt = clamp(w_floor, w_ceil, std)
-            num += float(m["lichessMoveAccuracy"]) * wt
-            den += wt
-        return round(num / den, 1) if den > 0 else None
+    lic_agg = _agg_subset(eval_moves, "lichessMoveAccuracy")
+    cal_agg = _agg_subset(eval_moves, "calibratedMoveAccuracy")
+    bal_agg = _agg_subset(eval_moves, "balancedMoveAccuracy")
 
-    lic_acc = _weighted_lichess(eval_moves)
-    cal_acc = _agg_acc(eval_moves, "calibratedMoveAccuracy")
-    bal_acc = _agg_acc(eval_moves, "balancedMoveAccuracy")
+    lic_acc = lic_agg["accuracy"]
+    cal_acc = cal_agg["accuracy"]
+    bal_acc = bal_agg["accuracy"]
+
+    # Guarantee strict numeric ordering after rounding
+    if cal_acc is not None and lic_acc is not None and cal_acc > lic_acc:
+        cal_acc = lic_acc
+    if bal_acc is not None and cal_acc is not None and lic_acc is not None:
+        bal_acc = clamp(cal_acc, lic_acc, bal_acc)
+
+    lic_with_book = _agg_subset(with_book_moves, "lichessMoveAccuracy")["accuracy"]
+    cal_with_book = _agg_subset(with_book_moves, "calibratedMoveAccuracy")["accuracy"]
+
     acpl = (
         round(sum(min(1000, int(m["cpLoss"])) for m in eval_moves) / len(eval_moves), 1)
         if eval_moves
@@ -2394,15 +2890,42 @@ def _compute_player_summary_v4(
     def _phase_breakdown(phase_name: str) -> Dict[str, Any]:
         sub = [m for m in eval_moves if m["phase"] == phase_name]
         insufficient = len(sub) < 3
+        if insufficient:
+            return {
+                "accuracy": None,
+                "calibratedAccuracy": None,
+                "balancedAccuracy": None,
+                "lichessAccuracy": None,
+                "weightedMean": None,
+                "harmonicMean": None,
+                "acpl": None,
+                "moveCount": len(sub),
+                "startPly": sub[0]["ply"] if sub else None,
+                "endPly": sub[-1]["ply"] if sub else None,
+                "insufficientSample": True,
+            }
+        p_lic = _agg_subset(sub, "lichessMoveAccuracy")
+        p_cal = _agg_subset(sub, "calibratedMoveAccuracy")
+        p_bal = _agg_subset(sub, "balancedMoveAccuracy")
+        la = p_lic["accuracy"]
+        ca = p_cal["accuracy"]
+        ba = p_bal["accuracy"]
+        if ca is not None and la is not None and ca > la:
+            ca = la
+        if ba is not None and ca is not None and la is not None:
+            ba = clamp(ca, la, ba)
         return {
-            "accuracy": None if insufficient else _weighted_lichess(sub),
-            "balancedAccuracy": None if insufficient else _agg_acc(sub, "balancedMoveAccuracy"),
-            "lichessAccuracy": None if insufficient else _weighted_lichess(sub),
-            "acpl": None if insufficient else round(sum(min(1000, int(m["cpLoss"])) for m in sub) / len(sub), 1),
+            "accuracy": la,
+            "calibratedAccuracy": ca,
+            "balancedAccuracy": ba,
+            "lichessAccuracy": la,
+            "weightedMean": p_lic["weightedMean"],
+            "harmonicMean": p_lic["harmonicMean"],
+            "acpl": round(sum(min(1000, int(m["cpLoss"])) for m in sub) / len(sub), 1),
             "moveCount": len(sub),
-            "startPly": sub[0]["ply"] if sub else None,
-            "endPly": sub[-1]["ply"] if sub else None,
-            "insufficientSample": insufficient,
+            "startPly": sub[0]["ply"],
+            "endPly": sub[-1]["ply"],
+            "insufficientSample": False,
         }
 
     opening_b = _phase_breakdown("opening")
@@ -2412,14 +2935,16 @@ def _compute_player_summary_v4(
     default_formula = str(config.get("accuracy", {}).get("defaultFormula", "lichess"))
     active_acc = lic_acc if default_formula == "lichess" else cal_acc if default_formula == "calibrated" else bal_acc
 
-    est_rating, est_note = compute_estimated_rating(acpl, active_acc, opponent_elo, len(eval_moves), config)
-
-    # Raw & harmonic means for comparison
-    lic_raw = _agg_acc(eval_moves, "lichessMoveAccuracy")
-    harm_vals = [max(1.0, float(m["lichessMoveAccuracy"])) for m in eval_moves]
-    harmonic = round(len(harm_vals) / sum(1.0 / v for v in harm_vals), 1) if harm_vals else None
-
-    cal_with_book = _agg_acc([m for m in pm if not m.get("forced")], "calibratedMoveAccuracy")
+    est_rating, est_note = compute_estimated_rating(
+        acpl,
+        active_acc,
+        opponent_elo,
+        len(eval_moves),
+        config,
+        blunder_count=counts.get("blunder", 0),
+        mistake_count=counts.get("mistake", 0),
+        miss_count=counts.get("miss", 0),
+    )
 
     return {
         "name": name,
@@ -2444,11 +2969,13 @@ def _compute_player_summary_v4(
             "balancedAccuracy": bal_acc,
             "lichessAccuracy": lic_acc,
             "acpl": acpl,
-            "rawMean": lic_raw,
-            "weightedMean": lic_acc,
-            "harmonicMean": harmonic,
+            "rawMean": lic_agg["rawMean"],
+            "weightedMean": lic_agg["weightedMean"],
+            "harmonicMean": lic_agg["harmonicMean"],
             "calibratedWithBook": cal_with_book,
             "calibratedExcludingBook": cal_acc,
+            "lichessWithBook": lic_with_book,
+            "lichessExcludingBook": lic_acc,
             "evaluatedMovesCount": len(eval_moves),
             "bookMovesCount": book_count,
             "forcedMovesCount": forced_count,
@@ -2505,7 +3032,13 @@ def _build_coaching_for_side(
         and m.get("bestMoveSan")
         and m["bestMoveSan"] != m["san"]
     ]
-    trainable.sort(key=lambda m: (-float(m["winLoss"]), -min(1000, int(m["cpLoss"]))))
+    trainable.sort(
+        key=lambda m: (
+            -float(m.get("practicalErrorCost") or 0.0),
+            -float(m["winLoss"]),
+            -min(1000, int(m["cpLoss"])),
+        )
+    )
     top_moves = []
     for m in trainable[:3]:
         first_tac = (m.get("moveTactics") or m.get("refutationTactics") or [None])[0]
@@ -2520,6 +3053,7 @@ def _build_coaching_for_side(
                 "phase": m["phase"],
                 "winLoss": round(float(m["winLoss"]), 1),
                 "cpLoss": min(1000, int(m["cpLoss"])),
+                "practicalErrorCost": float(m.get("practicalErrorCost") or 0.0),
                 "line1Ar": m["explanationLines"][0],
                 "tacticLabelAr": str(tac_labels.get(first_tac, first_tac)) if first_tac else None,
             }
@@ -2558,13 +3092,72 @@ def _std_dev(vals: List[float]) -> float:
     return math.sqrt(sum((v - mean) ** 2 for v in vals) / len(vals))
 
 
-def _build_audit_18_checks(
+def check_accuracy_ordering(
+    white_sum: Dict[str, Any],
+    black_sum: Dict[str, Any],
+) -> Tuple[bool, List[str]]:
+    """
+    Auditor Check 19 helper: guarantees CAPS <= balanced <= Lichess globally and per valid phase.
+    """
+    issues: List[str] = []
+    for side_label, psum in (("white", white_sum), ("black", black_sum)):
+        ac = psum.get("accuracyComparison") or {}
+        c = ac.get("calibratedAccuracy")
+        b = ac.get("balancedAccuracy")
+        l = ac.get("lichessAccuracy")
+        if c is not None and b is not None and l is not None:
+            if not (float(c) <= float(b) <= float(l)):
+                issues.append(f"{side_label}: CAPS={c} bal={b} lic={l}")
+        for ph in ("opening", "middlegame", "endgame"):
+            pb = ac.get(ph) or {}
+            if pb.get("insufficientSample"):
+                continue
+            pc = pb.get("calibratedAccuracy")
+            pba = pb.get("balancedAccuracy")
+            pl = pb.get("lichessAccuracy")
+            if pc is not None and pba is not None and pl is not None:
+                if not (float(pc) <= float(pba) <= float(pl)):
+                    issues.append(f"{side_label}.{ph}: CAPS={pc} bal={pba} lic={pl}")
+    return len(issues) == 0, issues
+
+
+def check_tactical_tag_hygiene(
+    moves: List[Dict[str, Any]],
+    config: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, List[int]]:
+    """
+    Auditor Check 20 helper: ensures zero 'sacrifice' leaks on errors/high loss
+    and zero 'checkmatePattern' leaks on non-checkmate moves.
+    """
+    cfg_cs = (config or DEFAULT_CONFIG).get("confidenceAndSharpness", {})
+    sac_max_cp = int(cfg_cs.get("sacrificeMaxCpLoss", 20))
+    sac_max_wl = float(cfg_cs.get("sacrificeMaxWinLoss", 2.0))
+    bad_classes = ("inaccuracy", "mistake", "miss", "blunder")
+    bad_plies: List[int] = []
+    for m in moves:
+        mt = m.get("moveTactics") or []
+        if "sacrifice" in mt:
+            if (
+                m.get("classification") in bad_classes
+                or int(m.get("cpLoss") or 0) > sac_max_cp
+                or float(m.get("winLoss") or 0.0) > sac_max_wl
+            ):
+                bad_plies.append(int(m["ply"]))
+        if "checkmatePattern" in mt:
+            san = str(m.get("san") or "")
+            if not (san.endswith("#") or m.get("mateEvent") == "found_mate" and m.get("isTerminalAfter")):
+                bad_plies.append(int(m["ply"]))
+    return len(bad_plies) == 0, sorted(set(bad_plies))
+
+
+def _build_audit_20_checks(
     positions: List[Dict[str, Any]],
     moves: List[Dict[str, Any]],
     white_sum: Dict[str, Any],
     black_sum: Dict[str, Any],
     tablebase_stats: Dict[str, Any],
     confidence_breakdown: Dict[str, int],
+    config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     checks: List[Dict[str, Any]] = []
     flagged: Set[int] = set()
@@ -2574,10 +3167,10 @@ def _build_audit_18_checks(
     checks.append({
         "id": "schema_nan",
         "number": 1,
-        "titleAr": "فحص المخطط والقيم (Schema 4.0 & NaN)",
+        "titleAr": "فحص المخطط والقيم (Schema 4.1 & NaN)",
         "status": "fail" if invalid else "pass",
         "metricSummary": f"{len(positions) - len(invalid)}/{len(positions)} سليمة",
-        "reasonAr": "جميع الوضعيات تحتوي قيماً صالحة وخالية من NaN بإصدار 4.0." if not invalid else f"قيم مفقودة في {invalid}",
+        "reasonAr": "جميع الوضعيات تحتوي قيماً صالحة وخالية من NaN بإصدار 4.1." if not invalid else f"قيم مفقودة في {invalid}",
         "affectedPlies": invalid,
     })
     flagged.update(invalid)
@@ -2652,7 +3245,7 @@ def _build_audit_18_checks(
         "titleAr": "تدقيق العمق وتعدد الخطوط (Depth & MultiPV)",
         "status": d_status,
         "metricSummary": f"عمق≥16: {d16_pct:.0f}% · MultiPV≥2: {mpv_pct:.0f}%",
-        "reasonAr": "عمق التحليل وتعدد الخطوط حققا معيار الإصدار 4.0." if d_status == "pass" else "توقفت بعض الوضعيات قبل العمق المستهدف بسبب سقف الزمن.",
+        "reasonAr": "عمق التحليل وتعدد الخطوط حققا معيار الإصدار 4.1." if d_status == "pass" else "توقفت بعض الوضعيات قبل العمق المستهدف بسبب سقف الزمن.",
         "affectedPlies": [],
     })
 
@@ -2807,6 +3400,39 @@ def _build_audit_18_checks(
     })
     flagged.update(pol_bad_plies)
 
+    # 19. NEW v4.1: Strict accuracy ordering CAPS <= balanced <= Lichess
+    ord_ok, ord_issues = check_accuracy_ordering(white_sum, black_sum)
+    checks.append({
+        "id": "accuracy_ordering",
+        "number": 19,
+        "titleAr": "سلامة ترتيب معادلات الدقة (CAPS ≤ متوازن ≤ Lichess)",
+        "status": "pass" if ord_ok else "fail",
+        "metricSummary": "سليم (بلا انعكاس)" if ord_ok else f"{len(ord_issues)} انعكاس",
+        "reasonAr": (
+            "تحققت متباينة CAPS ≤ المتوازن ≤ Lichess في الإجمالي وجميع المراحل الصالحة."
+            if ord_ok
+            else f"انعكاس رياضي في: {'; '.join(ord_issues)}"
+        ),
+        "affectedPlies": [],
+    })
+
+    # 20. NEW v4.1: Tactical tag hygiene (no sacrifice leaks on errors / no false checkmatePattern)
+    hyg_ok, hyg_bad_plies = check_tactical_tag_hygiene(moves, config)
+    checks.append({
+        "id": "tactical_tag_hygiene",
+        "number": 20,
+        "titleAr": "نظافة الوسوم التكتيكية (sacrifice & checkmatePattern)",
+        "status": "pass" if hyg_ok else "fail",
+        "metricSummary": "سليم (0 تسرب)" if hyg_ok else f"{len(hyg_bad_plies)} تسرب",
+        "reasonAr": (
+            "لا توجد وسوم sacrifice على أخطاء أو وسوم checkmatePattern لغير الفائز بالمات."
+            if hyg_ok
+            else f"رُصد تسرب وسوم تكتيكية في النقلات {hyg_bad_plies}."
+        ),
+        "affectedPlies": hyg_bad_plies,
+    })
+    flagged.update(hyg_bad_plies)
+
     pass_cnt = sum(1 for c in checks if c["status"] == "pass")
     warn_cnt = sum(1 for c in checks if c["status"] == "warn")
     fail_cnt = sum(1 for c in checks if c["status"] == "fail")
@@ -2822,7 +3448,7 @@ def _build_audit_18_checks(
         badge = "amber"
     else:
         verdict = "VALID_TRUSTWORTHY"
-        label = "سليم تماماً (18/18)"
+        label = "سليم تماماً (20/20)"
         badge = "emerald"
 
     return {
@@ -3180,12 +3806,6 @@ def run_analysis(
             before_pos["refutationTactics"] = ref_tags
             before_pos["endgameType"] = eg_type
 
-            c_key = "white" if is_white else "black"
-            tactics_summary["moveTacticsCount"] += len(m_tags)
-            tactics_summary["refutationTacticsCount"] += len(ref_tags)
-            for tid in m_tags + ref_tags:
-                tactics_summary[c_key][tid] = tactics_summary[c_key].get(tid, 0) + 1
-
             pv_gap_win, pv_gap_cp, good_alts = _compute_pv_gaps_and_alternatives(before_pos, is_white, cfg)
             engine_rank = _compute_engine_choice_rank(before_pos, mv.uci())
 
@@ -3228,14 +3848,63 @@ def run_analysis(
                 config=cfg,
             )
 
+            # v4.1 Post-classification tactical tag hygiene (fixes 9. Bg3 & caps non-critical tags)
+            m_tags = sanitize_move_tactics(
+                m_tags,
+                classification=cls,
+                cp_loss=final_cp_loss,
+                win_loss=final_win_loss,
+                mover_white=is_white,
+                mate_after_white=after_pos.get("mateWhite"),
+                delivered_checkmate=bool(wl_res["deliveredCheckmate"]),
+                is_critical_move=bool(
+                    cls in ("brilliant", "great", "miss", "mistake", "blunder")
+                    or eff_mate_event in ("allowed_mate", "lost_mate_to_position", "missed_mate")
+                ),
+                mate_event=eff_mate_event,
+                config=cfg,
+            )
+            ref_tags = sanitize_move_tactics(
+                ref_tags,
+                classification="best",
+                cp_loss=0,
+                win_loss=0.0,
+                mover_white=(not is_white),
+                mate_after_white=after_pos.get("mateWhite"),
+                delivered_checkmate=False,
+                is_critical_move=is_crit_move,
+                mate_event=eff_mate_event,
+                config=cfg,
+            )
+            before_pos["moveTactics"] = m_tags
+            before_pos["refutationTactics"] = ref_tags
+
+            c_key = "white" if is_white else "black"
+            tactics_summary["moveTacticsCount"] += len(m_tags)
+            tactics_summary["refutationTacticsCount"] += len(ref_tags)
+            for tid in m_tags + ref_tags:
+                tactics_summary[c_key][tid] = tactics_summary[c_key].get(tid, 0) + 1
+
             sharpness = _compute_sharpness(
                 float(wl_res["winBefore"]), pv_gap_win, san_list[i], m_tags, is_book_move
             )
 
+            mate_delay_plies = wl_res.get("mateDelayPlies")
             lic_acc = 100.0 if is_book_move else compute_lichess_move_accuracy(final_win_loss, cfg)
-            bal_acc = 100.0 if is_book_move else compute_balanced_move_accuracy(final_win_loss, final_cp_loss, cfg)
             cal_acc = 100.0 if is_book_move else compute_calibrated_move_accuracy(
-                final_win_loss, final_cp_loss, wl_res["bestCpMover"], eff_mate_event, cfg
+                final_win_loss,
+                final_cp_loss,
+                wl_res["bestCpMover"],
+                eff_mate_event,
+                cfg,
+                mate_delay_plies=mate_delay_plies,
+            )
+            bal_acc = 100.0 if is_book_move else compute_balanced_move_accuracy(
+                final_win_loss,
+                final_cp_loss,
+                cfg,
+                mate_event=eff_mate_event,
+                mate_delay_plies=mate_delay_plies,
             )
 
             best_move_uci = before_pos.get("bestMove")
@@ -3265,80 +3934,82 @@ def run_analysis(
             )
 
             phase = detect_strict_game_phase(boards[i], ply, is_book_move)
-            review_moves.append(
-                {
-                    "ply": ply,
-                    "moveNumber": move_num,
-                    "color": color_str,
-                    "san": san_list[i],
-                    "uci": mv.uci(),
-                    "from": chess.square_name(mv.from_square),
-                    "to": chess.square_name(mv.to_square),
-                    "promotion": chess.piece_symbol(mv.promotion) if mv.promotion else None,
-                    "piece": chess.piece_symbol(boards[i].piece_at(mv.from_square).piece_type)
-                    if boards[i].piece_at(mv.from_square)
-                    else "p",
-                    "captured": chess.piece_symbol(boards[i].piece_at(mv.to_square).piece_type)
-                    if boards[i].piece_at(mv.to_square)
-                    else None,
-                    "fenBefore": boards[i].fen(),
-                    "fenAfter": boards[i + 1].fen(),
-                    "phase": phase,
-                    "isBook": is_book_move,
-                    "forced": is_forced,
-                    "legalMovesCount": int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
-                    "classification": cls,
-                    "classificationReasonAr": reason_ar,
-                    "winBefore": wl_res["winBefore"],
-                    "winAfter": wl_res["winAfter"],
-                    "rawWinDelta": wl_res["rawWinDelta"],
-                    "winLoss": final_win_loss,
-                    "cpLoss": final_cp_loss,
-                    "cpBeforeWhite": before_pos.get("cpWhite"),
-                    "cpAfterWhite": after_pos.get("cpWhite"),
-                    "mateBeforeWhite": before_pos.get("mateWhite"),
-                    "mateAfterWhite": after_pos.get("mateWhite"),
-                    "bestScoreCpWhite": wl_res["bestScoreCpWhite"],
-                    "playedMoveScoreCpWhite": wl_res["playedMoveScoreCpWhite"],
-                    "playedMoveEvalMethod": before_pos.get("playedMoveEvalMethod"),
-                    "mateEvent": eff_mate_event,
-                    "usedRootMoveTree": bool(wl_res["usedRootMoveTree"]),
-                    "horizonProtected": bool(wl_res["horizonProtected"]),
-                    "isTerminalAfter": bool(after_pos.get("isTerminal")),
-                    "depthBefore": before_pos.get("depth"),
-                    "depthAfter": after_pos.get("depth"),
-                    "pass1Depth": before_pos.get("pass1Depth"),
-                    "pass2Depth": before_pos.get("pass2Depth"),
-                    "pass1ScoreCpWhite": before_pos.get("pass1ScoreCpWhite"),
-                    "evalDriftCp": eval_drift_cp,
-                    "confidence": confidence,
-                    "engineChoiceRank": engine_rank,
-                    "pvGapWin12": pv_gap_win,
-                    "pvGapCp12": pv_gap_cp,
-                    "goodAlternativesCount": good_alts,
-                    "sharpness": sharpness,
-                    "timeLimitedHit": bool(before_pos.get("timeLimitedHit")),
-                    "lichessMoveAccuracy": lic_acc,
-                    "balancedMoveAccuracy": bal_acc,
-                    "calibratedMoveAccuracy": cal_acc,
-                    "moveAccuracy": lic_acc,
-                    "bestMoveUci": best_move_uci,
-                    "bestMoveSan": best_move_san,
-                    "pv1San": pv1_san,
-                    "pv2San": pv2_san,
-                    "pv3San": pv3_san,
-                    "threatMoveUci": threat_uci,
-                    "threatMoveSan": threat_san,
-                    "materialTrace": mat_trace,
-                    "moveTactics": m_tags,
-                    "refutationTactics": ref_tags,
-                    "endgameType": eg_type,
-                    "explanationLines": explanation_lines,
-                    "source": before_pos.get("source"),
-                }
-            )
+            move_record: Dict[str, Any] = {
+                "ply": ply,
+                "moveNumber": move_num,
+                "color": color_str,
+                "san": san_list[i],
+                "uci": mv.uci(),
+                "from": chess.square_name(mv.from_square),
+                "to": chess.square_name(mv.to_square),
+                "promotion": chess.piece_symbol(mv.promotion) if mv.promotion else None,
+                "piece": chess.piece_symbol(boards[i].piece_at(mv.from_square).piece_type)
+                if boards[i].piece_at(mv.from_square)
+                else "p",
+                "captured": chess.piece_symbol(boards[i].piece_at(mv.to_square).piece_type)
+                if boards[i].piece_at(mv.to_square)
+                else None,
+                "fenBefore": boards[i].fen(),
+                "fenAfter": boards[i + 1].fen(),
+                "phase": phase,
+                "isBook": is_book_move,
+                "forced": is_forced,
+                "legalMovesCount": int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
+                "classification": cls,
+                "classificationReasonAr": reason_ar,
+                "winBefore": wl_res["winBefore"],
+                "winAfter": wl_res["winAfter"],
+                "rawWinDelta": wl_res["rawWinDelta"],
+                "winLoss": final_win_loss,
+                "cpLoss": final_cp_loss,
+                "bestCpMover": wl_res["bestCpMover"],
+                "playedCpMover": wl_res["playedCpMover"],
+                "cpBeforeWhite": before_pos.get("cpWhite"),
+                "cpAfterWhite": after_pos.get("cpWhite"),
+                "mateBeforeWhite": before_pos.get("mateWhite"),
+                "mateAfterWhite": after_pos.get("mateWhite"),
+                "bestScoreCpWhite": wl_res["bestScoreCpWhite"],
+                "playedMoveScoreCpWhite": wl_res["playedMoveScoreCpWhite"],
+                "playedMoveEvalMethod": before_pos.get("playedMoveEvalMethod"),
+                "mateEvent": eff_mate_event,
+                "usedRootMoveTree": bool(wl_res["usedRootMoveTree"]),
+                "horizonProtected": bool(wl_res["horizonProtected"]),
+                "isTerminalAfter": bool(after_pos.get("isTerminal")),
+                "depthBefore": before_pos.get("depth"),
+                "depthAfter": after_pos.get("depth"),
+                "pass1Depth": before_pos.get("pass1Depth"),
+                "pass2Depth": before_pos.get("pass2Depth"),
+                "pass1ScoreCpWhite": before_pos.get("pass1ScoreCpWhite"),
+                "evalDriftCp": eval_drift_cp,
+                "confidence": confidence,
+                "engineChoiceRank": engine_rank,
+                "pvGapWin12": pv_gap_win,
+                "pvGapCp12": pv_gap_cp,
+                "goodAlternativesCount": good_alts,
+                "sharpness": sharpness,
+                "timeLimitedHit": bool(before_pos.get("timeLimitedHit")),
+                "lichessMoveAccuracy": lic_acc,
+                "balancedMoveAccuracy": bal_acc,
+                "calibratedMoveAccuracy": cal_acc,
+                "moveAccuracy": lic_acc,
+                "bestMoveUci": best_move_uci,
+                "bestMoveSan": best_move_san,
+                "pv1San": pv1_san,
+                "pv2San": pv2_san,
+                "pv3San": pv3_san,
+                "threatMoveUci": threat_uci,
+                "threatMoveSan": threat_san,
+                "materialTrace": mat_trace,
+                "moveTactics": m_tags,
+                "refutationTactics": ref_tags,
+                "endgameType": eg_type,
+                "explanationLines": explanation_lines,
+                "source": before_pos.get("source"),
+            }
+            move_record["practicalErrorCost"] = compute_practical_error_cost(move_record)
+            review_moves.append(move_record)
 
-        # Build player summaries & Elo-aware ratings
+        # Build player summaries, proMetrics, strict comparison counters & Elo-aware ratings
         white_elo = _safe_parse_elo(game.headers.get("WhiteElo"))
         black_elo = _safe_parse_elo(game.headers.get("BlackElo"))
         win_white_series = [float(p.get("winPercentWhite") or 50.0) for p in final_positions]
@@ -3349,6 +4020,16 @@ def run_analysis(
         black_sum = _compute_player_summary_v4(
             game.headers.get("Black") or "الأسود", "b", review_moves, win_white_series, white_elo, cfg
         )
+
+        pro_metrics = {
+            "white": compute_pro_metrics_for_side("w", review_moves, win_white_series, len(review_moves), cfg),
+            "black": compute_pro_metrics_for_side("b", review_moves, win_white_series, len(review_moves), cfg),
+        }
+        strict_comparison_counts = {
+            "white": compute_strict_comparison_counts(review_moves, "w", cfg),
+            "black": compute_strict_comparison_counts(review_moves, "b", cfg),
+            "blunderMinWinLoss": float(cfg.get("strictComparison", {}).get("blunderMinWinLoss", 15.0)),
+        }
 
         # Build mandatory criticalMoments + top 10 + ALL inaccuracies and worse
         crit_moves_full = [
@@ -3471,8 +4152,8 @@ def run_analysis(
             "reasonAr": tb_reason_ar,
         }
 
-        audit_report = _build_audit_18_checks(
-            final_positions, review_moves, white_sum, black_sum, tablebase_stats, confidence_breakdown
+        audit_report = _build_audit_20_checks(
+            final_positions, review_moves, white_sum, black_sum, tablebase_stats, confidence_breakdown, cfg
         )
 
         coaching_by_side = {
@@ -3553,6 +4234,8 @@ def run_analysis(
             },
             "tablebaseStats": tablebase_stats,
             "tacticsSummary": tactics_summary,
+            "proMetrics": pro_metrics,
+            "strictComparisonCounts": strict_comparison_counts,
             "audit": audit_report,
             "coachingBySide": coaching_by_side,
             "criticalPlies": critical_plies,
