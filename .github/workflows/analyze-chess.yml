@@ -1,4 +1,4 @@
-name: Analyze Chess PGN (Background Stockfish v2.2)
+name: Analyze Chess PGN (Background Stockfish v3.0)
 
 on:
   workflow_dispatch:
@@ -40,7 +40,24 @@ jobs:
           pip install --no-cache-dir python-chess
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
-      - name: Run two-stage symmetric Stockfish analysis (Schema 2.2)
+      - name: Cache Lichess chess-openings database
+        uses: actions/cache@v4
+        with:
+          path: vendor/chess-openings
+          key: lichess-openings-v1
+
+      - name: Download official Lichess chess-openings TSVs (best-effort)
+        run: |
+          mkdir -p vendor/chess-openings
+          for f in a b c d e; do
+            if [ ! -s "vendor/chess-openings/${f}.tsv" ]; then
+              curl -fsSL --retry 2 --max-time 15 \
+                "https://raw.githubusercontent.com/lichess-org/chess-openings/master/${f}.tsv" \
+                -o "vendor/chess-openings/${f}.tsv" || rm -f "vendor/chess-openings/${f}.tsv" || true
+            fi
+          done
+
+      - name: Run two-stage symmetric Stockfish analysis (Schema 3.0)
         env:
           PGN_INPUT: ${{ github.event.inputs.pgn }}
           JOB_ID: ${{ github.event.inputs.job_id }}
@@ -56,6 +73,6 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add chess analysis result ${JOB_ID} (v2.2)"
+          git commit -m "Add chess analysis result ${JOB_ID} (v3.0)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
