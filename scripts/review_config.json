@@ -1,6 +1,6 @@
 {
-  "schemaVersion": "4.0",
-  "scriptRev": 400,
+  "schemaVersion": "4.1",
+  "scriptRev": 401,
   "engine": {
     "pass1Depth": 18,
     "pass1MultiPV": 3,
@@ -26,6 +26,8 @@
   "accuracy": {
     "defaultFormula": "lichess",
     "excludeBookByDefault": true,
+    "dynamicWindowMin": 2,
+    "dynamicWindowMax": 8,
     "lichess": {
       "a": 103.1668,
       "b": -0.04354,
@@ -36,25 +38,41 @@
     },
     "calibrated": {
       "maxCpLoss": 1000,
-      "winLossWeight": 0.55,
-      "cpPenaltyFactor": 0.085,
-      "winningThresholdCp": 300,
-      "winningExtraCpPenalty": 0.06,
-      "lostMatePenaltyMin": 9.5,
-      "lostMatePenaltyMax": 12.0,
-      "delayedMatePenalty": 3.0,
-      "allowedMatePenalty": 14.0
+      "cpPenaltySlope": 0.025,
+      "cpPenaltyCap": 18.0,
+      "delayedMateMinDelayForPenalty": 4,
+      "matePenalties": {
+        "delayed_mate": 3.5,
+        "lost_mate_to_position": 10.0,
+        "missed_mate": 20.0,
+        "allowed_mate": 22.0
+      }
     },
     "balanced": {
-      "maxCpLoss": 600,
-      "winLossWeight": 0.65,
-      "cpPenaltyFactor": 0.045
+      "lichessWeight": 0.5,
+      "capsWeight": 0.5
     }
+  },
+  "strictComparison": {
+    "blunderMinWinLoss": 15.0,
+    "mistakeMinWinLoss": 8.0,
+    "inaccuracyMinWinLoss": 4.0
+  },
+  "proMetrics": {
+    "criticalPvGapCp": 150,
+    "criticalPvGapWin": 15.0,
+    "criticalMinMoves": 2,
+    "conversionMinCpBefore": 300,
+    "punishOpponentMinWinLoss": 10.0,
+    "punishOpponentMinCpLoss": 150,
+    "punishMaxMoverCpLoss": 30,
+    "defensiveMinCpBefore": -400,
+    "defensiveMaxCpBefore": -100
   },
   "classificationPresets": {
     "standard": {
       "labelAr": "قياسي",
-      "bestMaxWinLoss": 0.2,
+      "bestMaxWinLoss": 0.0,
       "excellentMaxWinLoss": 2.0,
       "excellentMaxCpLoss": 30,
       "goodMaxWinLoss": 5.0,
@@ -74,7 +92,7 @@
     },
     "strict": {
       "labelAr": "صارم",
-      "bestMaxWinLoss": 0.1,
+      "bestMaxWinLoss": 0.0,
       "excellentMaxWinLoss": 1.5,
       "excellentMaxCpLoss": 20,
       "goodMaxWinLoss": 4.0,
@@ -83,7 +101,7 @@
       "inaccuracyMinCpLoss": 40,
       "mistakeMinWinLoss": 8.0,
       "mistakeMinCpLoss": 100,
-      "blunderMinWinLoss": 16.0,
+      "blunderMinWinLoss": 15.0,
       "blunderMinCpLoss": 200,
       "brilliantMaxWinLoss": 0.5,
       "brilliantMaxCpLoss": 10,
@@ -94,7 +112,7 @@
     },
     "lenient": {
       "labelAr": "مرن",
-      "bestMaxWinLoss": 0.5,
+      "bestMaxWinLoss": 0.0,
       "excellentMaxWinLoss": 2.8,
       "excellentMaxCpLoss": 40,
       "goodMaxWinLoss": 6.5,
@@ -123,7 +141,10 @@
     "brilliantMaxCpLoss": 10,
     "delayedMateMinDelta": 4,
     "mateThreatMaxDistance": 5,
-    "mateThreatMaxSequencePlies": 3
+    "mateThreatMaxSequencePlies": 3,
+    "maxNonCriticalTacticTags": 2,
+    "sacrificeMaxCpLoss": 20,
+    "sacrificeMaxWinLoss": 2.0
   },
   "performanceRating": {
     "minEvaluatedMoves": 6,
@@ -137,7 +158,7 @@
     "blunderPenalty": 28,
     "mistakePenalty": 10,
     "missPenalty": 14,
-    "disclaimerUnratedAr": "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون (دون تصنيف FIDE رسمي أو تصنيف خصم).",
+    "disclaimerUnratedAr": "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون والأخطاء المسجلة (دون تصنيف FIDE رسمي أو تصنيف خصم).",
     "disclaimerRatedAr": "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN ومتوسط فقدان السنتي بون (ليس تصنيف FIDE رسمياً)."
   },
   "translations": {
