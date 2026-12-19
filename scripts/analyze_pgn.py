@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.1).
+Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.2).
 - Reads parameters & Arabic translations from scripts/review_config.json (with safe built-in defaults).
 - Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, and GITHUB_SHA directly from os.environ.
 - Reads inputs strictly from os.environ (no legacy CLI flags, Gemini, or any LLM).
@@ -22,8 +22,8 @@ import chess
 import chess.engine
 import chess.pgn
 
-SCHEMA_VERSION = "4.1"
-SCRIPT_REV = 401
+SCHEMA_VERSION = "4.2"
+SCRIPT_REV = 402
 PROVIDER_ID = "github-actions"
 
 VENDOR_OPENINGS_DIR = Path("vendor/chess-openings")
@@ -44,18 +44,25 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "schemaVersion": SCHEMA_VERSION,
     "scriptRev": SCRIPT_REV,
     "engine": {
-        "pass1Depth": 18,
-        "pass1MultiPV": 3,
-        "pass1TimeLimit": 4.5,
-        "pass2Depth": 22,
-        "pass2MultiPV": 4,
-        "pass2TimeLimit": 9.0,
-        "rootTimeLimitPass1": 3.0,
-        "rootTimeLimitPass2": 5.5,
-        "maxCriticalMoves": 45,
-        "hashMB": 512,
-        "threatDepth": 12,
-        "threatTimeLimit": 0.6,
+        "pass1Depth": 14,
+        "pass1MultiPV": 2,
+        "pass1TimeLimit": 1.0,
+        "pass2Depth": 17,
+        "pass2MultiPV": 3,
+        "pass2TimeLimit": 2.5,
+        "rootTimeLimitPass1": 0.6,
+        "rootTimeLimitPass2": 1.2,
+        "maxCriticalMoves": 22,
+        "hashMB": 256,
+        "threatDepth": 10,
+        "threatTimeLimit": 0.35,
+        "targetSoftWallSeconds": 95,
+        "decidedScoreCpThreshold": 700,
+        "threatMinWinLoss": 5.0,
+        "threatMinCpLoss": 100,
+        "adaptiveThrottleMinNps": 2000000,
+        "adaptiveThrottleElapsedSec": 70,
+        "adaptiveThrottleMinDepth": 15,
         "tablebaseTimeoutSec": 2.0,
         "openingExplorerTimeoutSec": 1.5,
         "openingExplorerMaxExitPly": 12,
@@ -66,7 +73,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         },
     },
     "accuracy": {
-        "defaultFormula": "lichess",
+        "defaultFormula": "calibrated",
         "excludeBookByDefault": True,
         "dynamicWindowMin": 2,
         "dynamicWindowMax": 8,
@@ -125,11 +132,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "mistakeMinCpLoss": 120,
             "blunderMinWinLoss": 20.0,
             "blunderMinCpLoss": 250,
+            "blunderStrictRequiresWinLoss": True,
             "brilliantMaxWinLoss": 1.0,
             "brilliantMaxCpLoss": 10,
             "greatMaxWinLoss": 1.0,
             "greatPvGapWinPercent": 10.0,
             "missMinWinLoss": 10.0,
+            "missOppMistakeMinWinLoss": 10.0,
+            "missOppMistakeMinCpLoss": 150,
+            "missBlownWinBefore": 55.0,
+            "missBlownPvGapWin": 18.0,
+            "missBlownWinAfterMax": 52.0,
             "allowedMateMistakeWinBeforeMax": 15.0,
         },
         "strict": {
@@ -145,11 +158,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "mistakeMinCpLoss": 100,
             "blunderMinWinLoss": 15.0,
             "blunderMinCpLoss": 200,
+            "blunderStrictRequiresWinLoss": True,
             "brilliantMaxWinLoss": 0.5,
             "brilliantMaxCpLoss": 10,
             "greatMaxWinLoss": 0.5,
             "greatPvGapWinPercent": 10.0,
             "missMinWinLoss": 8.0,
+            "missOppMistakeMinWinLoss": 10.0,
+            "missOppMistakeMinCpLoss": 150,
+            "missBlownWinBefore": 55.0,
+            "missBlownPvGapWin": 18.0,
+            "missBlownWinAfterMax": 52.0,
             "allowedMateMistakeWinBeforeMax": 15.0,
         },
         "lenient": {
@@ -165,19 +184,25 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "mistakeMinCpLoss": 150,
             "blunderMinWinLoss": 24.0,
             "blunderMinCpLoss": 300,
+            "blunderStrictRequiresWinLoss": True,
             "brilliantMaxWinLoss": 1.5,
             "brilliantMaxCpLoss": 10,
             "greatMaxWinLoss": 1.5,
             "greatPvGapWinPercent": 10.0,
             "missMinWinLoss": 12.0,
+            "missOppMistakeMinWinLoss": 12.0,
+            "missOppMistakeMinCpLoss": 170,
+            "missBlownWinBefore": 55.0,
+            "missBlownPvGapWin": 18.0,
+            "missBlownWinAfterMax": 52.0,
             "allowedMateMistakeWinBeforeMax": 15.0,
         },
     },
     "confidenceAndSharpness": {
         "volatileDriftCp": 80,
         "mediumDriftCp": 40,
-        "highMinDepth": 18,
-        "mediumMinDepth": 16,
+        "highMinDepth": 16,
+        "mediumMinDepth": 14,
         "goodAlternativeMaxCpLoss": 25,
         "greatPvGapWinPercent": 10,
         "brilliantMaxCpLoss": 10,
@@ -190,18 +215,19 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "performanceRating": {
         "minEvaluatedMoves": 6,
-        "unratedBase": 2900,
-        "unratedAcplLogCoeff": 300,
-        "unratedMin": 600,
-        "unratedCap": 2350,
-        "ratedMin": 600,
-        "ratedCap": 3000,
-        "ratedWinSlope": 700,
-        "blunderPenalty": 28,
-        "mistakePenalty": 10,
-        "missPenalty": 14,
-        "disclaimerUnratedAr": "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون والأخطاء المسجلة (دون تصنيف FIDE رسمي أو تصنيف خصم).",
-        "disclaimerRatedAr": "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN ومتوسط فقدان السنتي بون (ليس تصنيف FIDE رسمياً).",
+        "min": 100,
+        "max": 3200,
+        "unratedMin": 100,
+        "unratedCap": 3200,
+        "ratedMin": 100,
+        "ratedCap": 3200,
+        "eloWeightMax": 0.12,
+        "eloDeltaCap": 180,
+        "blunderDensityPenalty": 420,
+        "missDensityPenalty": 160,
+        "mistakeDensityPenalty": 90,
+        "disclaimerUnratedAr": "تقييم أداء المباراة التقديري (ليس تصنيف FIDE).",
+        "disclaimerRatedAr": "تقييم أداء المباراة التقديري (ليس تصنيف FIDE).",
     },
     "translations": {
         "openings": {
@@ -211,16 +237,74 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "London System": "نظام لندن",
             "Vienna Game": "افتتاح فيينا",
             "Grand Prix": "هجوم الجائزة الكبرى",
+            "Caro-Kann Defense: Breyer Variation": "دفاع كارو-كان: تفريع براير",
+            "Caro-Kann Defense": "دفاع كارو-كان",
             "Caro-Kann": "دفاع كارو-كان",
+            "Semi-Slav": "دفاع شبه السلاف",
             "Slav": "الدفاع السلاف",
             "Sicilian": "الدفاع الصقلي",
             "French": "الدفاع الفرنسي",
             "Ruy Lopez": "روي لوبيز (الإسباني)",
             "Italian": "الافتتاح الإيطالي",
+            "Giuoco Piano": "جوكو بيانو (الهادئ)",
+            "Evans Gambit": "جامبيت إيفانز",
+            "Fried Liver": "هجوم الكبد المقلي",
             "Queen's Gambit": "جامبيت الوزير",
             "King's Indian": "الدفاع الهندي الملكي",
+            "Nimzo-Indian": "دفاع نيمزو-هندي",
+            "Grunfeld": "دفاع غرونفيلد",
             "Scandinavian": "الدفاع الاسكندنافي",
             "Unclassified Opening": "افتتاح غير مصنّف",
+        },
+        "openingTokens": {
+            "Breyer Variation": "تفريع براير",
+            "Breyer": "براير",
+            "Advance": "التقدم",
+            "Exchange": "التبديل",
+            "Classical": "الكلاسيكي",
+            "Panov": "بانوف",
+            "Tartakower": "تارتاكور",
+            "Two Knights": "الفرسان الاثنين",
+            "Fantasy": "الخيالي",
+            "Accelerated": "المعجّل",
+            "Delayed": "المؤجّل",
+            "Accepted": "المقبول",
+            "Declined": "المرفوض",
+            "Chigorin": "تشيغورين",
+            "Steinitz": "شتاينتس",
+            "Modern": "الحديث",
+            "Najdorf": "نايدورف",
+            "Dragon": "التنين",
+            "Scheveningen": "شيفنينغن",
+            "Sveshnikov": "سفيشنيكوف",
+            "Rossolimo": "روسوليمو",
+            "Alapin": "ألابين",
+            "Winawer": "فيناور",
+            "Tarrasch": "تاراش",
+            "Rubinstein": "روبنشتاين",
+            "Berlin": "برلين",
+            "Marshall": "مارشال",
+            "Morphy": "مورفي",
+            "Giuoco Piano": "جوكو بيانو",
+            "Evans Gambit": "جامبيت إيفانز",
+            "Fried Liver": "الكبد المقلي",
+            "Semi-Slav": "شبه السلاف",
+            "Grunfeld": "غرونفيلد",
+            "Grünfeld": "غرونفيلد",
+            "Nimzo-Indian": "نيمزو-هندي",
+            "King's Indian": "الهندي الملكي",
+            "Queen's Gambit": "جامبيت الوزير",
+            "Caro-Kann": "كارو-كان",
+            "Scandinavian": "الاسكندنافي",
+            "Sicilian": "الصقلي",
+            "French": "الفرنسي",
+            "Variation": "تفريع",
+            "Attack": "هجوم",
+            "Defense": "دفاع",
+            "Defence": "دفاع",
+            "System": "نظام",
+            "Gambit": "جامبيت",
+            "Opening": "افتتاح",
         },
         "tactics": {
             "fork": "شوكة",
@@ -378,27 +462,99 @@ def cp_to_win_percent(cp_val: float, config: Optional[Dict[str, Any]] = None) ->
     return white_score_to_win_percent({"cp": int(round(cp_val)), "mate": None}, True, config)
 
 
+def _translate_opening_segment(segment: str, opening_map: Dict[str, Any], token_map: Dict[str, Any]) -> str:
+    clean_seg = segment.strip()
+    if not clean_seg:
+        return ""
+    low_seg = clean_seg.lower()
+    # Exact segment match in full openings dict
+    for eng, ar in sorted(opening_map.items(), key=lambda kv: -len(kv[0])):
+        if low_seg == eng.lower():
+            return str(ar)
+    # Exact segment match in tokens dict
+    for eng, ar in sorted(token_map.items(), key=lambda kv: -len(kv[0])):
+        if low_seg == eng.lower():
+            return str(ar)
+
+    # Smart phrase replacement: reorder "... Variation" / "... Attack" / "... Defense" cleanly
+    result = clean_seg
+    # First replace multi-word tokens from longest to shortest
+    combined: List[Tuple[str, str]] = []
+    for k, v in token_map.items():
+        combined.append((str(k), str(v)))
+    for k, v in opening_map.items():
+        if len(k) > 3:
+            combined.append((str(k), str(v)))
+    combined.sort(key=lambda kv: -len(kv[0]))
+
+    # Special Arabic noun-first ordering for "<Name> Variation/Attack/Defense/System/Gambit"
+    import re as _re
+
+    head_nouns = {
+        "variation": "تفريع",
+        "attack": "هجوم",
+        "defense": "دفاع",
+        "defence": "دفاع",
+        "system": "نظام",
+        "gambit": "جامبيت",
+        "opening": "افتتاح",
+        "line": "خط",
+        "game": "دور",
+    }
+    words = clean_seg.split()
+    if len(words) >= 2 and words[-1].lower() in head_nouns:
+        noun_ar = head_nouns[words[-1].lower()]
+        prefix = " ".join(words[:-1])
+        prefix_ar = _translate_opening_segment(prefix, opening_map, token_map)
+        # Avoid double prefix like "دفاع دفاع كارو-كان"
+        if prefix_ar.startswith(noun_ar + " ") or prefix_ar.startswith("ال" + noun_ar + " "):
+            return prefix_ar
+        return f"{noun_ar} {prefix_ar}".strip()
+
+    for eng, ar in combined:
+        pattern = r"\b" + _re.escape(eng) + r"\b"
+        if _re.search(pattern, result, flags=_re.IGNORECASE):
+            result = _re.sub(pattern, ar, result, flags=_re.IGNORECASE)
+    return " ".join(result.split())
+
+
 def translate_opening_name(name_en: str, config: Optional[Dict[str, Any]] = None) -> str:
     clean = (name_en or "").strip()
     if not clean:
         return "افتتاح غير مصنّف"
     cfg = config or DEFAULT_CONFIG
-    mapping = cfg.get("translations", {}).get("openings", {})
+    trans = cfg.get("translations", {})
+    mapping = trans.get("openings", {}) or {}
+    token_map = trans.get("openingTokens", {}) or {}
+
     if clean in mapping:
         return str(mapping[clean])
     low = clean.lower()
     for eng, ar in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
         if low == eng.lower():
             return str(ar)
-    for eng, ar in sorted(mapping.items(), key=lambda kv: -len(kv[0])):
-        if eng.lower() in low:
-            # Preserve variation suffix when separated by ':'
-            if ":" in clean:
-                base, suffix = clean.split(":", 1)
-                if eng.lower() in base.lower():
-                    return f"{ar}: {suffix.strip()}"
-            return str(ar)
-    return clean
+
+    # Split by ':' first so base opening and variation(s) translate independently without leftover English
+    if ":" in clean:
+        colon_parts = [p.strip() for p in clean.split(":") if p.strip()]
+        translated_parts: List[str] = []
+        for idx, part in enumerate(colon_parts):
+            if "," in part:
+                comma_parts = [cp.strip() for cp in part.split(",") if cp.strip()]
+                tr_commas = [
+                    _translate_opening_segment(cp, mapping, token_map)
+                    for cp in comma_parts
+                ]
+                translated_parts.append("، ".join(p for p in tr_commas if p))
+            else:
+                translated_parts.append(_translate_opening_segment(part, mapping, token_map))
+        return ": ".join(p for p in translated_parts if p)
+
+    if "," in clean:
+        comma_parts = [cp.strip() for cp in clean.split(",") if cp.strip()]
+        return "، ".join(_translate_opening_segment(cp, mapping, token_map) for cp in comma_parts if cp)
+
+    return _translate_opening_segment(clean, mapping, token_map)
 
 
 def _compute_tsv_signature() -> str:
@@ -505,7 +661,7 @@ def query_lichess_opening_explorer(
         url = f"https://explorer.lichess.ovh/masters?fen={fen_enc}"
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "chess-analyzer-actions/4.1", "Accept": "application/json"},
+            headers={"User-Agent": "chess-analyzer-actions/4.2", "Accept": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=min(1.5, timeout_sec)) as resp:
             if resp.status != 200:
@@ -732,7 +888,7 @@ def lookup_tablebase(
     url = f"https://tablebase.lichess.ovh/standard?fen={fen_encoded}"
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "chess-analyzer-actions/4.1", "Accept": "application/json"},
+        headers={"User-Agent": "chess-analyzer-actions/4.2", "Accept": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
@@ -2251,10 +2407,18 @@ def classify_move_v4(
     tb_after: Optional[Dict[str, Any]] = None,
     preset_id: str = "standard",
     config: Optional[Dict[str, Any]] = None,
+    prev_opp_win_loss: float = 0.0,
+    prev_opp_cp_loss: int = 0,
+    win_after: Optional[float] = None,
 ) -> Tuple[str, str, bool]:
     """
     Returns (classification, reason_ar, forced).
-    Enforces every v4.0 rule deterministically.
+    Enforces every v4.2 rule deterministically:
+      - Direct checkmate (#) and forced single legal move -> best
+      - miss triggered by: (a) lost_mate_to_position / missed_mate,
+        (b) unpunished opponent mistake/blunder (prevWinLoss>=10 or prevCpLoss>=150) & winLoss>=10,
+        (c) blown winning position (winBefore>=55, pvGapWin12>=18, winAfter<=52)
+      - blunder NEVER triggered by cpLoss alone when winLoss < 20.0 (except allowed_mate with winBefore>=15)
     """
     cfg = config or DEFAULT_CONFIG
     presets = cfg.get("classificationPresets", {})
@@ -2263,6 +2427,17 @@ def classify_move_v4(
     brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
     great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
     allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
+    miss_min_wl = float(p.get("missMinWinLoss", 10.0))
+    miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 10.0))
+    miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 150))
+    miss_blown_win_before = float(p.get("missBlownWinBefore", 55.0))
+    miss_blown_pv_gap = float(p.get("missBlownPvGapWin", 18.0))
+    miss_blown_win_after_max = float(p.get("missBlownWinAfterMax", 52.0))
+    blunder_min_wl = float(p.get("blunderMinWinLoss", 20.0))
+    blunder_min_cp = int(p.get("blunderMinCpLoss", 250))
+    blunder_strict_wl = bool(p.get("blunderStrictRequiresWinLoss", True))
+
+    eff_win_after = float(win_after) if win_after is not None else max(0.0, float(win_before) - float(win_loss))
 
     if is_book:
         return "book", "نقلة افتتاحية نظرية ضمن قاعدة الكتاب.", False
@@ -2330,13 +2505,33 @@ def classify_move_v4(
     if is_exact_best or is_mate_tie or is_tb_tie:
         return "best", "مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False
 
-    # 11. Thresholded error classes (blunder / mistake / inaccuracy)
-    if win_loss >= float(p.get("blunderMinWinLoss", 20.0)) or cp_loss >= int(p.get("blunderMinCpLoss", 250)):
-        if win_loss >= float(p.get("blunderMinWinLoss", 20.0)):
-            return "blunder", f"خطأ فادح تسبب بخسارة {win_loss:.1f}% من فرص الفوز ({cp_loss}cp).", False
-        if cp_loss >= int(p.get("blunderMinCpLoss", 250)) and win_loss >= 3.0:
-            return "blunder", f"خطأ فادح بفقدان {cp_loss}cp ({win_loss:.1f}%).", False
-        return "mistake", f"خطأ بفقدان {cp_loss}cp في وضعية رابحة.", False
+    # 11. v4.2 miss rules (cases b & c — without allowed_mate which already returned above)
+    opp_made_big_error = (prev_opp_win_loss >= miss_opp_min_wl) or (prev_opp_cp_loss >= miss_opp_min_cp)
+    if opp_made_big_error and win_loss >= miss_min_wl:
+        return (
+            "miss",
+            f"فرصة ضائعة: لم يُستثمر خطأ الخصم السابق، فتراجعت الفرص بمقدار {win_loss:.1f}% ({cp_loss}cp).",
+            False,
+        )
+
+    if (
+        win_before >= miss_blown_win_before
+        and pv_gap_win12 is not None
+        and pv_gap_win12 >= miss_blown_pv_gap
+        and eff_win_after <= miss_blown_win_after_max
+    ):
+        return (
+            "miss",
+            f"فرصة ضائعة: أُهدرت أفضلية واضحة ({win_before:.1f}% ← {eff_win_after:.1f}%) مع فارق كبير عن البديل.",
+            False,
+        )
+
+    # 12. Strict v4.2 blunder rule: NEVER classify blunder from cpLoss alone when winLoss < 20.0
+    if win_loss >= blunder_min_wl:
+        return "blunder", f"خطأ فادح تسبب بخسارة {win_loss:.1f}% من فرص الفوز ({cp_loss}cp).", False
+
+    if (not blunder_strict_wl) and cp_loss >= blunder_min_cp and win_loss >= 3.0:
+        return "blunder", f"خطأ فادح بفقدان {cp_loss}cp ({win_loss:.1f}%).", False
 
     if win_loss >= float(p.get("mistakeMinWinLoss", 10.0)) or cp_loss >= int(p.get("mistakeMinCpLoss", 120)):
         return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False
@@ -2344,11 +2539,82 @@ def classify_move_v4(
     if win_loss >= float(p.get("inaccuracyMinWinLoss", 5.0)) or cp_loss >= int(p.get("inaccuracyMinCpLoss", 50)):
         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False
 
-    # 12. Non-best minor losses -> excellent or good (never best even for 1cp!)
+    # 13. Non-best minor losses -> excellent or good (never best even for 1cp!)
     if win_loss <= float(p.get("excellentMaxWinLoss", 2.0)) and cp_loss <= int(p.get("excellentMaxCpLoss", 30)):
         return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False
 
     return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False
+
+
+def compute_match_performance_rating(
+    acpl: Optional[float],
+    caps_accuracy: Optional[float],
+    opponent_elo: Optional[int],
+    evaluated_count: int,
+    config: Optional[Dict[str, Any]] = None,
+    blunder_count: int = 0,
+    mistake_count: int = 0,
+    miss_count: int = 0,
+) -> Tuple[Optional[int], str]:
+    """
+    v4.2 continuous Match Performance Rating in [100, 3200] (NO artificial floor at 1000/1200).
+    Blends strict CAPS, ACPL log curve, and blunder/miss density; opponent Elo only applies
+    a mild bounded adjustment when present in PGN headers.
+    Target calibration bands (no blunders unless noted):
+      - CAPS ~50%, ACPL ~125 with blunders -> 350-500
+      - CAPS ~55%, ACPL ~104               -> 420-580
+      - CAPS ~70%, ACPL ~60                -> 850-1050
+      - CAPS ~85%, ACPL ~25                -> 1300-1500
+      - CAPS ~96%, ACPL ~6.5 (no blunders) -> 1650-2050
+      - delta(ACPL 6.5 vs ACPL 21.7) >= 250
+    """
+    cfg = (config or DEFAULT_CONFIG).get("performanceRating", {})
+    min_moves = int(cfg.get("minEvaluatedMoves", 6))
+    r_min = int(cfg.get("min", cfg.get("unratedMin", 100)))
+    r_max = int(cfg.get("max", cfg.get("ratedCap", 3200)))
+    note_ar = str(
+        cfg.get(
+            "disclaimerUnratedAr",
+            "تقييم أداء المباراة التقديري (ليس تصنيف FIDE).",
+        )
+    )
+
+    if evaluated_count < min_moves or acpl is None:
+        return None, note_ar
+
+    safe_acpl = max(0.0, float(acpl))
+    if caps_accuracy is not None:
+        safe_caps = clamp(0.0, 100.0, float(caps_accuracy))
+    else:
+        # Smooth fallback derived strictly from ACPL when CAPS wasn't passed
+        safe_caps = clamp(25.0, 100.0, 100.0 - 11.2 * math.log1p(safe_acpl / 4.0))
+
+    # ACPL log curve: 6.5 -> ~1925, 21.7 -> ~1495, 25 -> ~1442, 60 -> ~1076, 104 -> ~835, 125 -> ~754
+    acpl_curve = 2470.0 - 460.0 * math.log1p(safe_acpl / 2.8)
+    # CAPS curve: 96 -> ~1836, 85 -> ~1440, 70 -> ~900, 55 -> ~360, 50 -> ~180
+    caps_curve = 1980.0 - 36.0 * (100.0 - safe_caps)
+
+    base_rating = 0.50 * acpl_curve + 0.50 * caps_curve
+
+    # Error density penalty (normalized by evaluated moves)
+    b_pen = float(cfg.get("blunderDensityPenalty", 420.0))
+    ms_pen = float(cfg.get("missDensityPenalty", 160.0))
+    mt_pen = float(cfg.get("mistakeDensityPenalty", 90.0))
+    n_moves = max(6.0, float(evaluated_count))
+    density_penalty = (
+        blunder_count * b_pen + miss_count * ms_pen + mistake_count * mt_pen
+    ) / n_moves
+    # Cap penalty smoothly so extreme short-game clusters stay realistic inside [100, 3200]
+    raw_est = base_rating - min(420.0, density_penalty)
+
+    # Mild bounded opponent Elo influence (never drags a poor game up to 1200+)
+    if opponent_elo is not None and opponent_elo > 0:
+        w = float(cfg.get("eloWeightMax", 0.12))
+        delta_cap = float(cfg.get("eloDeltaCap", 180.0))
+        elo_shift = clamp(-delta_cap, delta_cap, (float(opponent_elo) - raw_est) * w)
+        raw_est += elo_shift
+
+    return int(round(clamp(float(r_min), float(r_max), raw_est))), note_ar
 
 
 def compute_estimated_rating(
@@ -2361,51 +2627,17 @@ def compute_estimated_rating(
     mistake_count: int = 0,
     miss_count: int = 0,
 ) -> Tuple[Optional[int], str]:
-    cfg = (config or DEFAULT_CONFIG).get("performanceRating", {})
-    min_moves = int(cfg.get("minEvaluatedMoves", 6))
-    disc_unrated = str(
-        cfg.get(
-            "disclaimerUnratedAr",
-            "تقدير تقريبي مبني على منحنى متوسط فقدان السنتي بون والأخطاء المسجلة (دون تصنيف FIDE رسمي أو تصنيف خصم).",
-        )
+    """Backward-compatible alias forwarding to compute_match_performance_rating (v4.2)."""
+    return compute_match_performance_rating(
+        acpl=acpl,
+        caps_accuracy=accuracy,
+        opponent_elo=opponent_elo,
+        evaluated_count=evaluated_count,
+        config=config,
+        blunder_count=blunder_count,
+        mistake_count=mistake_count,
+        miss_count=miss_count,
     )
-    disc_rated = str(
-        cfg.get(
-            "disclaimerRatedAr",
-            "تقدير تقريبي للأداء مبني على تصنيف الخصم في PGN ومتوسط فقدان السنتي بون (ليس تصنيف FIDE رسمياً).",
-        )
-    )
-
-    if evaluated_count < min_moves or acpl is None:
-        return None, disc_unrated
-
-    safe_acpl = max(0.0, float(acpl))
-    unrated_base = float(cfg.get("unratedBase", 2900))
-    unrated_coeff = float(cfg.get("unratedAcplLogCoeff", 300))
-    unrated_min = int(cfg.get("unratedMin", 600))
-    unrated_cap = int(cfg.get("unratedCap", 2350))
-
-    blunder_pen = float(cfg.get("blunderPenalty", 28))
-    mistake_pen = float(cfg.get("mistakePenalty", 10))
-    miss_pen = float(cfg.get("missPenalty", 14))
-    # Dampened per-move error pressure so games with blunders/misses drop conservatively
-    err_pressure = (
-        blunder_count * blunder_pen + mistake_count * mistake_pen + miss_count * miss_pen
-    ) / max(10.0, float(evaluated_count)) * 5.0
-
-    # Logarithmic ACPL curve: 6.5 -> ~2296, 21.7 -> ~1963 (~333-point gap when 0 errors)
-    acpl_est = unrated_base - unrated_coeff * math.log(safe_acpl + 1.0) - err_pressure
-    acpl_est = clamp(float(unrated_min), float(unrated_cap), acpl_est)
-
-    if opponent_elo is not None and opponent_elo > 0 and accuracy is not None:
-        rated_slope = float(cfg.get("ratedWinSlope", 700))
-        rated_est = float(opponent_elo) + rated_slope * ((float(accuracy) / 100.0) - 0.72)
-        blended = rated_est * 0.6 + acpl_est * 0.4
-        r_min = int(cfg.get("ratedMin", 600))
-        r_cap = int(cfg.get("ratedCap", 3000))
-        return int(round(clamp(float(r_min), float(r_cap), blended))), disc_rated
-
-    return int(round(acpl_est)), disc_unrated
 
 
 TACTIC_PRIORITY_ORDER = (
@@ -2932,15 +3164,15 @@ def _compute_player_summary_v4(
     middlegame_b = _phase_breakdown("middlegame")
     endgame_b = _phase_breakdown("endgame")
 
-    default_formula = str(config.get("accuracy", {}).get("defaultFormula", "lichess"))
-    active_acc = lic_acc if default_formula == "lichess" else cal_acc if default_formula == "calibrated" else bal_acc
+    default_formula = str(config.get("accuracy", {}).get("defaultFormula", "calibrated"))
+    active_acc = cal_acc if default_formula == "calibrated" else lic_acc if default_formula == "lichess" else bal_acc
 
-    est_rating, est_note = compute_estimated_rating(
-        acpl,
-        active_acc,
-        opponent_elo,
-        len(eval_moves),
-        config,
+    est_rating, est_note = compute_match_performance_rating(
+        acpl=acpl,
+        caps_accuracy=cal_acc,
+        opponent_elo=opponent_elo,
+        evaluated_count=len(eval_moves),
+        config=config,
         blunder_count=counts.get("blunder", 0),
         mistake_count=counts.get("mistake", 0),
         miss_count=counts.get("miss", 0),
@@ -2950,8 +3182,10 @@ def _compute_player_summary_v4(
         "name": name,
         "color": color,
         "accuracy": active_acc,
+        "calibratedAccuracy": cal_acc,
         "balancedAccuracy": bal_acc,
         "lichessAccuracy": lic_acc,
+        "matchPerformanceRating": est_rating,
         "estimatedRating": est_rating,
         "estimatedRatingNoteAr": est_note,
         "acpl": acpl,
@@ -3150,6 +3384,95 @@ def check_tactical_tag_hygiene(
     return len(bad_plies) == 0, sorted(set(bad_plies))
 
 
+def build_match_summary_verdict_ar(
+    white_sum: Dict[str, Any],
+    black_sum: Dict[str, Any],
+    result_str: str,
+) -> str:
+    wc = white_sum.get("counts") or {}
+    bc = black_sum.get("counts") or {}
+    w_caps = white_sum.get("calibratedAccuracy")
+    b_caps = black_sum.get("calibratedAccuracy")
+    w_b, w_m, w_miss = wc.get("blunder", 0), wc.get("mistake", 0), wc.get("miss", 0)
+    b_b, b_m, b_miss = bc.get("blunder", 0), bc.get("mistake", 0), bc.get("miss", 0)
+
+    def _dominant_err(b: int, ms: int, mt: int) -> str:
+        if b >= max(ms, mt) and b > 0:
+            return f"الأخطاء الفادحة ({b})"
+        if ms >= mt and ms > 0:
+            return f"الفرص الضائعة ({ms})"
+        if mt > 0:
+            return f"الأخطاء التكتيكية ({mt})"
+        return "تراكم فروقات طفيفة"
+
+    if result_str == "1-0":
+        return (
+            f"فاز الأبيض بدقة CAPS {w_caps if w_caps is not None else '—'}% مقابل {b_caps if b_caps is not None else '—'}%؛ "
+            f"وتأثر الأسود بشكل رئيسي بسبب {_dominant_err(b_b, b_miss, b_m)}."
+        )
+    if result_str == "0-1":
+        return (
+            f"فاز الأسود بدقة CAPS {b_caps if b_caps is not None else '—'}% مقابل {w_caps if w_caps is not None else '—'}%؛ "
+            f"وتأثر الأبيض بشكل رئيسي بسبب {_dominant_err(w_b, w_miss, w_m)}."
+        )
+    if result_str == "1/2-1/2":
+        return (
+            f"انتهت المباراة بالتعادل بدقة CAPS متقاربة (الأبيض {w_caps if w_caps is not None else '—'}% / "
+            f"الأسود {b_caps if b_caps is not None else '—'}%)."
+        )
+    return (
+        f"خلاصة الأداء: الأبيض {w_caps if w_caps is not None else '—'}% "
+        f"({ _dominant_err(w_b, w_miss, w_m) })، والأسود {b_caps if b_caps is not None else '—'}% "
+        f"({ _dominant_err(b_b, b_miss, b_m) })."
+    )
+
+
+def check_runtime_budget_sanity(
+    duration_ms: int,
+    adaptive_throttle_used: bool,
+    adaptive_throttle_reason: Optional[str] = None,
+    max_budget_sec: float = 180.0,
+) -> Tuple[str, str, str]:
+    secs = round(max(0.0, float(duration_ms)) / 1000.0, 1)
+    if secs <= max_budget_sec:
+        th_note = (
+            f" (تفعيل خفض العمق التكيفي: {adaptive_throttle_reason})"
+            if adaptive_throttle_used and adaptive_throttle_reason
+            else " (تفعيل خفض العمق التكيفي)"
+            if adaptive_throttle_used
+            else " (دون حاجة لخفض العمق)"
+        )
+        return "pass", f"{secs}ث / {int(max_budget_sec)}ث", f"اكتمل التحليل ضمن الميزانية الزمنية{th_note}."
+    return "warn", f"{secs}ث (تجاوز {int(max_budget_sec)}ث)", f"تجاوز زمن التحليل ({secs}ث) الهدف الموصى به ({int(max_budget_sec)}ث)."
+
+
+def check_rating_calibration_sanity(
+    white_sum: Dict[str, Any],
+    black_sum: Dict[str, Any],
+) -> Tuple[str, str, str]:
+    issues: List[str] = []
+    checked = 0
+    for side_label, psum in (("الأبيض", white_sum), ("الأسود", black_sum)):
+        rating = psum.get("matchPerformanceRating", psum.get("estimatedRating"))
+        acpl = psum.get("acpl")
+        caps = psum.get("calibratedAccuracy")
+        if rating is None or acpl is None:
+            continue
+        checked += 1
+        r = int(rating)
+        if not (100 <= r <= 3200):
+            issues.append(f"{side_label}: التقييم {r} خارج النطاق [100, 3200]")
+        if float(acpl) > 90.0 and r >= 1150:
+            issues.append(f"{side_label}: تقييم مرتفع ({r}) رغم ACPL={acpl}")
+        if caps is not None and float(caps) >= 92.0 and float(acpl) <= 12.0 and r < 1400:
+            issues.append(f"{side_label}: تقييم منخفض ({r}) رغم CAPS={caps}% و ACPL={acpl}")
+    if checked == 0:
+        return "pass", "عينة قصيرة", "لا توجد بيانات كافية لتدقيق معايرة التقييم في هذه المباراة القصيرة."
+    if issues:
+        return "warn", f"{len(issues)} ملاحظة", f"ملاحظات معايرة التقييم: {'; '.join(issues)}"
+    return "pass", "معاير بدقة", "تقييم أداء المباراة متسق رقمياً مع CAPS و ACPL دون أرضية مصطنعة عند 1200."
+
+
 def _build_audit_20_checks(
     positions: List[Dict[str, Any]],
     moves: List[Dict[str, Any]],
@@ -3158,6 +3481,10 @@ def _build_audit_20_checks(
     tablebase_stats: Dict[str, Any],
     confidence_breakdown: Dict[str, int],
     config: Optional[Dict[str, Any]] = None,
+    duration_ms: int = 0,
+    adaptive_throttle_used: bool = False,
+    adaptive_throttle_reason: Optional[str] = None,
+
 ) -> Dict[str, Any]:
     checks: List[Dict[str, Any]] = []
     flagged: Set[int] = set()
@@ -3433,6 +3760,34 @@ def _build_audit_20_checks(
     })
     flagged.update(hyg_bad_plies)
 
+    # 21. NEW v4.2: Runtime budget & adaptive throttle sanity
+    rb_status, rb_metric, rb_reason = check_runtime_budget_sanity(
+        duration_ms=duration_ms,
+        adaptive_throttle_used=adaptive_throttle_used,
+        adaptive_throttle_reason=adaptive_throttle_reason,
+    )
+    checks.append({
+        "id": "runtime_budget_sanity",
+        "number": 21,
+        "titleAr": "انضباط الميزانية الزمنية وخفض العمق التكيفي",
+        "status": rb_status,
+        "metricSummary": rb_metric,
+        "reasonAr": rb_reason,
+        "affectedPlies": [],
+    })
+
+    # 22. NEW v4.2: Rating calibration sanity (no artificial 1200 floor when ACPL > 90)
+    rc_status, rc_metric, rc_reason = check_rating_calibration_sanity(white_sum, black_sum)
+    checks.append({
+        "id": "rating_calibration_sanity",
+        "number": 22,
+        "titleAr": "معايرة تقييم أداء المباراة مع CAPS و ACPL",
+        "status": rc_status,
+        "metricSummary": rc_metric,
+        "reasonAr": rc_reason,
+        "affectedPlies": [],
+    })
+
     pass_cnt = sum(1 for c in checks if c["status"] == "pass")
     warn_cnt = sum(1 for c in checks if c["status"] == "warn")
     fail_cnt = sum(1 for c in checks if c["status"] == "fail")
@@ -3448,7 +3803,7 @@ def _build_audit_20_checks(
         badge = "amber"
     else:
         verdict = "VALID_TRUSTWORTHY"
-        label = "سليم تماماً (20/20)"
+        label = f"سليم تماماً ({len(checks)}/{len(checks)})"
         badge = "emerald"
 
     return {
@@ -3559,23 +3914,29 @@ def run_analysis(
 
     sf_path = find_stockfish()
     threads = max(2, os.cpu_count() or 2)
-    hash_mb = int(eng_cfg.get("hashMB", 512))
+    hash_mb = int(eng_cfg.get("hashMB", 256))
     arch = platform.machine() or "unknown"
 
-    cfg_p1_depth = int(eng_cfg.get("pass1Depth", 18))
-    cfg_p2_depth = int(eng_cfg.get("pass2Depth", 22))
-    p1_mpv = int(eng_cfg.get("pass1MultiPV", 3))
-    p2_mpv = int(eng_cfg.get("pass2MultiPV", 4))
-    p1_time = float(eng_cfg.get("pass1TimeLimit", 4.5))
-    p2_time = float(eng_cfg.get("pass2TimeLimit", 9.0))
-    root_t1 = float(eng_cfg.get("rootTimeLimitPass1", 3.0))
-    root_t2 = float(eng_cfg.get("rootTimeLimitPass2", 5.5))
-    max_crit = int(eng_cfg.get("maxCriticalMoves", 45))
-    threat_depth = int(eng_cfg.get("threatDepth", 12))
-    threat_time = float(eng_cfg.get("threatTimeLimit", 0.6))
+    cfg_p1_depth = int(eng_cfg.get("pass1Depth", 14))
+    cfg_p2_depth = int(eng_cfg.get("pass2Depth", 17))
+    p1_mpv = int(eng_cfg.get("pass1MultiPV", 2))
+    p2_mpv = int(eng_cfg.get("pass2MultiPV", 3))
+    p1_time = float(eng_cfg.get("pass1TimeLimit", 1.0))
+    p2_time = float(eng_cfg.get("pass2TimeLimit", 2.5))
+    root_t1 = float(eng_cfg.get("rootTimeLimitPass1", 0.6))
+    root_t2 = float(eng_cfg.get("rootTimeLimitPass2", 1.2))
+    max_crit = int(eng_cfg.get("maxCriticalMoves", 22))
+    threat_depth = int(eng_cfg.get("threatDepth", 10))
+    threat_time = float(eng_cfg.get("threatTimeLimit", 0.35))
+    decided_cp_thresh = int(eng_cfg.get("decidedScoreCpThreshold", 700))
+    threat_min_wl = float(eng_cfg.get("threatMinWinLoss", 5.0))
+    threat_min_cp = int(eng_cfg.get("threatMinCpLoss", 100))
+    throttle_min_nps = int(eng_cfg.get("adaptiveThrottleMinNps", 2000000))
+    throttle_elapsed_sec = float(eng_cfg.get("adaptiveThrottleElapsedSec", 70.0))
+    throttle_min_depth = int(eng_cfg.get("adaptiveThrottleMinDepth", 15))
     crit_cfg = eng_cfg.get("criticalSelection", {})
 
-    target_pass1 = max(14, min(20, int(base_depth if base_depth is not None else cfg_p1_depth)))
+    target_pass1 = max(12, min(20, int(base_depth if base_depth is not None else cfg_p1_depth)))
     target_pass2 = max(target_pass1, min(24, int(deep_depth if deep_depth is not None else cfg_p2_depth)))
 
     eligible_tb_positions = sum(
@@ -3645,16 +4006,41 @@ def run_analysis(
 
         final_positions: List[Dict[str, Any]] = [p for p in positions if p is not None]
 
-        # Select up to maxCriticalMoves (45) critical move pairs
+        # Select up to maxCriticalMoves (22) critical move pairs — skip already-decided positions
         candidate_scores: List[Tuple[float, int]] = []
         min_wl = float(crit_cfg.get("minWinLoss", 1.5))
         min_cp = int(crit_cfg.get("minCpLoss", 25))
         min_gap_cp = int(crit_cfg.get("minPvGapCp", 40))
+        pass2_skipped_decided = 0
 
         for i, mv in enumerate(moves):
             before = final_positions[i]
             after = final_positions[i + 1]
             is_white = boards[i].turn == chess.WHITE
+
+            sc_b = before.get("pass1ScoreCpWhite")
+            sc_a = after.get("pass1ScoreCpWhite")
+            m_b = before.get("mateWhite")
+            m_a = after.get("mateWhite")
+            # Decided numeric positions (>= 700cp) or stable forced mate sequence skip Pass-2
+            stable_mate_seq = (
+                m_b is not None
+                and m_a is not None
+                and (m_b > 0) == (m_a > 0)
+                and abs(int(m_a)) <= abs(int(m_b))
+            )
+            decided_numeric = (
+                m_b is None
+                and m_a is None
+                and sc_b is not None
+                and sc_a is not None
+                and abs(int(sc_b)) >= decided_cp_thresh
+                and abs(int(sc_a)) >= decided_cp_thresh
+                and (int(sc_b) > 0) == (int(sc_a) > 0)
+            )
+            if decided_numeric or stable_mate_seq:
+                pass2_skipped_decided += 1
+                continue
 
             wl_res = compute_move_win_and_cp_loss_v4(before, after, is_white, mv.uci(), san_list[i], cfg)
             _, pv_gap_cp, _ = _compute_pv_gaps_and_alternatives(before, is_white, cfg)
@@ -3693,18 +4079,41 @@ def run_analysis(
             critical_pos_indices.add(i)
             critical_pos_indices.add(i + 1)
 
-        # Pass 2: Symmetric deepening (idx & idx+1) at pass2Depth with MultiPV=4
+        # Check NPS from Pass-1 to engage adaptive throttle guard early if runner CPU is slow
+        p1_nps_samples = [int(p["nps"]) for p in final_positions if not p.get("isTerminal") and p.get("nps")]
+        p1_avg_nps = (sum(p1_nps_samples) / len(p1_nps_samples)) if p1_nps_samples else None
+        adaptive_throttle_used = False
+        adaptive_throttle_reasons: List[str] = []
+        adaptive_throttle_count = 0
+        eff_pass2_depth = target_pass2
+
+        if p1_avg_nps is not None and p1_avg_nps < throttle_min_nps and eff_pass2_depth > throttle_min_depth:
+            eff_pass2_depth = max(throttle_min_depth, eff_pass2_depth - 2)
+            adaptive_throttle_used = True
+            adaptive_throttle_reasons.append(f"nps<{throttle_min_nps}")
+
+        # Pass 2: Symmetric deepening (idx & idx+1) at eff_pass2_depth with adaptive wall-time guard
         for idx in sorted(critical_pos_indices):
             if boards[idx].is_game_over():
                 continue
+            elapsed_now = time.perf_counter() - run_start
+            if elapsed_now > throttle_elapsed_sec and eff_pass2_depth > throttle_min_depth:
+                eff_pass2_depth = max(throttle_min_depth, eff_pass2_depth - 1)
+                adaptive_throttle_used = True
+                reason_tag = f"elapsed>{int(throttle_elapsed_sec)}s"
+                if reason_tag not in adaptive_throttle_reasons:
+                    adaptive_throttle_reasons.append(reason_tag)
+            if adaptive_throttle_used:
+                adaptive_throttle_count += 1
+
             played_mv = moves[idx] if idx < len(moves) else None
             deep_pos, _ = analyse_position(
                 engine=engine,
                 board=boards[idx],
                 index=idx,
-                depth=target_pass2,
+                depth=eff_pass2_depth,
                 multipv=p2_mpv,
-                time_limit_sec=p2_time,
+                time_limit_sec=min(p2_time, 1.8) if adaptive_throttle_used else p2_time,
                 engine_name=engine_name,
                 config=cfg,
                 played_mv=played_mv,
@@ -3717,8 +4126,8 @@ def run_analysis(
                     board=boards[idx],
                     pos=deep_pos,
                     played_mv=played_mv,
-                    depth=target_pass2,
-                    time_limit_sec=root_t2,
+                    depth=eff_pass2_depth,
+                    time_limit_sec=min(root_t2, 0.9) if adaptive_throttle_used else root_t2,
                 )
             p1 = pass1_snapshot.get(idx, {})
             deep_pos["isBook"] = idx in book_pos_indices
@@ -3727,6 +4136,7 @@ def run_analysis(
             deep_pos["pass1TimedOut"] = bool(p1.get("timedOut"))
             deep_pos["pass2Depth"] = deep_pos.get("depth")
             final_positions[idx] = deep_pos
+        adaptive_throttle_reason = ", ".join(adaptive_throttle_reasons) if adaptive_throttle_reasons else None
 
         # Compute full per-move review records, tactics, confidence, sharpness & Arabic explanations
         threat_checks = 0
@@ -3763,7 +4173,8 @@ def run_analysis(
             eff_mate_event = None if is_book_move else wl_res["mateEvent"]
 
             is_crit_move = i in selected_critical_moves or final_cp_loss >= 60 or eff_mate_event is not None
-            if is_crit_move and not boards[i + 1].is_game_over():
+            should_check_threat = (final_win_loss >= threat_min_wl) or (final_cp_loss >= threat_min_cp)
+            if should_check_threat and not boards[i + 1].is_game_over():
                 if reply_uci:
                     before_pos["threatMoveUci"] = reply_uci
                     before_pos["threatRefutationPv"] = reply_pv[:6]
@@ -3828,6 +4239,10 @@ def run_analysis(
             )
             confidence_breakdown[confidence] = confidence_breakdown.get(confidence, 0) + 1
 
+            prev_rec = review_moves[-1] if review_moves else None
+            prev_opp_wl = float(prev_rec["winLoss"]) if prev_rec else 0.0
+            prev_opp_cp = int(prev_rec["cpLoss"]) if prev_rec else 0
+
             cls, reason_ar, is_forced = classify_move_v4(
                 is_book=is_book_move,
                 legal_moves_count=int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
@@ -3846,6 +4261,9 @@ def run_analysis(
                 tb_after=after_pos.get("tablebase"),
                 preset_id="standard",
                 config=cfg,
+                prev_opp_win_loss=prev_opp_wl,
+                prev_opp_cp_loss=prev_opp_cp,
+                win_after=float(wl_res["winAfter"]),
             )
 
             # v4.1 Post-classification tactical tag hygiene (fixes 9. Bg3 & caps non-critical tags)
@@ -4152,8 +4570,20 @@ def run_analysis(
             "reasonAr": tb_reason_ar,
         }
 
+        now_ms = int(time.time() * 1000)
+        duration_ms = int((time.perf_counter() - run_start) * 1000)
+
         audit_report = _build_audit_20_checks(
-            final_positions, review_moves, white_sum, black_sum, tablebase_stats, confidence_breakdown, cfg
+            final_positions,
+            review_moves,
+            white_sum,
+            black_sum,
+            tablebase_stats,
+            confidence_breakdown,
+            cfg,
+            duration_ms=duration_ms,
+            adaptive_throttle_used=adaptive_throttle_used,
+            adaptive_throttle_reason=adaptive_throttle_reason,
         )
 
         coaching_by_side = {
@@ -4162,8 +4592,9 @@ def run_analysis(
             "all": _build_coaching_for_side(review_moves, white_sum, black_sum, "all", cfg),
         }
 
-        now_ms = int(time.time() * 1000)
-        duration_ms = int((time.perf_counter() - run_start) * 1000)
+        match_summary_verdict_ar = build_match_summary_verdict_ar(
+            white_sum, black_sum, str(game.headers.get("Result") or "*")
+        )
 
         engine_meta = {
             "schemaVersion": SCHEMA_VERSION,
@@ -4177,15 +4608,19 @@ def run_analysis(
             "threads": threads,
             "hashMB": hash_mb,
             "pass1Depth": target_pass1,
-            "pass2Depth": target_pass2,
+            "pass2Depth": eff_pass2_depth,
             "pass1AvgDepth": pass1_avg_depth,
             "pass2AvgDepth": pass2_avg_depth,
             "multiPVPass1": p1_mpv,
             "multiPVPass2": p2_mpv,
-            "targetDepth": target_pass2,
+            "targetDepth": eff_pass2_depth,
             "multiPVRequested": p2_mpv,
             "backwardPass": True,
             "timeLimitedCount": time_limited_count,
+            "pass2SkippedDecidedCount": pass2_skipped_decided,
+            "adaptiveThrottleUsed": adaptive_throttle_used,
+            "adaptiveThrottleReason": adaptive_throttle_reason,
+            "adaptiveThrottleCount": adaptive_throttle_count,
             "confidenceBreakdown": confidence_breakdown,
             "tablebaseLookups": tb_hits,
             "tablebaseStats": tablebase_stats,
@@ -4201,11 +4636,12 @@ def run_analysis(
         full_report = {
             "schemaVersion": SCHEMA_VERSION,
             "scriptRev": SCRIPT_REV,
+            "matchSummaryVerdictAr": match_summary_verdict_ar,
             "sourceDistribution": source_distribution,
             "computeStats": compute_stats,
             "accuracyPreferences": {
                 "excludeBookFromAccuracy": bool(cfg.get("accuracy", {}).get("excludeBookByDefault", True)),
-                "accuracyFormula": str(cfg.get("accuracy", {}).get("defaultFormula", "lichess")),
+                "accuracyFormula": str(cfg.get("accuracy", {}).get("defaultFormula", "calibrated")),
             },
             "accuracyComparison": {
                 "white": white_sum["accuracyComparison"],
@@ -4284,8 +4720,8 @@ def main() -> None:
         raise SystemExit("Error: PGN_INPUT environment variable is empty")
 
     cfg = load_review_config()
-    default_p2 = int(cfg.get("engine", {}).get("pass2Depth", 22))
-    default_p1 = int(cfg.get("engine", {}).get("pass1Depth", 18))
+    default_p2 = int(cfg.get("engine", {}).get("pass2Depth", 17))
+    default_p1 = int(cfg.get("engine", {}).get("pass1Depth", 14))
 
     raw_depth = os.environ.get("DEPTH", str(default_p2)).strip()
     try:
