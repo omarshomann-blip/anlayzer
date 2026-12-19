@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.0, SCRIPT_REV = 400).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.1, SCRIPT_REV = 401).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -8,6 +8,7 @@ Exits with code 0 when every check passes, or 1 if any check fails.
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Callable, List, Tuple
@@ -41,9 +42,18 @@ def main() -> int:
         cfg_path = SCRIPT_DIR / "review_config.json"
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        assert raw.get("schemaVersion") == "4.0", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 400, f"scriptRev mismatch: {raw.get('scriptRev')}"
-        for section in ("engine", "accuracy", "classificationPresets", "confidenceAndSharpness", "performanceRating", "translations"):
+        assert raw.get("schemaVersion") == "4.1", f"schemaVersion={raw.get('schemaVersion')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 401, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        for section in (
+            "engine",
+            "accuracy",
+            "classificationPresets",
+            "strictComparison",
+            "proMetrics",
+            "confidenceAndSharpness",
+            "performanceRating",
+            "translations",
+        ):
             assert section in raw, f"Missing config section: {section}"
         eng = raw["engine"]
         assert eng["pass1Depth"] == 18 and eng["pass2Depth"] == 22, f"Unexpected depths: {eng}"
@@ -51,6 +61,9 @@ def main() -> int:
         assert eng["hashMB"] == 512 and eng["maxCriticalMoves"] == 45
         for preset in ("standard", "strict", "lenient"):
             assert preset in raw["classificationPresets"], f"Missing preset: {preset}"
+            assert raw["classificationPresets"][preset]["bestMaxWinLoss"] == 0.0, (
+                f"Preset {preset} must enforce strict bestMaxWinLoss=0.0"
+            )
         openings = raw["translations"]["openings"]
         assert openings.get("Accelerated London System") == "نظام لندن المعجّل"
         assert openings.get("Queen's Pawn Game") == "افتتاح بيدق الوزير"
@@ -125,7 +138,7 @@ def main() -> int:
         )
         assert cls == "miss", f"Expected miss, got {cls}"
         caps = ap.compute_calibrated_move_accuracy(
-            loss["winLoss"], loss["cpLoss"], loss["mateEvent"], "e4e5", "h5h7", config
+            loss["winLoss"], loss["cpLoss"], loss["bestCpMover"], loss["mateEvent"], config
         )
         assert caps < 85.0, f"Expected CAPS < 85, got {caps}"
 
@@ -304,8 +317,174 @@ def main() -> int:
         )
         assert "backRankMate" not in tags_open, f"False backRankMate with luft: {tags_open}"
 
+    def test_v41_aggregate_uses_harmonic_and_weighted_midpoint() -> None:
+        accs = [100.0, 99.0, 98.0, 32.0, 95.0, 40.0]
+        plies = [1, 3, 5, 7, 9, 11]
+        win_series = [50.0, 50.0, 52.0, 54.0, 30.0, 32.0, 35.0, 20.0, 22.0, 24.0, 12.0, 15.0]
+        agg = ap.aggregate_accuracy(accs, plies, win_series, len(win_series) - 1, config)
+        w_mean = float(agg["weightedMean"])
+        h_mean = float(agg["harmonicMean"])
+        final = float(agg["accuracy"])
+        expected = round(0.5 * (w_mean + h_mean), 1)
+        assert abs(final - expected) <= 0.1, f"final={final} != 0.5*({w_mean}+{h_mean})={expected}"
+        assert abs(final - w_mean) > 0.5, f"final={final} should NOT equal weightedMean={w_mean} alone"
+
+    def test_v41_accuracy_ordering_strict_caps_le_balanced_le_lichess() -> None:
+        cases = [
+            (0.0, 0, None, None),
+            (2.5, 45, None, None),
+            (12.0, 220, None, None),
+            (1.2, 80, "lost_mate_to_position", None),
+            (0.0, 0, "delayed_mate", 8),
+            (22.0, 900, "allowed_mate", None),
+        ]
+        lic_list, bal_list, cap_list, plies = [], [], [], []
+        for idx, (wl, cp, me, delay) in enumerate(cases):
+            lic = ap.compute_lichess_move_accuracy(wl, config)
+            cap = ap.compute_calibrated_move_accuracy(wl, cp, None, me, config, mate_delay_plies=delay)
+            bal = ap.compute_balanced_move_accuracy(wl, cp, config, mate_event=me, mate_delay_plies=delay)
+            assert cap <= bal <= lic, f"Move ordering broken for {(wl, cp, me)}: CAPS={cap} bal={bal} lic={lic}"
+            lic_list.append(lic)
+            bal_list.append(bal)
+            cap_list.append(cap)
+            plies.append(idx * 2 + 1)
+        win_series = [50.0, 52.0, 55.0, 48.0, 42.0, 60.0, 75.0, 72.0, 68.0, 40.0, 25.0, 20.0, 15.0]
+        agg_l = ap.aggregate_accuracy(lic_list, plies, win_series, len(win_series) - 1, config)
+        agg_b = ap.aggregate_accuracy(bal_list, plies, win_series, len(win_series) - 1, config)
+        agg_c = ap.aggregate_accuracy(cap_list, plies, win_series, len(win_series) - 1, config)
+        assert float(agg_c["accuracy"]) <= float(agg_b["accuracy"]) <= float(agg_l["accuracy"]), (
+            f"Aggregate ordering broken: CAPS={agg_c} bal={agg_b} lic={agg_l}"
+        )
+        ok, issues = ap.check_accuracy_ordering(
+            {"accuracyComparison": {"calibratedAccuracy": agg_c["accuracy"], "balancedAccuracy": agg_b["accuracy"], "lichessAccuracy": agg_l["accuracy"]}},
+            {"accuracyComparison": {"calibratedAccuracy": agg_c["accuracy"], "balancedAccuracy": agg_b["accuracy"], "lichessAccuracy": agg_l["accuracy"]}},
+        )
+        assert ok and not issues, f"check_accuracy_ordering failed: {issues}"
+
+    def test_v41_non_best_tiny_drop_never_best() -> None:
+        cls, _, forced = ap.classify_move_v4(
+            is_book=False,
+            legal_moves_count=20,
+            mover_white=True,
+            played_uci="d2d4",
+            played_san="d4",
+            best_move_uci="e2e4",
+            win_before=52.0,
+            win_loss=0.1,
+            cp_loss=3,
+            mate_event=None,
+            pv_gap_win12=0.1,
+            is_real_sacrifice=False,
+            played_cp_mover=20,
+            config=config,
+        )
+        assert cls != "best" and forced is False, f"Non-best 0.1% drop was wrongly classified {cls}"
+        assert cls == "excellent", f"Expected excellent, got {cls}"
+
+    def test_v41_sacrifice_stripped_on_inaccuracy_9bg3() -> None:
+        cleaned = ap.sanitize_move_tactics(
+            ["sacrifice", "discoveredAttack", "pin", "advancedPawn"],
+            classification="inaccuracy",
+            cp_loss=87,
+            win_loss=6.2,
+            mover_white=True,
+            mate_after_white=None,
+            delivered_checkmate=False,
+            is_critical_move=False,
+            config=config,
+        )
+        assert "sacrifice" not in cleaned, f"9. Bg3 inaccuracy retained sacrifice: {cleaned}"
+        assert len(cleaned) <= 2, f"Non-critical tag cap breached: {cleaned}"
+        ok_bad, bad_plies = ap.check_tactical_tag_hygiene(
+            [{"ply": 17, "san": "Bg3", "classification": "inaccuracy", "cpLoss": 87, "winLoss": 6.2, "moveTactics": ["sacrifice"]}],
+            config,
+        )
+        assert (not ok_bad) and bad_plies == [17], f"Hygiene check missed sacrifice leak: {ok_bad}, {bad_plies}"
+
+    def test_v41_receiver_never_gets_mate_threat_or_checkmate_pattern() -> None:
+        cleaned = ap.sanitize_move_tactics(
+            ["mateThreat", "checkmatePattern", "pin"],
+            classification="inaccuracy",
+            cp_loss=120,
+            win_loss=5.0,
+            mover_white=False,
+            mate_after_white=10,
+            delivered_checkmate=False,
+            is_critical_move=False,
+            config=config,
+        )
+        assert "mateThreat" not in cleaned, f"Receiver kept mateThreat: {cleaned}"
+        assert "checkmatePattern" not in cleaned, f"Non-mate kept checkmatePattern: {cleaned}"
+        ok_bad, bad_plies = ap.check_tactical_tag_hygiene(
+            [{"ply": 40, "san": "Kf8", "classification": "good", "cpLoss": 0, "winLoss": 0.0, "moveTactics": ["checkmatePattern"], "isTerminalAfter": False}],
+            config,
+        )
+        assert (not ok_bad) and bad_plies == [40], f"Hygiene check missed checkmatePattern leak: {ok_bad}, {bad_plies}"
+
+    def test_v41_pro_metrics_clean_no_nan() -> None:
+        moves = [
+            {
+                "ply": 1, "moveNumber": 1, "color": "w", "san": "e4", "bestMoveSan": "e4",
+                "classification": "best", "isBook": False, "forced": False, "cpLoss": 0,
+                "winLoss": 0.0, "lichessMoveAccuracy": 100.0, "bestCpMover": 30, "playedCpMover": 30,
+                "pvGapCp12": 10, "pvGapWin12": 1.0, "engineChoiceRank": 1, "mateEvent": None,
+                "moveTactics": [], "refutationTactics": [], "practicalErrorCost": 0.0,
+            },
+            {
+                "ply": 2, "moveNumber": 1, "color": "b", "san": "g5", "bestMoveSan": "e5",
+                "classification": "blunder", "isBook": False, "forced": False, "cpLoss": 250,
+                "winLoss": 18.0, "lichessMoveAccuracy": 48.0, "bestCpMover": -30, "playedCpMover": -280,
+                "pvGapCp12": 180, "pvGapWin12": 16.0, "engineChoiceRank": 4, "mateEvent": None,
+                "moveTactics": [], "refutationTactics": ["hangingPiece"], "practicalErrorCost": 56.0,
+            },
+            {
+                "ply": 3, "moveNumber": 2, "color": "w", "san": "Qh5", "bestMoveSan": "Qh5",
+                "classification": "great", "isBook": False, "forced": False, "cpLoss": 0,
+                "winLoss": 0.0, "lichessMoveAccuracy": 100.0, "bestCpMover": 320, "playedCpMover": 320,
+                "pvGapCp12": 200, "pvGapWin12": 18.0, "engineChoiceRank": 1, "mateEvent": None,
+                "moveTactics": [], "refutationTactics": [], "practicalErrorCost": 0.0,
+            },
+            {
+                "ply": 4, "moveNumber": 2, "color": "b", "san": "f6", "bestMoveSan": "e6",
+                "classification": "mistake", "isBook": False, "forced": False, "cpLoss": 140,
+                "winLoss": 12.0, "lichessMoveAccuracy": 60.0, "bestCpMover": -250, "playedCpMover": -390,
+                "pvGapCp12": 160, "pvGapWin12": 15.0, "engineChoiceRank": 3, "mateEvent": None,
+                "moveTactics": [], "refutationTactics": [], "practicalErrorCost": 28.0,
+            },
+            {
+                "ply": 5, "moveNumber": 3, "color": "w", "san": "Qd1", "bestMoveSan": "Qf7",
+                "classification": "blunder", "isBook": False, "forced": False, "cpLoss": 300,
+                "winLoss": 25.0, "lichessMoveAccuracy": 36.0, "bestCpMover": 390, "playedCpMover": 90,
+                "pvGapCp12": 250, "pvGapWin12": 22.0, "engineChoiceRank": 4, "mateEvent": None,
+                "moveTactics": [], "refutationTactics": [], "practicalErrorCost": 75.0,
+            },
+        ]
+        win_series = [50.0, 53.0, 75.0, 78.0, 88.0, 60.0]
+        pm_w = ap.compute_pro_metrics_for_side("w", moves, win_series, 5, config)
+        pm_b = ap.compute_pro_metrics_for_side("b", moves, win_series, 5, config)
+        for key in ("criticalAccuracy", "conversionEfficiency", "punishRate", "defensiveResilience", "practicalErrorCost"):
+            assert key in pm_w and key in pm_b, f"Missing proMetrics key: {key}"
+
+        def _check_no_nan(obj: object) -> None:
+            if isinstance(obj, float):
+                assert not math.isnan(obj) and not math.isinf(obj), f"Bad float: {obj}"
+            elif isinstance(obj, dict):
+                for v in obj.values():
+                    _check_no_nan(v)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _check_no_nan(item)
+
+        _check_no_nan(pm_w)
+        _check_no_nan(pm_b)
+        assert pm_w["criticalAccuracy"]["insufficientSample"] is False
+        assert pm_w["conversionEfficiency"]["moveCount"] == 2
+        assert pm_w["punishRate"]["opportunities"] == 2
+        assert pm_b["defensiveResilience"]["moveCount"] == 1
+        assert pm_w["practicalErrorCost"]["total"] > 0.0
+
     tests = [
-        ("review_config.json integrity & Arabic translations", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.1/401)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -315,6 +494,12 @@ def main() -> int:
         ("Forced single legal move -> best / forced=True", test_forced_single_legal_move),
         ("Logarithmic ACPL rating curve delta 250-400 & cap 2350", test_rating_curve_delta_and_cap),
         ("Tactics on real FENs (fork, pin, hanging, backRankMate)", test_tactics_real_fens),
+        ("v4.1 aggregate_accuracy = 0.5*(weightedMean+harmonicMean)", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
+        ("v4.1 strict ordering CAPS <= balanced <= Lichess + Check 19", test_v41_accuracy_ordering_strict_caps_le_balanced_le_lichess),
+        ("v4.1 non-best 0.1% drop never classified best", test_v41_non_best_tiny_drop_never_best),
+        ("v4.1 9. Bg3 inaccuracy strips sacrifice + Check 20", test_v41_sacrifice_stripped_on_inaccuracy_9bg3),
+        ("v4.1 receiver never gets mateThreat/checkmatePattern", test_v41_receiver_never_gets_mate_threat_or_checkmate_pattern),
+        ("v4.1 all 5 proMetrics compute cleanly without NaN", test_v41_pro_metrics_clean_no_nan),
     ]
 
     for name, fn in tests:
