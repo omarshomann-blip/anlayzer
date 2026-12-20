@@ -1,0 +1,76 @@
+name: Chess Analyzer Benchmark Suite (From Scratch v4.3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Unique benchmark job ID (bench_<timestamp>_<random>)'
+        required: true
+        type: string
+      single_game_id:
+        description: 'Optional single reference game ID (empty = all 8 games)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install native Stockfish and python-chess
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          pip install --no-cache-dir python-chess
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+
+      - name: Cache Lichess chess-openings database
+        uses: actions/cache@v4
+        with:
+          path: vendor/chess-openings
+          key: lichess-openings-v1
+
+      - name: Download official Lichess chess-openings TSVs (best-effort)
+        run: |
+          mkdir -p vendor/chess-openings
+          for f in a b c d e; do
+            if [ ! -s "vendor/chess-openings/${f}.tsv" ]; then
+              curl -fsSL --retry 2 --max-time 15 \
+                "https://raw.githubusercontent.com/lichess-org/chess-openings/master/${f}.tsv" \
+                -o "vendor/chess-openings/${f}.tsv" || rm -f "vendor/chess-openings/${f}.tsv" || true
+            fi
+          done
+
+      - name: Run offline from-scratch benchmark suite (Schema 4.3, rev 404)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_SINGLE_GAME: ${{ github.event.inputs.single_game_id }}
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/benchmark_runner.py
+
+      - name: Commit and push benchmark result JSON only
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          git config user.name "chess-analyzer-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "results/${JOB_ID}.json"
+          git commit -m "Add benchmark suite result ${JOB_ID} (v4.3 rev 404)"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
