@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.3, SCRIPT_REV = 404).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 405).
 - Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
-- Reads local vendor/chess-openings TSVs only (zero internet evaluation calls).
-- Clears Stockfish hash / spawns a fresh engine per game (hashClearedBetweenGames=True).
-- Reads JOB_ID, GITHUB_RUN_ID, GITHUB_SHA, and optional BENCHMARK_SINGLE_GAME strictly from os.environ.
-- Zero legacy CLI flags, zero Gemini/LLM calls, zero tokens or secrets.
+- Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
+- Supports parallel GitHub Actions execution via os.environ:
+    BENCHMARK_PHASE = "full" | "game" | "micro_fens" | "aggregate"
+    BENCHMARK_SINGLE_GAME = <game_id>
+    BENCHMARK_OUTPUT_PATH = <path>
+    BENCHMARK_PARTS_DIR = <dir>
+- Reads JOB_ID, GITHUB_RUN_ID, GITHUB_SHA strictly from os.environ (zero legacy CLI flags).
+- Zero Gemini/LLM calls, zero tokens or secrets.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -27,8 +32,10 @@ import chess  # type: ignore
 import chess.engine  # type: ignore
 import analyze_pgn as ap  # type: ignore
 
-SCHEMA_VERSION = "4.3"
-SCRIPT_REV = 404
+logging.getLogger("chess.engine").setLevel(logging.ERROR)
+
+SCHEMA_VERSION = "4.4"
+SCRIPT_REV = 405
 TOTAL_WALL_BUDGET_SEC = 25 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -262,50 +269,118 @@ def _assert_no_nan(obj: Any, path: str = "$") -> None:
             _assert_no_nan(item, f"{path}[{idx}]")
 
 
+def _safe_quit(eng: Optional[chess.engine.SimpleEngine]) -> None:
+    if eng is None:
+        return
+    try:
+        eng.quit()
+    except Exception:
+        pass
+
+
 def evaluate_micro_fens(
     engine: Optional[chess.engine.SimpleEngine],
     engine_name: str,
     config: Dict[str, Any],
+    stockfish_path: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
     for spec in MICRO_FENS:
+        fid = spec["id"]
         board = chess.Board(spec["fen"])
         legal_ucis = [m.uci() for m in board.legal_moves]
-        if engine is not None:
-            try:
-                engine.configure({"Clear Hash": None})
-            except Exception:
-                pass
-        terminal = ap.evaluate_terminal(board, 0, None)
+        legal_count = len(legal_ucis)
+        error_text: Optional[str] = None
         pos: Dict[str, Any]
-        if terminal is not None:
-            pos = terminal
-        elif engine is not None:
-            pos, _ = ap.analyse_position(
-                engine=engine,
-                board=board,
-                index=0,
-                depth=None,
-                multipv=2,
-                time_limit_sec=MICRO_FEN_TIME_SEC,
-                engine_name=engine_name,
-                config=config,
-                nodes_limit=MICRO_FEN_NODES,
-                no_tablebase=True,
-            )
-        else:
+
+        try:
+            # Handle terminal / stalemate / insufficient material locally via python-chess BEFORE Stockfish
+            if board.is_game_over() or board.is_stalemate() or board.is_insufficient_material() or legal_count == 0:
+                terminal = ap.evaluate_terminal(board, 0, None)
+                if terminal is not None:
+                    pos = terminal
+                else:
+                    t_type = "stalemate" if board.is_stalemate() else (
+                        "insufficient_material" if board.is_insufficient_material() else "game_over"
+                    )
+                    pos = ap._make_safe_local_terminal(board, 0, None, t_type)
+            elif engine is not None or stockfish_path:
+                eff_multipv = max(1, min(2, legal_count))
+                if engine is not None:
+                    try:
+                        engine.configure({"Clear Hash": None})
+                    except Exception:
+                        pass
+                try:
+                    pos, _ = ap.analyse_position(
+                        engine=engine,
+                        board=board,
+                        index=0,
+                        depth=None,
+                        multipv=eff_multipv,
+                        time_limit_sec=MICRO_FEN_TIME_SEC,
+                        engine_name=engine_name,
+                        config=config,
+                        nodes_limit=MICRO_FEN_NODES,
+                        no_tablebase=True,
+                        stockfish_path=stockfish_path,
+                    )
+                except Exception as inner_exc:
+                    # Retry once on a fresh single-threaded Stockfish process
+                    rec: Optional[chess.engine.SimpleEngine] = None
+                    try:
+                        rec = ap._spawn_recovery_engine(stockfish_path)
+                        rec_name = str(rec.id.get("name") or engine_name)
+                        pos, _ = ap.analyse_position(
+                            engine=rec,
+                            board=board,
+                            index=0,
+                            depth=None,
+                            multipv=eff_multipv,
+                            time_limit_sec=MICRO_FEN_TIME_SEC,
+                            engine_name=rec_name,
+                            config=config,
+                            nodes_limit=MICRO_FEN_NODES,
+                            no_tablebase=True,
+                            stockfish_path=stockfish_path,
+                        )
+                    except Exception as retry_exc:
+                        error_text = f"{type(inner_exc).__name__}: {inner_exc}; retry: {retry_exc}"
+                        pos = {
+                            "isTerminal": False,
+                            "terminalType": "engine_error",
+                            "bestMoveUci": None,
+                            "cpWhite": None,
+                            "mateWhite": None,
+                            "legalMovesCount": legal_count,
+                        }
+                    finally:
+                        _safe_quit(rec)
+            else:
+                pos = {
+                    "isTerminal": False,
+                    "terminalType": None,
+                    "bestMoveUci": None,
+                    "cpWhite": None,
+                    "mateWhite": None,
+                    "legalMovesCount": legal_count,
+                }
+        except Exception as outer_exc:
+            error_text = f"{type(outer_exc).__name__}: {outer_exc}"
             pos = {
                 "isTerminal": False,
-                "terminalType": None,
+                "terminalType": "error",
                 "bestMoveUci": None,
                 "cpWhite": None,
                 "mateWhite": None,
-                "legalMovesCount": len(legal_ucis),
+                "legalMovesCount": legal_count,
             }
+
+        if error_text is None and pos.get("engineError"):
+            error_text = str(pos.get("engineError"))
 
         passed = False
         detail_ar = ""
-        fid = spec["id"]
         if fid == "stalemate":
             passed = bool(pos.get("isTerminal") and pos.get("terminalType") == "stalemate")
             detail_ar = f"terminalType={pos.get('terminalType')}"
@@ -323,26 +398,31 @@ def evaluate_micro_fens(
             passed = bool(best == spec["expectedBestUci"] and mate_w == 1)
             detail_ar = f"best={best}, mateWhite={mate_w}"
         elif fid == "forced_only_move":
-            passed = bool(len(legal_ucis) == 1 and legal_ucis[0] == spec["expectedOnlyUci"])
-            detail_ar = f"legalCount={len(legal_ucis)}, onlyMove={legal_ucis[0] if legal_ucis else None}"
+            passed = bool(legal_count == 1 and legal_ucis[0] == spec["expectedOnlyUci"])
+            detail_ar = f"legalCount={legal_count}, onlyMove={legal_ucis[0] if legal_ucis else None}"
 
-        results.append(
-            {
-                "id": fid,
-                "titleAr": spec["titleAr"],
-                "fen": spec["fen"],
-                "passed": passed,
-                "isTerminal": bool(pos.get("isTerminal")),
-                "terminalType": pos.get("terminalType"),
-                "bestMoveUci": pos.get("bestMoveUci") or pos.get("bestMove"),
-                "cpWhite": pos.get("cpWhite"),
-                "mateWhite": pos.get("mateWhite"),
-                "legalMovesCount": len(legal_ucis),
-                "nodesUsed": pos.get("nodes"),
-                "depthReached": pos.get("depth"),
-                "detailAr": detail_ar,
-            }
-        )
+        if error_text:
+            passed = False
+            detail_ar = f"{detail_ar} | error={error_text[:180]}"
+
+        entry: Dict[str, Any] = {
+            "id": fid,
+            "titleAr": spec["titleAr"],
+            "fen": spec["fen"],
+            "passed": passed,
+            "isTerminal": bool(pos.get("isTerminal")),
+            "terminalType": pos.get("terminalType"),
+            "bestMoveUci": pos.get("bestMoveUci") or pos.get("bestMove"),
+            "cpWhite": pos.get("cpWhite"),
+            "mateWhite": pos.get("mateWhite"),
+            "legalMovesCount": legal_count,
+            "nodesUsed": pos.get("nodes"),
+            "depthReached": pos.get("depth"),
+            "detailAr": detail_ar,
+        }
+        if error_text:
+            entry["error"] = error_text[:240]
+        results.append(entry)
     return results
 
 
@@ -619,10 +699,141 @@ def _build_game_entry(
     }
 
 
+def _write_json_safe(output_path: Path, payload: Dict[str, Any]) -> None:
+    _assert_no_nan(payload)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
+        encoding="utf-8",
+    )
+
+
+def _assemble_payload(
+    job_id: str,
+    single_game_id: Optional[str],
+    run_id: Optional[str],
+    commit_sha: Optional[str],
+    engine_name_seen: str,
+    total_duration_ms: int,
+    game_entries: List[Dict[str, Any]],
+    micro_results: List[Dict[str, Any]],
+    missing_game_ids: Optional[List[str]] = None,
+    phase: str = "full",
+) -> Dict[str, Any]:
+    cross_assertions = compute_cross_game_assertions(game_entries)
+    payload: Dict[str, Any] = {
+        "schemaVersion": SCHEMA_VERSION,
+        "scriptRev": SCRIPT_REV,
+        "kind": "benchmark_suite",
+        "mode": "benchmark_from_scratch",
+        "phase": phase,
+        "jobId": job_id,
+        "singleGameId": single_game_id or None,
+        "runId": run_id,
+        "commitSha": commit_sha,
+        "engineName": engine_name_seen,
+        "hashClearedBetweenGames": True,
+        "noCloudEval": True,
+        "noTablebase": True,
+        "createdAt": int(time.time() * 1000),
+        "totalDurationMs": total_duration_ms,
+        "gamesCount": len(game_entries),
+        "games": game_entries,
+        "microFens": micro_results,
+        "crossGameAssertions": cross_assertions,
+        "expectationFlags": [g.get("expectationFlags") for g in game_entries if g.get("expectationFlags")],
+    }
+    if missing_game_ids:
+        payload["missingGameIds"] = list(missing_game_ids)
+        payload["partialFailure"] = True
+    return payload
+
+
+def aggregate_benchmark_parts(
+    parts_dir: Path,
+    job_id: str,
+    run_id: Optional[str] = None,
+    commit_sha: Optional[str] = None,
+    total_duration_ms: int = 0,
+) -> Dict[str, Any]:
+    games_by_id: Dict[str, Dict[str, Any]] = {}
+    micro_results: List[Dict[str, Any]] = []
+    engine_name_seen = "Stockfish"
+
+    if parts_dir.exists():
+        for json_file in sorted(parts_dir.rglob("*.json")):
+            try:
+                data = json.loads(json_file.read_text(encoding="utf-8"))
+            except Exception as exc:
+                print(f"WARN  Skipping unreadable part {json_file}: {exc}")
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("engineName"):
+                engine_name_seen = str(data["engineName"])
+            if isinstance(data.get("game"), dict) and data["game"].get("id"):
+                games_by_id[str(data["game"]["id"])] = data["game"]
+            for g in data.get("games") or []:
+                if isinstance(g, dict) and g.get("id"):
+                    games_by_id[str(g["id"])] = g
+            if not micro_results and isinstance(data.get("microFens"), list) and data["microFens"]:
+                micro_results = data["microFens"]
+
+    ordered_games: List[Dict[str, Any]] = []
+    missing_game_ids: List[str] = []
+    for spec in BENCHMARK_GAMES:
+        gid = spec["id"]
+        if gid in games_by_id:
+            ordered_games.append(games_by_id[gid])
+        else:
+            missing_game_ids.append(gid)
+    # Include any extra custom part game entries
+    known_ids = {s["id"] for s in BENCHMARK_GAMES}
+    for gid, g in games_by_id.items():
+        if gid not in known_ids:
+            ordered_games.append(g)
+
+    max_dur = max(
+        [total_duration_ms]
+        + [int(g.get("durationMs") or 0) for g in ordered_games]
+    )
+    return _assemble_payload(
+        job_id=job_id,
+        single_game_id=None,
+        run_id=run_id,
+        commit_sha=commit_sha,
+        engine_name_seen=engine_name_seen,
+        total_duration_ms=max_dur,
+        game_entries=ordered_games,
+        micro_results=micro_results,
+        missing_game_ids=missing_game_ids,
+        phase="aggregate",
+    )
+
+
+def _run_micro_fens_isolated(sf_path: str, fallback_name: str, cfg: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
+    micro_engine: Optional[chess.engine.SimpleEngine] = None
+    micro_name = fallback_name
+    try:
+        try:
+            micro_engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+            micro_engine.configure({"Threads": 1, "Hash": 64})
+            micro_name = str(micro_engine.id.get("name") or fallback_name)
+        except Exception as exc:
+            print(f"WARN  Failed to start micro_engine cleanly: {exc}")
+            micro_engine = None
+        return evaluate_micro_fens(micro_engine, micro_name, cfg, stockfish_path=sf_path), micro_name
+    finally:
+        _safe_quit(micro_engine)
+
+
 def main() -> int:
     run_start = time.perf_counter()
     job_id = _sanitize_job_id(os.environ.get("JOB_ID", ""))
     single_game_id = os.environ.get("BENCHMARK_SINGLE_GAME", "").strip()
+    phase = os.environ.get("BENCHMARK_PHASE", "full").strip().lower() or "full"
+    output_override = os.environ.get("BENCHMARK_OUTPUT_PATH", "").strip()
+    parts_dir_env = os.environ.get("BENCHMARK_PARTS_DIR", "").strip()
     run_id = os.environ.get("GITHUB_RUN_ID") or None
     commit_sha = os.environ.get("GITHUB_SHA") or None
 
@@ -630,7 +841,44 @@ def main() -> int:
     os.environ["NO_CLOUD_EVAL"] = "1"
     os.environ["NO_TABLEBASE"] = "1"
 
+    output_path = Path(output_override) if output_override else Path(f"results/{job_id}.json")
+
+    if phase == "aggregate":
+        parts_dir = Path(parts_dir_env or "parts")
+        payload = aggregate_benchmark_parts(
+            parts_dir=parts_dir,
+            job_id=job_id,
+            run_id=run_id,
+            commit_sha=commit_sha,
+            total_duration_ms=int((time.perf_counter() - run_start) * 1000),
+        )
+        _write_json_safe(output_path, payload)
+        print(
+            f"Aggregated benchmark suite {job_id}: {payload['gamesCount']}/{len(BENCHMARK_GAMES)} games, "
+            f"{len(payload['microFens'])} microFens -> {output_path}"
+        )
+        return 0
+
     cfg = ap.load_review_config()
+    sf_path = ap.find_stockfish()
+
+    if phase == "micro_fens":
+        micro_results, micro_name = _run_micro_fens_isolated(sf_path, "Stockfish", cfg)
+        payload = _assemble_payload(
+            job_id=job_id,
+            single_game_id=None,
+            run_id=run_id,
+            commit_sha=commit_sha,
+            engine_name_seen=micro_name,
+            total_duration_ms=int((time.perf_counter() - run_start) * 1000),
+            game_entries=[],
+            micro_results=micro_results,
+            phase="micro_fens",
+        )
+        _write_json_safe(output_path, payload)
+        print(f"Saved microFens part ({len(micro_results)} positions) -> {output_path}")
+        return 0
+
     selected_specs = (
         [g for g in BENCHMARK_GAMES if g["id"] == single_game_id]
         if single_game_id
@@ -639,20 +887,21 @@ def main() -> int:
     if not selected_specs:
         raise SystemExit(f"Error: Unknown BENCHMARK_SINGLE_GAME='{single_game_id}'")
 
-    sf_path = ap.find_stockfish()
     game_entries: List[Dict[str, Any]] = []
     engine_name_seen = "Stockfish"
 
     for idx, spec in enumerate(selected_specs):
         elapsed = time.perf_counter() - run_start
         remaining = TOTAL_WALL_BUDGET_SEC - elapsed
-        if remaining <= 15.0:
+        if remaining <= 15.0 and phase != "game":
             break
         remaining_games = max(1, len(selected_specs) - idx)
         per_game_budget = max(
             PER_GAME_MIN_BUDGET_SEC,
             min(PER_GAME_MAX_BUDGET_SEC, remaining / remaining_games),
         )
+        if phase == "game":
+            per_game_budget = float(cfg.get("engine", {}).get("hardWallSeconds", 185.0))
         print(f"[{idx + 1}/{len(selected_specs)}] Running {spec['id']} offline (budget={per_game_budget:.0f}s)...")
         res = ap.run_analysis(
             pgn_text=spec["pgn"],
@@ -669,47 +918,52 @@ def main() -> int:
         engine_name_seen = str((res.get("engineMeta") or {}).get("engineName") or engine_name_seen)
         game_entries.append(_build_game_entry(spec, res))
 
-    # Run 5 microFens in a clean Stockfish process
-    micro_engine = chess.engine.SimpleEngine.popen_uci(sf_path)
-    try:
-        micro_engine.configure({"Threads": max(1, min(2, os.cpu_count() or 1)), "Hash": 64})
-        micro_name = str(micro_engine.id.get("name") or engine_name_seen)
-        micro_results = evaluate_micro_fens(micro_engine, micro_name, cfg)
-    finally:
-        micro_engine.quit()
+        # Incremental checkpoint save immediately after each completed game (before microFens!)
+        if phase == "full":
+            checkpoint = _assemble_payload(
+                job_id=job_id,
+                single_game_id=single_game_id or None,
+                run_id=run_id,
+                commit_sha=commit_sha,
+                engine_name_seen=engine_name_seen,
+                total_duration_ms=int((time.perf_counter() - run_start) * 1000),
+                game_entries=game_entries,
+                micro_results=[],
+                phase="checkpoint",
+            )
+            _write_json_safe(output_path, checkpoint)
 
-    cross_assertions = compute_cross_game_assertions(game_entries)
+    if phase == "game":
+        payload = _assemble_payload(
+            job_id=job_id,
+            single_game_id=single_game_id or None,
+            run_id=run_id,
+            commit_sha=commit_sha,
+            engine_name_seen=engine_name_seen,
+            total_duration_ms=int((time.perf_counter() - run_start) * 1000),
+            game_entries=game_entries,
+            micro_results=[],
+            phase="game",
+        )
+        _write_json_safe(output_path, payload)
+        print(f"Saved game part {single_game_id} -> {output_path}")
+        return 0
+
+    micro_results, micro_name = _run_micro_fens_isolated(sf_path, engine_name_seen, cfg)
+    engine_name_seen = micro_name or engine_name_seen
     total_duration_ms = int((time.perf_counter() - run_start) * 1000)
-
-    payload: Dict[str, Any] = {
-        "schemaVersion": SCHEMA_VERSION,
-        "scriptRev": SCRIPT_REV,
-        "kind": "benchmark_suite",
-        "mode": "benchmark_from_scratch",
-        "jobId": job_id,
-        "singleGameId": single_game_id or None,
-        "runId": run_id,
-        "commitSha": commit_sha,
-        "engineName": engine_name_seen,
-        "hashClearedBetweenGames": True,
-        "noCloudEval": True,
-        "noTablebase": True,
-        "createdAt": int(time.time() * 1000),
-        "totalDurationMs": total_duration_ms,
-        "gamesCount": len(game_entries),
-        "games": game_entries,
-        "microFens": micro_results,
-        "crossGameAssertions": cross_assertions,
-        "expectationFlags": [g["expectationFlags"] for g in game_entries],
-    }
-
-    _assert_no_nan(payload)
-    output_path = Path(f"results/{job_id}.json")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False),
-        encoding="utf-8",
+    payload = _assemble_payload(
+        job_id=job_id,
+        single_game_id=single_game_id or None,
+        run_id=run_id,
+        commit_sha=commit_sha,
+        engine_name_seen=engine_name_seen,
+        total_duration_ms=total_duration_ms,
+        game_entries=game_entries,
+        micro_results=micro_results,
+        phase="full",
     )
+    _write_json_safe(output_path, payload)
     print(
         f"Saved benchmark suite {job_id} ({len(game_entries)} games, "
         f"{len(micro_results)} microFens, duration={total_duration_ms}ms) -> {output_path}"
