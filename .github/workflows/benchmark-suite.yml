@@ -1,4 +1,4 @@
-name: Chess Analyzer Benchmark Suite (From Scratch v4.3)
+name: Chess Analyzer Benchmark Suite (Parallel From Scratch v4.4)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       single_game_id:
-        description: 'Optional single reference game ID (empty = all 8 games)'
+        description: 'Optional single reference game ID (empty = all 8 games in parallel)'
         required: false
         default: ''
         type: string
@@ -17,9 +17,10 @@ permissions:
   contents: write
 
 jobs:
-  benchmark:
+  benchmark_single:
+    if: ${{ github.event.inputs.single_game_id != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -53,9 +54,10 @@ jobs:
             fi
           done
 
-      - name: Run offline from-scratch benchmark suite (Schema 4.3, rev 404)
+      - name: Run single reference game + microFens offline (Schema 4.4, rev 405)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_PHASE: 'full'
           BENCHMARK_SINGLE_GAME: ${{ github.event.inputs.single_game_id }}
           BENCHMARK_MODE: '1'
           NO_CLOUD_EVAL: '1'
@@ -71,6 +73,161 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add benchmark suite result ${JOB_ID} (v4.3 rev 404)"
+          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 405)"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  run_games:
+    if: ${{ github.event.inputs.single_game_id == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        game_id:
+          - byrne_fischer_1956
+          - kasparov_topalov_1999
+          - fritz_kramnik_2006
+          - ding_gukesh_2024_g14
+          - carlsen_caruana_2018_g6
+          - fools_mate_edge
+          - scholars_mate_trap
+          - threefold_repetition_draw
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install native Stockfish and python-chess
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          pip install --no-cache-dir python-chess
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+
+      - name: Cache Lichess chess-openings database
+        uses: actions/cache@v4
+        with:
+          path: vendor/chess-openings
+          key: lichess-openings-v1
+
+      - name: Download official Lichess chess-openings TSVs (best-effort)
+        run: |
+          mkdir -p vendor/chess-openings
+          for f in a b c d e; do
+            if [ ! -s "vendor/chess-openings/${f}.tsv" ]; then
+              curl -fsSL --retry 2 --max-time 15 \
+                "https://raw.githubusercontent.com/lichess-org/chess-openings/master/${f}.tsv" \
+                -o "vendor/chess-openings/${f}.tsv" || rm -f "vendor/chess-openings/${f}.tsv" || true
+            fi
+          done
+
+      - name: Run matrix game offline (Schema 4.4, rev 405)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_PHASE: 'game'
+          BENCHMARK_SINGLE_GAME: ${{ matrix.game_id }}
+          BENCHMARK_OUTPUT_PATH: parts/game_${{ matrix.game_id }}.json
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/benchmark_runner.py
+
+      - name: Upload game part artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-part-game-${{ matrix.game_id }}
+          path: parts/game_${{ matrix.game_id }}.json
+          retention-days: 3
+
+  run_micro_fens:
+    if: ${{ github.event.inputs.single_game_id == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install native Stockfish and python-chess
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          pip install --no-cache-dir python-chess
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+
+      - name: Run 5 isolated microFens offline (Schema 4.4, rev 405)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_PHASE: 'micro_fens'
+          BENCHMARK_OUTPUT_PATH: parts/micro_fens.json
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/benchmark_runner.py
+
+      - name: Upload microFens part artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-part-micro-fens
+          path: parts/micro_fens.json
+          retention-days: 3
+
+  aggregate:
+    needs: [run_games, run_micro_fens]
+    if: ${{ github.event.inputs.single_game_id == '' && always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python-chess
+        run: pip install --no-cache-dir python-chess
+
+      - name: Download all successful benchmark part artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bench-part-*
+          path: parts
+
+      - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 405)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_PHASE: 'aggregate'
+          BENCHMARK_PARTS_DIR: parts
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/benchmark_runner.py
+
+      - name: Commit and push final aggregated JSON only
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          git config user.name "chess-analyzer-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "results/${JOB_ID}.json"
+          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 405)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
