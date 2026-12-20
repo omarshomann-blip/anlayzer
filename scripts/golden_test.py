@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.2, SCRIPT_REV = 402).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.3, SCRIPT_REV = 403).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -42,8 +42,8 @@ def main() -> int:
         cfg_path = SCRIPT_DIR / "review_config.json"
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        assert raw.get("schemaVersion") == "4.2", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 402, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert raw.get("schemaVersion") == "4.3", f"schemaVersion={raw.get('schemaVersion')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 403, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -56,10 +56,12 @@ def main() -> int:
         ):
             assert section in raw, f"Missing config section: {section}"
         eng = raw["engine"]
-        assert eng["pass1Depth"] == 14 and eng["pass2Depth"] == 17, f"Unexpected depths: {eng}"
+        assert eng["pass1Nodes"] == 750000 and eng["pass2Nodes"] == 2000000, f"Unexpected nodes: {eng}"
         assert eng["pass1MultiPV"] == 2 and eng["pass2MultiPV"] == 3, f"Unexpected MultiPV: {eng}"
-        assert eng["hashMB"] == 256 and eng["maxCriticalMoves"] == 22
-        assert eng["threatDepth"] == 10 and eng["targetSoftWallSeconds"] == 95
+        assert eng["hashMB"] == 256 and eng["maxCriticalMoves"] == 26
+        assert eng["threatNodes"] == 150000 and eng["targetSoftWallSeconds"] == 140
+        assert eng["hardWallSeconds"] == 185 and eng["decidedSkipCp"] == 800
+        assert "adaptiveThrottleMinNps" not in eng, "nps throttle must be removed in v4.3"
         for preset in ("standard", "strict", "lenient"):
             assert preset in raw["classificationPresets"], f"Missing preset: {preset}"
             assert raw["classificationPresets"][preset]["bestMaxWinLoss"] == 0.0, (
@@ -484,16 +486,30 @@ def main() -> int:
         assert pm_b["defensiveResilience"]["moveCount"] == 1
         assert pm_w["practicalErrorCost"]["total"] > 0.0
 
-    def test_v42_speed_budget_and_adaptive_config() -> None:
+    def test_v43_node_budget_and_elapsed_only_throttle() -> None:
         eng = config["engine"]
-        assert eng["pass1Depth"] == 14 and eng["pass1MultiPV"] == 2 and eng["pass1TimeLimit"] == 1.0
-        assert eng["pass2Depth"] == 17 and eng["pass2MultiPV"] == 3 and eng["pass2TimeLimit"] == 2.5
-        assert eng["rootTimeLimitPass1"] == 0.6 and eng["rootTimeLimitPass2"] == 1.2
-        assert eng["maxCriticalMoves"] == 22 and eng["hashMB"] == 256
-        assert eng["threatDepth"] == 10 and eng["threatTimeLimit"] == 0.35
-        st_ok, _, _ = ap.check_runtime_budget_sanity(92000, True, "nps<2000000")
+        assert eng["pass1Nodes"] == 750000 and eng["pass1MultiPV"] == 2 and eng["pass1SafetyTimeLimit"] == 4.5
+        assert eng["pass2Nodes"] == 2000000 and eng["pass2MultiPV"] == 3 and eng["pass2SafetyTimeLimit"] == 8.5
+        assert eng["rootNodesPass1"] == 400000 and eng["rootNodesPass2"] == 800000
+        assert eng["maxCriticalMoves"] == 26 and eng["hashMB"] == 256
+        assert eng["threatNodes"] == 150000 and eng["threatSafetyTimeLimit"] == 1.5
+        # Low NPS at elapsed=35s MUST NOT throttle in v4.3
+        th_fast, rs_fast, mode_fast = ap.evaluate_elapsed_throttle(35.0, 140.0, 185.0)
+        assert (th_fast is False) and (rs_fast is None) and (mode_fast == "full")
+        # Elapsed 150s throttles Pass-2 only
+        th_soft, rs_soft, mode_soft = ap.evaluate_elapsed_throttle(150.0, 140.0, 185.0)
+        assert th_soft is True and "140" in (rs_soft or "") and mode_soft == "skip_low_pass2"
+        # Elapsed 190s lowers Pass-1 nodes to 500k
+        th_hard, rs_hard, mode_hard = ap.evaluate_elapsed_throttle(190.0, 140.0, 185.0)
+        assert th_hard is True and "185" in (rs_hard or "") and mode_hard == "lower_pass1_nodes"
+        st_ok, _, _ = ap.check_runtime_budget_sanity(
+            92000, True, "elapsed>140s", cloud_eval_stats={"queries": 4, "hits": 3}
+        )
         st_warn, _, _ = ap.check_runtime_budget_sanity(210000, False, None)
         assert st_ok == "pass" and st_warn == "warn"
+        det_ok, _, _ = ap.check_determinism_budget_sanity(True, None, 720000, 750000, 2000000)
+        det_bad, _, _ = ap.check_determinism_budget_sanity(True, "nps<2000000", 720000, 750000, 2000000)
+        assert det_ok == "pass" and det_bad == "fail"
 
     def test_v42_missed_opponent_mistake_is_miss() -> None:
         cls, _, _ = ap.classify_move_v4(
@@ -561,16 +577,19 @@ def main() -> int:
 
     def test_v42_match_performance_rating_bands() -> None:
         bands = [
-            ("low_50", (125.0, 50.0, None, 30, 4, 2, 1), 350, 500),
-            ("low_55", (104.0, 55.0, None, 30, 3, 2, 1), 420, 580),
-            ("mid_70", (60.0, 70.0, None, 30, 1, 2, 1), 850, 1050),
-            ("good_85", (25.0, 85.0, None, 30, 0, 1, 0), 1300, 1500),
+            ("low_50", (125.0, 50.0, None, 30, 4, 2, 1), 360, 480),
+            ("low_55", (105.0, 55.0, None, 30, 3, 2, 1), 440, 540),
+            ("mid_70", (60.0, 70.0, None, 30, 1, 2, 1), 820, 1000),
+            ("good_85", (25.0, 85.0, None, 30, 0, 1, 0), 1280, 1480),
             ("high_96", (6.5, 96.0, None, 30, 0, 0, 0), 1650, 2050),
         ]
+        prev_r = 0
         for label, args, lo, hi in bands:
             acpl, caps, opp, n, b, mt, ms = args
             r, note = ap.compute_match_performance_rating(acpl, caps, opp, n, config, b, mt, ms)
             assert r is not None and lo <= r <= hi, f"{label}: got {r}, expected {lo}-{hi}"
+            assert r > prev_r, f"Non-monotonic rating at {label}: {r} <= {prev_r}"
+            prev_r = r
             assert "FIDE" in note
         rc_ok, _, _ = ap.check_rating_calibration_sanity(
             {"matchPerformanceRating": 420, "acpl": 120.0, "calibratedAccuracy": 52.0},
@@ -595,15 +614,149 @@ def main() -> int:
                 assert leftover.lower() not in tr.lower(), f"Leftover '{leftover}' in '{tr}' from '{eng}'"
 
     def test_v42_match_summary_verdict_ar() -> None:
-        msg = ap.build_match_summary_verdict_ar(
-            {"calibratedAccuracy": 55.4, "counts": {"blunder": 3, "miss": 1, "mistake": 2}},
-            {"calibratedAccuracy": 50.8, "counts": {"blunder": 5, "miss": 2, "mistake": 3}},
+        # Even when loser has HIGHER CAPS, Result header MUST dictate outcome strictly
+        msg_w = ap.build_match_summary_verdict_ar(
+            {"calibratedAccuracy": 50.8, "counts": {"blunder": 3, "miss": 1, "mistake": 2}},
+            {"calibratedAccuracy": 55.4, "counts": {"blunder": 5, "miss": 2, "mistake": 3}},
             "1-0",
         )
-        assert "55.4%" in msg and "50.8%" in msg and "الأخطاء الفادحة" in msg
+        assert "فاز الأبيض" in msg_w and "50.8%" in msg_w and "55.4%" in msg_w and "الأخطاء الفادحة" in msg_w
+        msg_d = ap.build_match_summary_verdict_ar(
+            {"calibratedAccuracy": 82.0, "counts": {}},
+            {"calibratedAccuracy": 84.0, "counts": {}},
+            "1/2-1/2",
+        )
+        assert "بالتعادل" in msg_d
+        msg_u = ap.build_match_summary_verdict_ar(
+            {"calibratedAccuracy": 70.0, "counts": {"blunder": 1}},
+            {"calibratedAccuracy": 68.0, "counts": {"miss": 2}},
+            "*",
+        )
+        assert "خلاصة الأداء" in msg_u
+
+    def test_v43_lichess_cloud_eval_safety() -> None:
+        b = chess.Board()
+        mv_e4 = chess.Move.from_uci("e2e4")
+        mv_a3 = chess.Move.from_uci("a2a3")
+        # 1. Valid hit (depth >= 24, playedMove present, White polarity preserved)
+        def fake_ok(_url: str, _t: float):
+            return 200, {
+                "depth": 32,
+                "knodes": 120000,
+                "pvs": [
+                    {"moves": "e2e4 e7e5 g1f3", "cp": 28},
+                    {"moves": "d2d4 d7d5 c2c4", "cp": 24},
+                ],
+            }
+        pos, status = ap.query_lichess_cloud_eval(b, mv_e4, "SF", config, fetch_fn=fake_ok)
+        assert status == "hit" and pos is not None
+        assert pos["source"] == "lichess-cloud-eval" and pos["cpWhite"] == 28 and pos["playedMoveEvalMethod"] == "best_move"
+        # 2. playedMove NOT in top 5 -> fallback to Stockfish (rejected_missing_played)
+        _, st_miss = ap.query_lichess_cloud_eval(b, mv_a3, "SF", config, fetch_fn=fake_ok)
+        assert st_miss == "rejected_missing_played"
+        # 3. Low depth rejected
+        _, st_low = ap.query_lichess_cloud_eval(
+            b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 18, "pvs": [{"moves": "e2e4", "cp": 20}]})
+        )
+        assert st_low == "rejected_low_depth"
+        # 4. Illegal move rejected
+        _, st_ill = ap.query_lichess_cloud_eval(
+            b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 30, "pvs": [{"moves": "e2e5", "cp": 20}]})
+        )
+        assert st_ill == "rejected_illegal"
+        # 5. Rate limit 429 cleanly reported
+        _, st_429 = ap.query_lichess_cloud_eval(b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (429, None))
+        assert st_429 == "rate_limited"
+
+    def test_v43_flat_rules_catastrophic_blunder_and_missed_mate() -> None:
+        # winLoss=36, winAfter=20 after opp mistake MUST be blunder (never miss)
+        cls_cat, _, _, code_cat = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=True,
+            played_uci="a2a3", played_san="a3", best_move_uci="d1h5",
+            win_before=56.0, win_loss=36.0, cp_loss=420, mate_event=None,
+            pv_gap_win12=22.0, is_real_sacrifice=False, played_cp_mover=-220,
+            config=config, prev_opp_win_loss=20.0, prev_opp_cp_loss=250, win_after=20.0,
+        )
+        assert cls_cat == "blunder" and code_cat == "miss_vs_blunder", f"Got {cls_cat}/{code_cat}"
+
+        # winLoss=15 after opp mistake MUST be miss
+        cls_m, _, _, code_m = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=True,
+            played_uci="a2a3", played_san="a3", best_move_uci="d1h5",
+            win_before=65.0, win_loss=15.0, cp_loss=180, mate_event=None,
+            pv_gap_win12=14.0, is_real_sacrifice=False, played_cp_mover=90,
+            config=config, prev_opp_win_loss=20.0, prev_opp_cp_loss=240, win_after=50.0,
+        )
+        assert cls_m == "miss" and code_m == "miss_vs_blunder", f"Got {cls_m}/{code_m}"
+
+        # missed_mate -> blunder
+        cls_mm, _, _, code_mm = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=True,
+            played_uci="a2a3", played_san="a3", best_move_uci="h5h7",
+            win_before=100.0, win_loss=45.0, cp_loss=900, mate_event="missed_mate",
+            pv_gap_win12=40.0, is_real_sacrifice=False, played_cp_mover=30,
+            config=config, win_after=55.0,
+        )
+        assert cls_mm == "blunder" and code_mm == "mate_events", f"Got {cls_mm}/{code_mm}"
+
+    def test_v43_strict_miss_consistency_and_check_24() -> None:
+        sample_moves = [
+            {
+                "ply": 1, "color": "w", "uci": "e2e4", "bestMoveUci": "e2e4", "san": "e4",
+                "classification": "best", "classificationRuleCode": "best_match",
+                "isBook": False, "forced": False, "winBefore": 52.0, "winAfter": 52.0,
+                "winLoss": 0.0, "cpLoss": 0, "mateEvent": None, "pvGapWin12": 2.0,
+            },
+            {
+                "ply": 2, "color": "b", "uci": "g7g5", "bestMoveUci": "e7e5", "san": "g5",
+                "classification": "blunder", "classificationRuleCode": "blunder_winloss",
+                "isBook": False, "forced": False, "winBefore": 48.0, "winAfter": 26.0,
+                "winLoss": 22.0, "cpLoss": 260, "mateEvent": None, "pvGapWin12": 18.0,
+            },
+            {
+                "ply": 3, "color": "w", "uci": "a2a3", "bestMoveUci": "d1h5", "san": "a3",
+                "classification": "miss", "classificationRuleCode": "miss_vs_blunder",
+                "isBook": False, "forced": False, "winBefore": 74.0, "winAfter": 58.0,
+                "winLoss": 16.0, "cpLoss": 190, "mateEvent": None, "pvGapWin12": 16.0,
+            },
+        ]
+        sc_w = ap.compute_strict_comparison_counts(sample_moves, "w", config)
+        sc_b = ap.compute_strict_comparison_counts(sample_moves, "b", config)
+        assert sc_w["miss"] == 1, f"Expected real strict miss=1, got {sc_w}"
+        st_ok, _, _, bad = ap.check_classification_invariants(
+            sample_moves, {"white": sc_w, "black": sc_b}, config
+        )
+        assert st_ok == "pass" and not bad, f"Check 24 failed unexpectedly: {st_ok} {bad}"
+        # Deliberate violation: miss with catastrophic collapse (winLoss=36, winAfter=20)
+        bad_moves = [dict(sample_moves[2], winLoss=36.0, winAfter=20.0)]
+        st_fail, _, _, bad_plies = ap.check_classification_invariants(bad_moves, None, config)
+        assert st_fail == "fail" and bad_plies == [3]
+
+    def test_v43_tablebase_unit_and_safe_live_kqk() -> None:
+        # Unit check: flip_tb_category polarity
+        assert ap.flip_tb_category("win") == "loss"
+        assert ap.flip_tb_category("loss") == "win"
+        assert ap.flip_tb_category("draw") == "draw"
+        # Unit check: tablebase blunder detection on KQK position losing forced win
+        b_kqk = chess.Board("8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1")
+        tb_win = {"category": "win", "categoryWhite": "win", "dtm": 19, "dtmWhite": 19, "bestMove": "e2e6"}
+        tb_draw = {"category": "draw", "categoryWhite": "draw", "dtm": 0, "dtmWhite": 0, "bestMove": None}
+        m_tags, _, _ = ap.detect_move_and_refutation_tactics(
+            board_before=b_kqk,
+            played_mv=chess.Move.from_uci("e2e3"),
+            pos_before={"isTerminal": False, "tablebase": tb_win, "winPercentWhite": 100.0},
+            pos_after={"isTerminal": False, "tablebase": tb_draw, "winPercentWhite": 50.0},
+            is_critical_or_error=True,
+            config=config,
+        )
+        assert "tablebaseBlunder" in m_tags, f"Expected tablebaseBlunder, got {m_tags}"
+        # Safe live probe (skipped cleanly if CI has no internet)
+        tb_live, live_st = ap.lookup_tablebase(b_kqk, timeout_sec=2.0)
+        if live_st == "hit" and isinstance(tb_live, dict):
+            assert tb_live.get("category") == "win", f"Unexpected live KQK TB: {tb_live}"
 
     tests = [
-        ("review_config.json integrity & Arabic translations (4.2/402)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.3/403)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -619,13 +772,17 @@ def main() -> int:
         ("v4.1 9. Bg3 inaccuracy strips sacrifice + Check 20", test_v41_sacrifice_stripped_on_inaccuracy_9bg3),
         ("v4.1 receiver never gets mateThreat/checkmatePattern", test_v41_receiver_never_gets_mate_threat_or_checkmate_pattern),
         ("v4.1 all 5 proMetrics compute cleanly without NaN", test_v41_pro_metrics_clean_no_nan),
-        ("v4.2 speed budget & adaptive throttle sanity (Check 21)", test_v42_speed_budget_and_adaptive_config),
+        ("v4.3 node budget & elapsed-only throttle (no nps) (Checks 21 & 23)", test_v43_node_budget_and_elapsed_only_throttle),
         ("v4.2 unpunished opponent mistake -> miss", test_v42_missed_opponent_mistake_is_miss),
         ("v4.2 13. O-O-O (cp=295, winLoss=13.8) -> mistake (not blunder)", test_v42_13_ooo_cp295_wl138_is_mistake_not_blunder),
         ("v4.2 blown winning position (60 -> 45, gap=20) -> miss", test_v42_blown_winning_position_is_miss),
-        ("v4.2 match performance rating calibration bands (Check 22)", test_v42_match_performance_rating_bands),
+        ("v4.3 match performance rating 5 monotonic bands (Check 22)", test_v42_match_performance_rating_bands),
         ("v4.2 Caro-Kann Defense: Breyer Variation -> Arabic with no leftovers", test_v42_opening_translation_caro_kann_breyer),
-        ("v4.2 matchSummaryVerdictAr generated in clear Arabic", test_v42_match_summary_verdict_ar),
+        ("v4.3 matchSummaryVerdictAr driven strictly by PGN Result header", test_v42_match_summary_verdict_ar),
+        ("v4.3 Lichess cloud-eval safety (depth>=24, 429, fallback, polarity)", test_v43_lichess_cloud_eval_safety),
+        ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
+        ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
+        ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
     ]
 
     for name, fn in tests:
