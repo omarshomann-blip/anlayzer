@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.3, SCRIPT_REV = 404).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 405).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -42,8 +42,8 @@ def main() -> int:
         cfg_path = SCRIPT_DIR / "review_config.json"
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        assert raw.get("schemaVersion") == "4.3", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 404, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 405, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,8 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 404, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 405, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.MICRO_FENS) == 5, f"Expected 5 microFens, got {len(br.MICRO_FENS)}"
 
@@ -832,8 +833,124 @@ def main() -> int:
         json.dumps(ca, allow_nan=False)
         br._assert_no_nan(ca)
 
+    def test_v44_rev405_crash_guards_and_parallel_aggregate() -> None:
+        import tempfile as _tempfile
+        import benchmark_runner as br  # type: ignore
+
+        class _NeverCallEngine:
+            id = {"name": "MockNever"}
+            def analyse(self, *_args, **_kwargs):
+                raise AssertionError("Engine must NEVER be called on terminal/stalemate positions!")
+
+        # 1. Stalemate (0 legal moves) returns local-terminal depth=0 without touching engine
+        stalemate_board = chess.Board("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")
+        pos_sm, tb_sm = ap.analyse_position(
+            engine=_NeverCallEngine(),  # type: ignore
+            board=stalemate_board,
+            index=0,
+            depth=None,
+            multipv=3,
+            time_limit_sec=2.0,
+            engine_name="MockNever",
+            config=config,
+            nodes_limit=50000,
+            no_tablebase=True,
+        )
+        assert tb_sm is None
+        assert pos_sm["source"] == "local-terminal"
+        assert pos_sm["depth"] == 0
+        assert pos_sm["isTerminal"] is True and pos_sm["terminalType"] == "stalemate"
+
+        # 2. forced_only_move clamps requested multipv=3 strictly to effective_multipv=1
+        seen_multipv: List[int] = []
+        class _SpyMultipvEngine:
+            id = {"name": "MockSpy"}
+            def analyse(self, _board, _limit, multipv=1):
+                seen_multipv.append(int(multipv))
+                return [
+                    {
+                        "score": chess.engine.PovScore(chess.engine.Cp(120), chess.WHITE),
+                        "depth": 12,
+                        "nodes": 1000,
+                        "nps": 50000,
+                        "pv": [chess.Move.from_uci("d1e1")],
+                        "multipv": 1,
+                    }
+                ]
+
+        forced_board = chess.Board("6k1/5ppp/8/8/8/8/5PPP/3Rr1K1 w - - 0 1")
+        pos_f, _ = ap.analyse_position(
+            engine=_SpyMultipvEngine(),  # type: ignore
+            board=forced_board,
+            index=0,
+            depth=None,
+            multipv=3,
+            time_limit_sec=2.0,
+            engine_name="MockSpy",
+            config=config,
+            nodes_limit=50000,
+            no_tablebase=True,
+        )
+        assert seen_multipv == [1], f"Expected clamped multipv=[1], got {seen_multipv}"
+        assert pos_f.get("effectiveMultiPV") == 1
+
+        # 3. BENCHMARK_PHASE=aggregate with 1 missing game still outputs valid no-NaN JSON
+        with _tempfile.TemporaryDirectory() as tmp_dir:
+            parts = Path(tmp_dir)
+            dropped_id = br.BENCHMARK_GAMES[-1]["id"]
+            for spec in br.BENCHMARK_GAMES[:-1]:
+                part_payload = {
+                    "engineName": "MockStockfish",
+                    "games": [
+                        {
+                            "id": spec["id"],
+                            "titleAr": spec["titleAr"],
+                            "expectedResult": spec["expectedResult"],
+                            "pgnResult": spec["expectedResult"],
+                            "durationMs": 1200,
+                            "engineMeta": {
+                                "cloudEvalStats": {"queries": 0, "hits": 0},
+                                "tablebaseStats": {"hits": 0, "eligiblePositions": 0},
+                            },
+                            "expectationFlags": {"gameId": spec["id"], "allPassed": True, "flags": []},
+                            "fullReport": {
+                                "white": {"calibratedAccuracy": 85.0, "balancedAccuracy": 87.0, "lichessAccuracy": 90.0},
+                                "black": {"calibratedAccuracy": 80.0, "balancedAccuracy": 82.0, "lichessAccuracy": 85.0},
+                                "audit": {"checks": []},
+                            },
+                        }
+                    ],
+                }
+                (parts / f"game_{spec['id']}.json").write_text(
+                    json.dumps(part_payload, ensure_ascii=False, allow_nan=False),
+                    encoding="utf-8",
+                )
+            micro_payload = {
+                "engineName": "MockStockfish",
+                "microFens": [
+                    {"id": "stalemate", "passed": True, "isTerminal": True, "terminalType": "stalemate"}
+                ],
+            }
+            (parts / "micro_fens.json").write_text(
+                json.dumps(micro_payload, ensure_ascii=False, allow_nan=False),
+                encoding="utf-8",
+            )
+            agg = br.aggregate_benchmark_parts(parts_dir=parts, job_id="bench_agg_test")
+            assert agg["gamesCount"] == 7, f"Expected 7 games, got {agg['gamesCount']}"
+            assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
+            assert agg["partialFailure"] is True
+            assert len(agg["microFens"]) == 1
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 405
+            json.dumps(agg, allow_nan=False)
+            br._assert_no_nan(agg)
+
+        # 4. Ensure benchmark_runner.py uses env vars only (zero argparse / --mode / --job-id / INPUT_PGN)
+        runner_src = (SCRIPT_DIR / "benchmark_runner.py").read_text(encoding="utf-8")
+        for forbidden in ("argparse", "--job-id", "INPUT_PGN", "--mode"):
+            assert forbidden not in runner_src, f"Forbidden token '{forbidden}' in benchmark_runner.py"
+
     tests = [
-        ("review_config.json integrity & Arabic translations (4.3/404)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/405)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -860,7 +977,8 @@ def main() -> int:
         ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
         ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
         ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
-        ("v4.3 rev 404 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
+        ("v4.4 rev 405 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
+        ("v4.4 rev 405 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
     ]
 
     for name, fn in tests:
