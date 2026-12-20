@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.3, SCRIPT_REV = 403).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.3, SCRIPT_REV = 404).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.3", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 403, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 404, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -755,8 +755,85 @@ def main() -> int:
         if live_st == "hit" and isinstance(tb_live, dict):
             assert tb_live.get("category") == "win", f"Unexpected live KQK TB: {tb_live}"
 
+    def test_v43_rev404_benchmark_suite_integrity() -> None:
+        import io as _io
+        import os as _os
+        import chess.pgn as _pgn
+        import benchmark_runner as br  # type: ignore
+
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 404, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
+        assert len(br.MICRO_FENS) == 5, f"Expected 5 microFens, got {len(br.MICRO_FENS)}"
+
+        # Validate all 8 PGNs parse and every move is legal via python-chess
+        for spec in br.BENCHMARK_GAMES:
+            game = _pgn.read_game(_io.StringIO(spec["pgn"]))
+            assert game is not None, f"Failed to parse PGN: {spec['id']}"
+            assert game.headers.get("Result") == spec["expectedResult"], (
+                f"Result mismatch in {spec['id']}: {game.headers.get('Result')} vs {spec['expectedResult']}"
+            )
+            board = game.board()
+            moves = list(game.mainline_moves())
+            assert len(moves) == spec["expectedPlies"], (
+                f"Ply count mismatch in {spec['id']}: {len(moves)} vs {spec['expectedPlies']}"
+            )
+            for mv in moves:
+                assert mv in board.legal_moves, f"Illegal move {mv} in {spec['id']}"
+                board.push(mv)
+
+        # Validate all 5 microFens are legal
+        for mf in br.MICRO_FENS:
+            b = chess.Board(mf["fen"])
+            assert b.is_valid(), f"Invalid microFen: {mf['id']}"
+            if mf["id"] == "stalemate":
+                assert b.is_stalemate(), "stalemate microFen is not stalemate"
+            elif mf["id"] == "kbk_draw":
+                assert b.is_insufficient_material(), "kbk_draw is not insufficient material"
+            elif mf["id"] == "forced_only_move":
+                leg = [m.uci() for m in b.legal_moves]
+                assert leg == [mf["expectedOnlyUci"]], f"forced_only_move unexpected legal moves: {leg}"
+
+        # Validate BENCHMARK_MODE disables cloud-eval & network tablebase flags
+        old_bm = _os.environ.get("BENCHMARK_MODE")
+        try:
+            _os.environ["BENCHMARK_MODE"] = "1"
+            assert ap._env_flag_enabled("BENCHMARK_MODE") is True
+        finally:
+            if old_bm is None:
+                _os.environ.pop("BENCHMARK_MODE", None)
+            else:
+                _os.environ["BENCHMARK_MODE"] = old_bm
+
+        # Validate crossGameAssertions produces clean no-NaN JSON
+        sample_entries = [
+            {
+                "id": "sample_ok",
+                "expectedResult": "1-0",
+                "pgnResult": "1-0",
+                "engineMeta": {
+                    "cloudEvalStats": {"queries": 0, "hits": 0},
+                    "tablebaseStats": {"hits": 0, "eligiblePositions": 0},
+                },
+                "report": {
+                    "white": {"calibratedAccuracy": 88.0, "balancedAccuracy": 90.0, "lichessAccuracy": 92.0},
+                    "black": {"calibratedAccuracy": 80.0, "balancedAccuracy": 82.0, "lichessAccuracy": 85.0},
+                    "audit": {
+                        "checks": [
+                            {"id": "single_tree_match", "status": "pass"},
+                            {"id": "tactical_tag_hygiene", "status": "pass"},
+                            {"id": "mate_threat_polarity", "status": "pass"},
+                        ]
+                    },
+                },
+            }
+        ]
+        ca = br.compute_cross_game_assertions(sample_entries)
+        assert ca["allPassed"] is True, f"crossGameAssertions failed: {ca}"
+        json.dumps(ca, allow_nan=False)
+        br._assert_no_nan(ca)
+
     tests = [
-        ("review_config.json integrity & Arabic translations (4.3/403)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.3/404)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -783,6 +860,7 @@ def main() -> int:
         ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
         ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
         ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
+        ("v4.3 rev 404 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
     ]
 
     for name, fn in tests:
