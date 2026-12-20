@@ -2,8 +2,8 @@
 """
 Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.3).
 - Reads parameters & Arabic translations from scripts/review_config.json (with safe built-in defaults).
-- Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, and GITHUB_SHA directly from os.environ.
-- Fixed node-budget deterministic search with safe Lichess cloud-eval cache (ply <= 24).
+- Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, GITHUB_SHA, and optional offline benchmark flags directly from os.environ.
+- Fixed node-budget deterministic search with safe Lichess cloud-eval cache (ply <= 24), disabled when NO_CLOUD_EVAL=1.
 - Reads inputs strictly from os.environ (no legacy CLI flags, Gemini, or any LLM).
 """
 
@@ -26,8 +26,12 @@ import chess.engine
 import chess.pgn
 
 SCHEMA_VERSION = "4.3"
-SCRIPT_REV = 403
+SCRIPT_REV = 404
 PROVIDER_ID = "github-actions"
+
+
+def _env_flag_enabled(name: str) -> bool:
+    return os.environ.get(name, "0").strip().lower() in ("1", "true", "yes", "on")
 
 VENDOR_OPENINGS_DIR = Path("vendor/chess-openings")
 OPENINGS_TSV_FILES = ("a.tsv", "b.tsv", "c.tsv", "d.tsv", "e.tsv")
@@ -694,6 +698,7 @@ def trace_opening_from_map(
     fen_map: Dict[str, Dict[str, Any]],
     loaded_entries_count: int,
     config: Dict[str, Any],
+    allow_network_explorer: bool = True,
 ) -> Tuple[Dict[str, Any], Set[int]]:
     if not moves:
         return {
@@ -726,7 +731,7 @@ def trace_opening_from_map(
     explorer_timeout = float(config.get("engine", {}).get("openingExplorerTimeoutSec", 1.5))
     source_label = "lichess-chess-openings" if matched_plies > 0 else "local-fallback"
 
-    if best_entry is None and matched_plies < explorer_max and len(boards) > 2:
+    if allow_network_explorer and best_entry is None and matched_plies < explorer_max and len(boards) > 2:
         check_idx = min(4, len(boards) - 1)
         exp = query_lichess_opening_explorer(boards[check_idx], timeout_sec=explorer_timeout)
         if exp:
@@ -1354,6 +1359,7 @@ def analyse_position(
     cached_tb: Optional[Dict[str, Any]] = None,
     tb_checked: bool = False,
     nodes_limit: Optional[int] = None,
+    no_tablebase: bool = False,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
     terminal = evaluate_terminal(board, index, played_uci)
@@ -1418,7 +1424,7 @@ def analyse_position(
     tb_status: Optional[str] = None
     tb_data = cached_tb
     tb_timeout = float(config.get("engine", {}).get("tablebaseTimeoutSec", 2.0))
-    if not tb_checked and len(board.piece_map()) <= 7:
+    if not no_tablebase and not tb_checked and len(board.piece_map()) <= 7:
         tb_data, tb_status = lookup_tablebase(board, timeout_sec=tb_timeout)
 
     mat_trace = compute_material_trace(board, played_mv) if played_mv is not None else None
@@ -4363,10 +4369,27 @@ def run_analysis(
     base_depth: Optional[int] = None,
     job_id: Optional[str] = None,
     config: Optional[Dict[str, Any]] = None,
+    benchmark_mode: Optional[bool] = None,
+    no_cloud_eval: Optional[bool] = None,
+    no_tablebase: Optional[bool] = None,
+    engine_override: Optional[chess.engine.SimpleEngine] = None,
+    clear_hash_before_run: bool = False,
+    time_budget_override_sec: Optional[float] = None,
 ) -> Dict[str, Any]:
     run_start = time.perf_counter()
     cfg = config or load_review_config()
     eng_cfg = cfg.get("engine", {})
+    eff_benchmark_mode = _env_flag_enabled("BENCHMARK_MODE") if benchmark_mode is None else bool(benchmark_mode)
+    eff_no_cloud_eval = (
+        (_env_flag_enabled("NO_CLOUD_EVAL") or eff_benchmark_mode)
+        if no_cloud_eval is None
+        else bool(no_cloud_eval)
+    )
+    eff_no_tablebase = (
+        (_env_flag_enabled("NO_TABLEBASE") or eff_benchmark_mode)
+        if no_tablebase is None
+        else bool(no_tablebase)
+    )
 
     game = chess.pgn.read_game(io.StringIO(pgn_text))
     if game is None:
@@ -4386,7 +4409,12 @@ def run_analysis(
 
     fen_map, loaded_openings_count = load_lichess_openings_fen_map()
     opening_meta, book_pos_indices = trace_opening_from_map(
-        boards, moves, fen_map, loaded_openings_count, cfg
+        boards,
+        moves,
+        fen_map,
+        loaded_openings_count,
+        cfg,
+        allow_network_explorer=not (eff_benchmark_mode or eff_no_cloud_eval),
     )
 
     sf_path = find_stockfish()
@@ -4439,17 +4467,35 @@ def run_analysis(
         "rateLimited": 0,
         "errors": 0,
     }
-    cloud_eval_enabled = True
+    if time_budget_override_sec is not None and time_budget_override_sec > 0:
+        hard_wall_sec = min(hard_wall_sec, float(time_budget_override_sec))
+        soft_wall_sec = min(soft_wall_sec, max(10.0, hard_wall_sec * 0.78))
+    cloud_eval_enabled = not eff_no_cloud_eval
     cloud_consecutive_404 = 0
     adaptive_throttle_used = False
     adaptive_throttle_reasons: List[str] = []
     adaptive_throttle_count = 0
 
-    engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+    owns_engine = engine_override is None
+    engine = engine_override if engine_override is not None else chess.engine.SimpleEngine.popen_uci(sf_path)
     try:
         engine_name = engine.id.get("name")
         engine_author = engine.id.get("author")
-        engine.configure({"Threads": threads, "Hash": hash_mb})
+        if owns_engine:
+            engine.configure({"Threads": threads, "Hash": hash_mb})
+        if clear_hash_before_run or eff_benchmark_mode:
+            try:
+                engine.configure({"Clear Hash": None})
+            except Exception:
+                try:
+                    engine.protocol.send_line("setoption name Clear Hash")
+                    engine.ping()
+                except Exception:
+                    pass
+            try:
+                engine.ping()
+            except Exception:
+                pass
 
         # Pass 1: BACKWARD order (last non-terminal position -> 0) to warm transposition table!
         positions: List[Optional[Dict[str, Any]]] = [None] * len(boards)
@@ -4517,6 +4563,7 @@ def run_analysis(
                     config=cfg,
                     played_mv=played_mv,
                     nodes_limit=eff_p1_nodes,
+                    no_tablebase=eff_no_tablebase,
                 )
                 if tb_status is not None:
                     tb_checked_indices.add(idx)
@@ -4656,6 +4703,7 @@ def run_analysis(
                 cached_tb=tb_cache.get(idx),
                 tb_checked=idx in tb_checked_indices,
                 nodes_limit=p2_nodes,
+                no_tablebase=eff_no_tablebase,
             )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -5127,7 +5175,9 @@ def run_analysis(
             for sk, cnt in sorted(src_counts.items(), key=lambda kv: -kv[1])
         ]
 
-        if eligible_tb_positions == 0:
+        if eff_no_tablebase:
+            tb_reason_ar = "مُعطّل عمداً في وضع الاختبار من الصفر (صفر نت)"
+        elif eligible_tb_positions == 0:
             tb_reason_ar = f"أقل عدد قطع في المباراة ({min_piece_count}) أكبر من حد 7 قطع"
         elif tb_hits > 0:
             tb_reason_ar = f"تم جلب {tb_hits} من {eligible_tb_positions} وضعية مؤهلة (≤7 قطع) من جدول النهايات"
@@ -5141,6 +5191,7 @@ def run_analysis(
             "errors": tb_errors,
             "minPieceCountInGame": min_piece_count,
             "reasonAr": tb_reason_ar,
+            "disabledOffline": bool(eff_no_tablebase),
         }
 
         # Local Stockfish node distribution statistics
@@ -5242,6 +5293,10 @@ def run_analysis(
             "commitSha": os.environ.get("GITHUB_SHA") or None,
             "analyzedAt": now_ms,
             "durationMs": duration_ms,
+            "mode": "benchmark_from_scratch" if eff_benchmark_mode else "standard",
+            "noCloudEval": bool(eff_no_cloud_eval),
+            "noTablebase": bool(eff_no_tablebase),
+            "hashClearedBetweenGames": bool(clear_hash_before_run or eff_benchmark_mode),
         }
 
         full_report = {
@@ -5323,7 +5378,8 @@ def run_analysis(
             "report": full_report,
         }
     finally:
-        engine.quit()
+        if owns_engine:
+            engine.quit()
 
 
 def main() -> None:
@@ -5344,12 +5400,19 @@ def main() -> None:
         except ValueError:
             deep_depth = None
 
+    benchmark_mode = _env_flag_enabled("BENCHMARK_MODE")
+    no_cloud_eval = _env_flag_enabled("NO_CLOUD_EVAL") or benchmark_mode
+    no_tablebase = _env_flag_enabled("NO_TABLEBASE") or benchmark_mode
+
     result = run_analysis(
         pgn_text=pgn_text,
         deep_depth=deep_depth,
         base_depth=None,
         job_id=job_id,
         config=cfg,
+        benchmark_mode=benchmark_mode,
+        no_cloud_eval=no_cloud_eval,
+        no_tablebase=no_tablebase,
     )
 
     output_path = Path(f"results/{job_id}.json")
