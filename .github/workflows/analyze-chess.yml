@@ -16,6 +16,16 @@ on:
         required: false
         default: ''
         type: string
+      benchmark_mode:
+        description: 'Optional offline from-scratch benchmark mode (true/false)'
+        required: false
+        default: 'false'
+        type: string
+      no_net_eval:
+        description: 'Optional disable Lichess cloud-eval and tablebase network calls (true/false)'
+        required: false
+        default: 'false'
+        type: string
 
 permissions:
   contents: write
@@ -62,6 +72,9 @@ jobs:
           PGN_INPUT: ${{ github.event.inputs.pgn }}
           JOB_ID: ${{ github.event.inputs.job_id }}
           DEPTH: ${{ github.event.inputs.depth }}
+          BENCHMARK_MODE: ${{ github.event.inputs.benchmark_mode }}
+          NO_CLOUD_EVAL: ${{ github.event.inputs.no_net_eval }}
+          NO_TABLEBASE: ${{ github.event.inputs.no_net_eval }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/analyze_pgn.py
