@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.2).
+Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.3).
 - Reads parameters & Arabic translations from scripts/review_config.json (with safe built-in defaults).
 - Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, and GITHUB_SHA directly from os.environ.
+- Fixed node-budget deterministic search with safe Lichess cloud-eval cache (ply <= 24).
 - Reads inputs strictly from os.environ (no legacy CLI flags, Gemini, or any LLM).
 """
 
@@ -12,18 +13,20 @@ import math
 import os
 import platform
 import shutil
+import statistics
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import chess
 import chess.engine
 import chess.pgn
 
-SCHEMA_VERSION = "4.2"
-SCRIPT_REV = 402
+SCHEMA_VERSION = "4.3"
+SCRIPT_REV = 403
 PROVIDER_ID = "github-actions"
 
 VENDOR_OPENINGS_DIR = Path("vendor/chess-openings")
@@ -44,26 +47,32 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "schemaVersion": SCHEMA_VERSION,
     "scriptRev": SCRIPT_REV,
     "engine": {
-        "pass1Depth": 14,
+        "pass1Nodes": 750000,
         "pass1MultiPV": 2,
-        "pass1TimeLimit": 1.0,
-        "pass2Depth": 17,
+        "pass1SafetyTimeLimit": 4.5,
+        "rootNodesPass1": 400000,
+        "rootSafetyTimeLimitPass1": 3.0,
+        "pass2Nodes": 2000000,
         "pass2MultiPV": 3,
-        "pass2TimeLimit": 2.5,
-        "rootTimeLimitPass1": 0.6,
-        "rootTimeLimitPass2": 1.2,
-        "maxCriticalMoves": 22,
+        "pass2SafetyTimeLimit": 8.5,
+        "rootNodesPass2": 800000,
+        "rootSafetyTimeLimitPass2": 5.0,
+        "maxCriticalMoves": 26,
         "hashMB": 256,
-        "threatDepth": 10,
-        "threatTimeLimit": 0.35,
-        "targetSoftWallSeconds": 95,
-        "decidedScoreCpThreshold": 700,
+        "threatNodes": 150000,
+        "threatSafetyTimeLimit": 1.5,
+        "targetSoftWallSeconds": 140,
+        "hardWallSeconds": 185,
+        "decidedSkipCp": 800,
+        "minAcceptableDepthSanity": 12,
         "threatMinWinLoss": 5.0,
         "threatMinCpLoss": 100,
-        "adaptiveThrottleMinNps": 2000000,
-        "adaptiveThrottleElapsedSec": 70,
-        "adaptiveThrottleMinDepth": 15,
+        "fallbackPass1Nodes": 500000,
         "tablebaseTimeoutSec": 2.0,
+        "cloudEvalTimeoutSec": 1.5,
+        "cloudEvalMaxPly": 24,
+        "cloudEvalMinDepth": 24,
+        "cloudEvalMaxConsecutive404": 3,
         "openingExplorerTimeoutSec": 1.5,
         "openingExplorerMaxExitPly": 12,
         "criticalSelection": {
@@ -127,8 +136,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "goodMaxWinLoss": 5.0,
             "goodMaxCpLoss": 65,
             "inaccuracyMinWinLoss": 5.0,
+            "inaccuracyMaxWinLoss": 10.0,
             "inaccuracyMinCpLoss": 50,
             "mistakeMinWinLoss": 10.0,
+            "mistakeMaxWinLoss": 20.0,
             "mistakeMinCpLoss": 120,
             "blunderMinWinLoss": 20.0,
             "blunderMinCpLoss": 250,
@@ -138,11 +149,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "greatMaxWinLoss": 1.0,
             "greatPvGapWinPercent": 10.0,
             "missMinWinLoss": 10.0,
-            "missOppMistakeMinWinLoss": 10.0,
-            "missOppMistakeMinCpLoss": 150,
-            "missBlownWinBefore": 55.0,
+            "missOppMistakeMinWinLoss": 12.0,
+            "missOppMistakeMinCpLoss": 180,
+            "missBlownWinBefore": 60.0,
             "missBlownPvGapWin": 18.0,
             "missBlownWinAfterMax": 52.0,
+            "missCatastrophicBlunderWinLoss": 30.0,
+            "missCatastrophicBlunderWinAfterMax": 35.0,
             "allowedMateMistakeWinBeforeMax": 15.0,
         },
         "strict": {
@@ -223,9 +236,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "ratedCap": 3200,
         "eloWeightMax": 0.12,
         "eloDeltaCap": 180,
-        "blunderDensityPenalty": 420,
-        "missDensityPenalty": 160,
-        "mistakeDensityPenalty": 90,
+        "blunderDensityPenalty": 180,
+        "missDensityPenalty": 85,
+        "mistakeDensityPenalty": 45,
         "disclaimerUnratedAr": "تقييم أداء المباراة التقديري (ليس تصنيف FIDE).",
         "disclaimerRatedAr": "تقييم أداء المباراة التقديري (ليس تصنيف FIDE).",
     },
@@ -661,7 +674,7 @@ def query_lichess_opening_explorer(
         url = f"https://explorer.lichess.ovh/masters?fen={fen_enc}"
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "chess-analyzer-actions/4.2", "Accept": "application/json"},
+            headers={"User-Agent": "chess-analyzer-actions/4.3", "Accept": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=min(1.5, timeout_sec)) as resp:
             if resp.status != 200:
@@ -888,7 +901,7 @@ def lookup_tablebase(
     url = f"https://tablebase.lichess.ovh/standard?fen={fen_encoded}"
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "chess-analyzer-actions/4.2", "Accept": "application/json"},
+        headers={"User-Agent": "chess-analyzer-actions/4.3", "Accept": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
@@ -922,6 +935,181 @@ def lookup_tablebase(
         "dtz": dtz_int,
         "bestMove": best_move,
     }, "hit"
+
+
+def query_lichess_cloud_eval(
+    board: chess.Board,
+    index: int,
+    played_mv: Optional[chess.Move],
+    engine_name: Optional[str],
+    config: Dict[str, Any],
+    timeout_sec: float = 1.5,
+    min_depth: int = 24,
+    fetch_fn: Optional[Callable[[str, float], Tuple[int, Optional[Dict[str, Any]]]]] = None,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """
+    Safe Lichess Cloud-Eval lookup (ply <= 24).
+    - Enforces depth >= min_depth (default 24).
+    - Validates legality of EVERY PV move via python-chess (cp/mate are always White's perspective).
+    - Guarantees single_tree_match: if playedMove is NOT among the returned top-5 cloud PVs,
+      returns (None, "rejected_missing_played") so the position falls back to local Stockfish.
+    - Returns status in: "hit" | "miss" | "rejected_low_depth" | "rejected_illegal"
+      | "rejected_missing_played" | "rate_limited" | "error".
+    """
+    if board.is_game_over():
+        return None, "miss"
+
+    fen_encoded = urllib.parse.quote(board.fen(), safe="")
+    url = f"https://lichess.org/api/cloud-eval?fen={fen_encoded}&multiPv=5"
+    t0 = time.perf_counter()
+
+    try:
+        if fetch_fn is not None:
+            status_code, data = fetch_fn(url, min(1.5, timeout_sec))
+        else:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "chess-analyzer-actions/4.3", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=min(1.5, timeout_sec)) as resp:
+                status_code = int(getattr(resp, "status", 200))
+                data = json.loads(resp.read().decode("utf-8")) if status_code == 200 else None
+    except urllib.error.HTTPError as exc:
+        if int(getattr(exc, "code", 0)) == 429:
+            return None, "rate_limited"
+        if int(getattr(exc, "code", 0)) == 404:
+            return None, "miss"
+        return None, "error"
+    except Exception:
+        return None, "error"
+
+    elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
+    if status_code == 429:
+        return None, "rate_limited"
+    if status_code == 404:
+        return None, "miss"
+    if status_code != 200 or not isinstance(data, dict):
+        return None, "error"
+
+    depth = int(data.get("depth") or 0)
+    if depth < min_depth:
+        return None, "rejected_low_depth"
+
+    raw_pvs = data.get("pvs")
+    if not isinstance(raw_pvs, list) or not raw_pvs:
+        return None, "miss"
+
+    parsed_lines: List[Dict[str, Any]] = []
+    for idx_pv, pv_item in enumerate(raw_pvs[:5]):
+        if not isinstance(pv_item, dict):
+            return None, "rejected_illegal"
+        moves_str = str(pv_item.get("moves") or "").strip()
+        if not moves_str:
+            return None, "rejected_illegal"
+        tokens = moves_str.split()[:6]
+        check_board = board.copy()
+        valid_ucis: List[str] = []
+        for uci_tok in tokens:
+            try:
+                cand_mv = chess.Move.from_uci(uci_tok)
+            except ValueError:
+                return None, "rejected_illegal"
+            if cand_mv not in check_board.legal_moves:
+                return None, "rejected_illegal"
+            valid_ucis.append(cand_mv.uci())
+            check_board.push(cand_mv)
+        if not valid_ucis:
+            return None, "rejected_illegal"
+
+        raw_cp = pv_item.get("cp")
+        raw_mate = pv_item.get("mate")
+        if raw_mate is not None:
+            score_dict: Dict[str, Optional[int]] = {"cp": None, "mate": int(raw_mate)}
+        elif raw_cp is not None:
+            score_dict = {"cp": int(raw_cp), "mate": None}
+        else:
+            return None, "rejected_illegal"
+
+        parsed_lines.append(
+            {
+                "multipv": idx_pv + 1,
+                "depth": depth,
+                "seldepth": depth,
+                "cpWhite": score_dict["cp"],
+                "mateWhite": score_dict["mate"],
+                "score": score_dict,
+                "movesUci": valid_ucis,
+            }
+        )
+
+    if not parsed_lines:
+        return None, "miss"
+
+    played_uci = played_mv.uci() if played_mv is not None else None
+    matched_line: Optional[Dict[str, Any]] = None
+    if played_uci is not None:
+        for ln in parsed_lines:
+            if ln["movesUci"] and ln["movesUci"][0] == played_uci:
+                matched_line = ln
+                break
+        if matched_line is None:
+            # Guarantee 100% single_tree_match: fall back directly to local Stockfish
+            return None, "rejected_missing_played"
+
+    mat_trace = compute_material_trace(board, played_mv) if played_mv is not None else None
+    nodes_raw = data.get("knodes")
+    nodes_val = int(float(nodes_raw) * 1000) if isinstance(nodes_raw, (int, float)) else None
+    pos = build_engine_position(
+        board=board,
+        index=index,
+        lines=parsed_lines,
+        depth_fallback=depth,
+        seldepth_val=depth,
+        nodes_val=nodes_val,
+        nps_val=None,
+        elapsed_ms=elapsed_ms,
+        engine_name=engine_name or "Lichess Cloud Eval",
+        played_move_uci=played_uci,
+        material_trace=mat_trace,
+        tablebase_data=None,
+        time_limited_hit=False,
+        config=config,
+    )
+    pos["source"] = "lichess-cloud-eval"
+    pos["targetNodes"] = None
+    pos["nodeLimitedHit"] = False
+    pos["cloudEvalDepth"] = depth
+
+    if played_uci is not None and matched_line is not None:
+        if pos.get("bestMove") and played_uci == pos.get("bestMove"):
+            pos["playedMoveEvalMethod"] = "best_move"
+        else:
+            pos["playedMoveEvalMethod"] = "cloud_eval_pv"
+        pos["playedMoveScoreCpWhite"] = score_dict_to_cp_equiv(matched_line["score"])
+        pos["playedMoveMateWhite"] = matched_line["score"].get("mate")
+        pos["playedMovePv"] = list(matched_line["movesUci"])
+
+    return pos, "hit"
+
+
+def evaluate_elapsed_throttle(
+    elapsed_sec: float,
+    soft_wall_sec: float = 140.0,
+    hard_wall_sec: float = 185.0,
+) -> Tuple[bool, Optional[str], str]:
+    """
+    Pure elapsed-time-only throttle guard (ZERO nps condition).
+    Returns (throttle_used, reason_tag, mode):
+      - elapsed < soft_wall_sec -> (False, None, "full")
+      - soft_wall_sec <= elapsed <= hard_wall_sec -> (True, f"elapsed>{int(soft_wall_sec)}s", "skip_low_pass2")
+      - elapsed > hard_wall_sec -> (True, f"elapsed>{int(hard_wall_sec)}s", "lower_pass1_nodes")
+    """
+    if elapsed_sec > hard_wall_sec:
+        return True, f"elapsed>{int(hard_wall_sec)}s", "lower_pass1_nodes"
+    if elapsed_sec >= soft_wall_sec:
+        return True, f"elapsed>{int(soft_wall_sec)}s", "skip_low_pass2"
+    return False, None, "full"
 
 
 def detect_terminal_type(board: chess.Board) -> Optional[str]:
@@ -1157,7 +1345,7 @@ def analyse_position(
     engine: chess.engine.SimpleEngine,
     board: chess.Board,
     index: int,
-    depth: int,
+    depth: Optional[int],
     multipv: int,
     time_limit_sec: float,
     engine_name: Optional[str],
@@ -1165,6 +1353,7 @@ def analyse_position(
     played_mv: Optional[chess.Move] = None,
     cached_tb: Optional[Dict[str, Any]] = None,
     tb_checked: bool = False,
+    nodes_limit: Optional[int] = None,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
     terminal = evaluate_terminal(board, index, played_uci)
@@ -1172,9 +1361,13 @@ def analyse_position(
         return terminal, None
 
     t0 = time.perf_counter()
+    if nodes_limit is not None and nodes_limit > 0:
+        search_limit = chess.engine.Limit(nodes=int(nodes_limit), time=time_limit_sec)
+    else:
+        search_limit = chess.engine.Limit(depth=depth or 14, time=time_limit_sec)
     infos = engine.analyse(
         board,
-        chess.engine.Limit(depth=depth, time=time_limit_sec),
+        search_limit,
         multipv=multipv,
     )
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
@@ -1192,7 +1385,7 @@ def analyse_position(
             continue
         pv_moves = info.get("pv") or []
         score_dict = score_to_white_dict(pov)
-        line_depth = int(info.get("depth", depth))
+        line_depth = int(info.get("depth", depth or 0))
         line_seldepth = info.get("seldepth")
         if idx == 0:
             if info.get("nodes") is not None:
@@ -1215,7 +1408,12 @@ def analyse_position(
         )
 
     pv1_depth = lines[0]["depth"] if lines else 0
-    time_limited_hit = bool(pv1_depth < depth and (elapsed_ms >= int(time_limit_sec * 850)))
+    if nodes_limit is not None and nodes_limit > 0:
+        node_limited_hit = bool(nodes_val is not None and nodes_val < int(0.85 * nodes_limit))
+        time_limited_hit = bool(node_limited_hit and (elapsed_ms >= int(time_limit_sec * 850)))
+    else:
+        node_limited_hit = False
+        time_limited_hit = bool(depth and pv1_depth < depth and (elapsed_ms >= int(time_limit_sec * 850)))
 
     tb_status: Optional[str] = None
     tb_data = cached_tb
@@ -1228,7 +1426,7 @@ def analyse_position(
         board=board,
         index=index,
         lines=lines,
-        depth_fallback=depth,
+        depth_fallback=pv1_depth or (depth or 0),
         seldepth_val=seldepth_val,
         nodes_val=nodes_val,
         nps_val=nps_val,
@@ -1240,6 +1438,8 @@ def analyse_position(
         time_limited_hit=time_limited_hit,
         config=config,
     )
+    pos["targetNodes"] = int(nodes_limit) if nodes_limit is not None else None
+    pos["nodeLimitedHit"] = node_limited_hit
     return pos, tb_status
 
 
@@ -1247,15 +1447,21 @@ def evaluate_played_root_move(
     engine: chess.engine.SimpleEngine,
     board: chess.Board,
     played_mv: chess.Move,
-    depth: int,
+    depth: Optional[int],
     time_limit_sec: float,
+    nodes_limit: Optional[int] = None,
 ) -> Optional[Tuple[Optional[int], Optional[int], List[str]]]:
     if board.is_game_over() or played_mv not in board.legal_moves:
         return None
     try:
+        search_limit = (
+            chess.engine.Limit(nodes=int(nodes_limit), time=time_limit_sec)
+            if (nodes_limit is not None and nodes_limit > 0)
+            else chess.engine.Limit(depth=depth or 14, time=time_limit_sec)
+        )
         info = engine.analyse(
             board,
-            chess.engine.Limit(depth=depth, time=time_limit_sec),
+            search_limit,
             multipv=1,
             root_moves=[played_mv],
         )
@@ -1280,12 +1486,13 @@ def attach_played_move_eval(
     board: chess.Board,
     pos: Dict[str, Any],
     played_mv: Optional[chess.Move],
-    depth: int,
+    depth: Optional[int],
     time_limit_sec: float,
+    nodes_limit: Optional[int] = None,
 ) -> None:
     """
-    Strict single-tree priority order:
-      best_move -> checkmate -> terminal_draw -> forced -> multipv2 -> multipv3 -> multipv4 -> root_moves -> fallback_next_pos
+    Strict single-tree priority order (v4.3):
+      best_move -> checkmate -> terminal_draw -> forced -> cloud_eval_pv -> multipv2 -> multipv3 -> multipv4 -> root_moves -> fallback_next_pos
     """
     if played_mv is None or pos.get("isTerminal"):
         return
@@ -1323,6 +1530,16 @@ def attach_played_move_eval(
         pos["playedMovePv"] = list(pos.get("pv") or [played_uci])
         return
 
+    if pos.get("source") == "lichess-cloud-eval":
+        for ln in pos.get("lines") or []:
+            ln_moves = ln.get("movesUci") or []
+            if ln_moves and ln_moves[0] == played_uci:
+                pos["playedMoveEvalMethod"] = "cloud_eval_pv"
+                pos["playedMoveScoreCpWhite"] = score_dict_to_cp_equiv(ln.get("score") or {})
+                pos["playedMoveMateWhite"] = (ln.get("score") or {}).get("mate")
+                pos["playedMovePv"] = list(ln_moves)
+                return
+
     for mpv_idx, pv_key, sc_key, m_key in (
         (2, "pv2", "secondBestScoreCpWhite", "secondBestMateWhite"),
         (3, "pv3", "thirdBestScoreCpWhite", "thirdBestMateWhite"),
@@ -1336,7 +1553,9 @@ def attach_played_move_eval(
             pos["playedMovePv"] = list(pv_line)
             return
 
-    root_res = evaluate_played_root_move(engine, board, played_mv, depth, time_limit_sec)
+    root_res = evaluate_played_root_move(
+        engine, board, played_mv, depth, time_limit_sec, nodes_limit=nodes_limit
+    )
     if root_res is not None:
         root_cp, root_mate, root_pv = root_res
         pos["playedMoveScoreCpWhite"] = root_cp
@@ -1351,15 +1570,21 @@ def attach_played_move_eval(
 def evaluate_threat_on_board(
     engine: chess.engine.SimpleEngine,
     board_after: chess.Board,
-    depth: int,
+    depth: Optional[int],
     time_limit_sec: float,
+    nodes_limit: Optional[int] = None,
 ) -> Optional[Tuple[Optional[str], List[str], Optional[int]]]:
     if board_after.is_game_over():
         return None
     try:
+        search_limit = (
+            chess.engine.Limit(nodes=int(nodes_limit), time=time_limit_sec)
+            if (nodes_limit is not None and nodes_limit > 0)
+            else chess.engine.Limit(depth=depth or 10, time=time_limit_sec)
+        )
         info = engine.analyse(
             board_after,
-            chess.engine.Limit(depth=depth, time=time_limit_sec),
+            search_limit,
             multipv=1,
         )
         if isinstance(info, list):
@@ -2350,27 +2575,34 @@ def _compute_confidence(
     used_root_tree: bool,
     is_terminal_or_book: bool,
     config: Dict[str, Any],
+    adaptive_throttle_used: bool = False,
 ) -> str:
     if is_terminal_or_book:
         return "high"
     cs = config.get("confidenceAndSharpness", {})
+    eng = config.get("engine", {})
     vol_drift = int(cs.get("volatileDriftCp", 80))
     med_drift = int(cs.get("mediumDriftCp", 40))
-    high_depth = int(cs.get("highMinDepth", 18))
-    med_depth = int(cs.get("mediumMinDepth", 16))
+    min_depth_sanity = int(eng.get("minAcceptableDepthSanity", 12))
+    target_nodes = eval_before.get("targetNodes")
+    nodes_used = eval_before.get("nodes")
+    is_cloud = eval_before.get("source") == "lichess-cloud-eval"
 
     depth = int(eval_before.get("depth") or 0)
-    timed_out = bool(eval_before.get("timeLimitedHit"))
     method = eval_before.get("playedMoveEvalMethod")
     drift = eval_drift_cp if eval_drift_cp is not None else 0
 
-    if drift >= vol_drift or (timed_out and depth < med_depth) or method == "fallback_next_pos":
+    if drift >= vol_drift or method == "fallback_next_pos" or (not is_cloud and depth < min_depth_sanity):
         return "volatile"
-    if drift < med_drift and depth >= high_depth and used_root_tree and not timed_out:
+
+    nodes_met = is_cloud or (
+        target_nodes is not None and nodes_used is not None and int(nodes_used) >= int(0.85 * int(target_nodes))
+    )
+    if nodes_met and drift < med_drift and used_root_tree and not adaptive_throttle_used:
         return "high"
-    if drift < vol_drift and depth >= med_depth:
+    if drift < vol_drift:
         return "medium"
-    return "medium" if depth >= 14 else "volatile"
+    return "volatile"
 
 
 def _compute_sharpness(
@@ -2387,6 +2619,176 @@ def _compute_sharpness(
     tactic_score = min(25.0, len(tactic_tags) * 8.0)
     action_score = (10.0 if ("x" in san or "+" in san or "#" in san) else 0.0)
     return int(round(clamp(0.0, 100.0, balance_tension + gap_score + tactic_score + action_score)))
+
+
+def classify_move_v4_with_rule(
+    is_book: bool,
+    legal_moves_count: int,
+    mover_white: bool,
+    played_uci: str,
+    played_san: str,
+    best_move_uci: Optional[str],
+    win_before: float,
+    win_loss: float,
+    cp_loss: int,
+    mate_event: Optional[str],
+    pv_gap_win12: Optional[float],
+    is_real_sacrifice: bool,
+    played_cp_mover: Optional[int],
+    tb_before: Optional[Dict[str, Any]] = None,
+    tb_after: Optional[Dict[str, Any]] = None,
+    preset_id: str = "standard",
+    config: Optional[Dict[str, Any]] = None,
+    prev_opp_win_loss: float = 0.0,
+    prev_opp_cp_loss: int = 0,
+    win_after: Optional[float] = None,
+) -> Tuple[str, str, bool, str]:
+    """
+    v4.3 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
+    Rules are uniform across every game type:
+      - book, checkmate_terminal, forced
+      - mate_events (allowed_mate, lost_mate_to_position, missed_mate, delayed_mate)
+      - best_match (exact bestMove, tied mate, or Tablebase tie; eligible for brilliant/great)
+      - miss_vs_blunder (unpunished opp error prevWL>=12 or prevCP>=180 with currWL>=10, OR blown winning
+        pos winBefore>=60 & pvGapWin12>=18 & winAfter<=52 -> blunder if catastrophic currWL>=30 & winAfter<35, else miss)
+      - anti-inflation: NEVER blunder from cpLoss alone when winLoss < 20.0 (except allowed_mate with winBefore>=15)
+    """
+    cfg = config or DEFAULT_CONFIG
+    presets = cfg.get("classificationPresets", {})
+    p = presets.get(preset_id) or presets.get("standard") or DEFAULT_CONFIG["classificationPresets"]["standard"]
+    cs = cfg.get("confidenceAndSharpness", {})
+    brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
+    great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
+    allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
+    miss_min_wl = float(p.get("missMinWinLoss", 10.0))
+    miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 12.0))
+    miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 180))
+    miss_blown_win_before = float(p.get("missBlownWinBefore", 60.0))
+    miss_blown_pv_gap = float(p.get("missBlownPvGapWin", 18.0))
+    miss_blown_win_after_max = float(p.get("missBlownWinAfterMax", 52.0))
+    miss_cat_blunder_wl = float(p.get("missCatastrophicBlunderWinLoss", 30.0))
+    miss_cat_blunder_wa = float(p.get("missCatastrophicBlunderWinAfterMax", 35.0))
+    blunder_min_wl = float(p.get("blunderMinWinLoss", 20.0))
+    blunder_min_cp = int(p.get("blunderMinCpLoss", 250))
+    blunder_strict_wl = bool(p.get("blunderStrictRequiresWinLoss", True))
+
+    eff_win_after = float(win_after) if win_after is not None else max(0.0, float(win_before) - float(win_loss))
+
+    if is_book:
+        return "book", "نقلة افتتاحية نظرية ضمن قاعدة الكتاب.", False, "book"
+
+    # 1. Direct checkmate (#) is ALWAYS best with 0 loss
+    if played_san.endswith("#"):
+        return "best", "كش مات مباشر ينهي المباراة بأفضل نتيجة ممكنة.", (legal_moves_count == 1), "checkmate_terminal"
+
+    # 2. Forced single legal move -> best with separate forced flag (never brilliant/great/blunder)
+    if legal_moves_count == 1:
+        return "best", "نقلة قانونية وحيدة إجبارية (Forced).", True, "forced"
+
+    # 3. Allowed forced mate from a non-mated position
+    if mate_event == "allowed_mate":
+        if win_before < allowed_mate_mistake_max_win:
+            return "mistake", "الوضعية كانت خاسرة لكن النقلة سمحت بمات إجباري للخصم.", False, "mate_events"
+        return "blunder", "خطأ فادح: سمحت النقلة بكش مات إجباري للخصم.", False, "mate_events"
+
+    # 4. Lost mate to numeric winning position -> ALWAYS miss + CAPS penalty
+    if mate_event == "lost_mate_to_position":
+        return "miss", "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية.", False, "mate_events"
+
+    # 5. Missed mate entirely -> blunder (v4.3 flat rule)
+    if mate_event == "missed_mate":
+        return "blunder", "خطأ فادح: فُقِدَ مات إجباري كان متاحاً.", False, "mate_events"
+
+    # 6. Delayed mate -> ALWAYS inaccuracy
+    if mate_event == "delayed_mate":
+        return "inaccuracy", "إطالة غير ضرورية لمسافة كش مات الإجباري.", False, "mate_events"
+
+    # 7. Exact best-move / mate / tablebase tie check
+    is_exact_best = bool(best_move_uci and played_uci == best_move_uci)
+    is_tb_tie = False
+    if isinstance(tb_before, dict) and isinstance(tb_after, dict):
+        cb = tb_before.get("category")
+        ca = tb_after.get("category")
+        db = tb_before.get("dtm")
+        da = tb_after.get("dtm")
+        if cb and ca and flip_tb_category(str(ca).lower()) == str(cb).lower():
+            if db is not None and da is not None and abs(int(da)) <= max(0, abs(int(db)) - 1):
+                is_tb_tie = True
+
+    is_mate_tie = mate_event == "found_mate"
+
+    # 8. Brilliant (genuine sacrifice + sound + exact best)
+    if (
+        is_real_sacrifice
+        and win_loss <= float(p.get("brilliantMaxWinLoss", 1.0))
+        and cp_loss <= brilliant_max_cp
+        and (played_cp_mover is None or played_cp_mover >= -50)
+        and (is_exact_best or is_mate_tie)
+    ):
+        return "brilliant", "تضحية مدهشة ومحسوبة تحافظ على أفضلية حاسمة.", False, "best_match"
+
+    # 9. Great (only winning move with huge PV1-PV2 gap)
+    if (
+        (is_exact_best or is_mate_tie)
+        and pv_gap_win12 is not None
+        and pv_gap_win12 >= great_gap_win
+        and win_loss <= float(p.get("greatMaxWinLoss", 1.0))
+    ):
+        return "great", f"نقلة رائعة وحيدة بفارق {pv_gap_win12:.1f}% عن أقرب بديل.", False, "best_match"
+
+    # 10. Strict Best: ONLY exact best move, tied/shorter forced mate, or optimal Tablebase tie
+    if is_exact_best or is_mate_tie or is_tb_tie:
+        return "best", "مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False, "best_match"
+
+    # 11. v4.3 miss_vs_blunder (flat rule with catastrophic collapse -> blunder)
+    opp_made_big_error = (prev_opp_win_loss >= miss_opp_min_wl) or (prev_opp_cp_loss >= miss_opp_min_cp)
+    is_unpunished_opp_error = opp_made_big_error and win_loss >= miss_min_wl
+    is_blown_win = (
+        win_before >= miss_blown_win_before
+        and pv_gap_win12 is not None
+        and pv_gap_win12 >= miss_blown_pv_gap
+        and eff_win_after <= miss_blown_win_after_max
+    )
+    if is_unpunished_opp_error or is_blown_win:
+        if win_loss >= miss_cat_blunder_wl and eff_win_after < miss_cat_blunder_wa:
+            return (
+                "blunder",
+                f"خطأ فادح: انهيار حاسم في الفرص ({win_before:.1f}% ← {eff_win_after:.1f}%، فقدان {win_loss:.1f}%).",
+                False,
+                "miss_vs_blunder",
+            )
+        if is_unpunished_opp_error:
+            return (
+                "miss",
+                f"فرصة ضائعة: لم يُستثمر خطأ الخصم السابق، فتراجعت الفرص بمقدار {win_loss:.1f}% ({cp_loss}cp).",
+                False,
+                "miss_vs_blunder",
+            )
+        return (
+            "miss",
+            f"فرصة ضائعة: أُهدرت أفضلية واضحة ({win_before:.1f}% ← {eff_win_after:.1f}%) مع فارق كبير عن البديل.",
+            False,
+            "miss_vs_blunder",
+        )
+
+    # 12. Strict blunder rule: NEVER classify blunder from cpLoss alone when winLoss < 20.0
+    if win_loss >= blunder_min_wl:
+        return "blunder", f"خطأ فادح تسبب بخسارة {win_loss:.1f}% من فرص الفوز ({cp_loss}cp).", False, "blunder_winloss"
+
+    if (not blunder_strict_wl) and cp_loss >= blunder_min_cp and win_loss >= 3.0:
+        return "blunder", f"خطأ فادح بفقدان {cp_loss}cp ({win_loss:.1f}%).", False, "blunder_winloss"
+
+    if win_loss >= float(p.get("mistakeMinWinLoss", 10.0)) or cp_loss >= int(p.get("mistakeMinCpLoss", 120)):
+        return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "mistake_winloss"
+
+    if win_loss >= float(p.get("inaccuracyMinWinLoss", 5.0)) or cp_loss >= int(p.get("inaccuracyMinCpLoss", 50)):
+        return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
+
+    # 13. Non-best minor losses -> excellent or good (never best even for 1cp!)
+    if win_loss <= float(p.get("excellentMaxWinLoss", 2.0)) and cp_loss <= int(p.get("excellentMaxCpLoss", 30)):
+        return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "excellent_winloss"
+
+    return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "good_winloss"
 
 
 def classify_move_v4(
@@ -2411,139 +2813,30 @@ def classify_move_v4(
     prev_opp_cp_loss: int = 0,
     win_after: Optional[float] = None,
 ) -> Tuple[str, str, bool]:
-    """
-    Returns (classification, reason_ar, forced).
-    Enforces every v4.2 rule deterministically:
-      - Direct checkmate (#) and forced single legal move -> best
-      - miss triggered by: (a) lost_mate_to_position / missed_mate,
-        (b) unpunished opponent mistake/blunder (prevWinLoss>=10 or prevCpLoss>=150) & winLoss>=10,
-        (c) blown winning position (winBefore>=55, pvGapWin12>=18, winAfter<=52)
-      - blunder NEVER triggered by cpLoss alone when winLoss < 20.0 (except allowed_mate with winBefore>=15)
-    """
-    cfg = config or DEFAULT_CONFIG
-    presets = cfg.get("classificationPresets", {})
-    p = presets.get(preset_id) or presets.get("standard") or DEFAULT_CONFIG["classificationPresets"]["standard"]
-    cs = cfg.get("confidenceAndSharpness", {})
-    brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
-    great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
-    allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
-    miss_min_wl = float(p.get("missMinWinLoss", 10.0))
-    miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 10.0))
-    miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 150))
-    miss_blown_win_before = float(p.get("missBlownWinBefore", 55.0))
-    miss_blown_pv_gap = float(p.get("missBlownPvGapWin", 18.0))
-    miss_blown_win_after_max = float(p.get("missBlownWinAfterMax", 52.0))
-    blunder_min_wl = float(p.get("blunderMinWinLoss", 20.0))
-    blunder_min_cp = int(p.get("blunderMinCpLoss", 250))
-    blunder_strict_wl = bool(p.get("blunderStrictRequiresWinLoss", True))
-
-    eff_win_after = float(win_after) if win_after is not None else max(0.0, float(win_before) - float(win_loss))
-
-    if is_book:
-        return "book", "نقلة افتتاحية نظرية ضمن قاعدة الكتاب.", False
-
-    # 1. Direct checkmate (#) is ALWAYS best with 0 loss
-    if played_san.endswith("#"):
-        return "best", "كش مات مباشر ينهي المباراة بأفضل نتيجة ممكنة.", (legal_moves_count == 1)
-
-    # 2. Forced single legal move -> best (never brilliant/great)
-    if legal_moves_count == 1:
-        return "best", "نقلة قانونية وحيدة إجبارية (Forced).", True
-
-    # 3. Allowed forced mate from a non-mated position
-    if mate_event == "allowed_mate":
-        if win_before < allowed_mate_mistake_max_win:
-            return "mistake", "الوضعية كانت خاسرة لكن النقلة سمحت بمات إجباري للخصم.", False
-        return "blunder", "خطأ فادح: سمحت النقلة بكش مات إجباري للخصم.", False
-
-    # 4. Lost mate to numeric winning position -> ALWAYS miss (never best/excellent)
-    if mate_event == "lost_mate_to_position":
-        return "miss", "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية.", False
-
-    # 5. Missed mate entirely -> miss
-    if mate_event == "missed_mate":
-        return "miss", "فرصة ضائعة: فُقِدَ مات إجباري كان متاحاً.", False
-
-    # 6. Delayed mate -> ALWAYS inaccuracy (never best/excellent)
-    if mate_event == "delayed_mate":
-        return "inaccuracy", "إطالة غير ضرورية لمسافة كش مات الإجباري.", False
-
-    # 7. Exact best-move / mate / tablebase tie check
-    is_exact_best = bool(best_move_uci and played_uci == best_move_uci)
-    is_tb_tie = False
-    if isinstance(tb_before, dict) and isinstance(tb_after, dict):
-        cb = tb_before.get("category")
-        ca = tb_after.get("category")
-        db = tb_before.get("dtm")
-        da = tb_after.get("dtm")
-        if cb and ca and flip_tb_category(str(ca).lower()) == str(cb).lower():
-            if db is not None and da is not None and abs(int(da)) <= max(0, abs(int(db)) - 1):
-                is_tb_tie = True
-
-    is_mate_tie = mate_event == "found_mate"
-
-    # 8. Brilliant (genuine sacrifice + sound + low loss)
-    if (
-        is_real_sacrifice
-        and win_loss <= float(p.get("brilliantMaxWinLoss", 1.0))
-        and cp_loss <= brilliant_max_cp
-        and (played_cp_mover is None or played_cp_mover >= -50)
-        and (is_exact_best or is_mate_tie)
-    ):
-        return "brilliant", "تضحية مدهشة ومحسوبة تحافظ على أفضلية حاسمة.", False
-
-    # 9. Great (only winning move with huge PV1-PV2 gap)
-    if (
-        (is_exact_best or is_mate_tie)
-        and pv_gap_win12 is not None
-        and pv_gap_win12 >= great_gap_win
-        and win_loss <= float(p.get("greatMaxWinLoss", 1.0))
-    ):
-        return "great", f"نقلة رائعة وحيدة بفارق {pv_gap_win12:.1f}% عن أقرب بديل.", False
-
-    # 10. Strict Best: ONLY exact best move, tied/shorter forced mate, or optimal Tablebase tie
-    if is_exact_best or is_mate_tie or is_tb_tie:
-        return "best", "مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False
-
-    # 11. v4.2 miss rules (cases b & c — without allowed_mate which already returned above)
-    opp_made_big_error = (prev_opp_win_loss >= miss_opp_min_wl) or (prev_opp_cp_loss >= miss_opp_min_cp)
-    if opp_made_big_error and win_loss >= miss_min_wl:
-        return (
-            "miss",
-            f"فرصة ضائعة: لم يُستثمر خطأ الخصم السابق، فتراجعت الفرص بمقدار {win_loss:.1f}% ({cp_loss}cp).",
-            False,
-        )
-
-    if (
-        win_before >= miss_blown_win_before
-        and pv_gap_win12 is not None
-        and pv_gap_win12 >= miss_blown_pv_gap
-        and eff_win_after <= miss_blown_win_after_max
-    ):
-        return (
-            "miss",
-            f"فرصة ضائعة: أُهدرت أفضلية واضحة ({win_before:.1f}% ← {eff_win_after:.1f}%) مع فارق كبير عن البديل.",
-            False,
-        )
-
-    # 12. Strict v4.2 blunder rule: NEVER classify blunder from cpLoss alone when winLoss < 20.0
-    if win_loss >= blunder_min_wl:
-        return "blunder", f"خطأ فادح تسبب بخسارة {win_loss:.1f}% من فرص الفوز ({cp_loss}cp).", False
-
-    if (not blunder_strict_wl) and cp_loss >= blunder_min_cp and win_loss >= 3.0:
-        return "blunder", f"خطأ فادح بفقدان {cp_loss}cp ({win_loss:.1f}%).", False
-
-    if win_loss >= float(p.get("mistakeMinWinLoss", 10.0)) or cp_loss >= int(p.get("mistakeMinCpLoss", 120)):
-        return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False
-
-    if win_loss >= float(p.get("inaccuracyMinWinLoss", 5.0)) or cp_loss >= int(p.get("inaccuracyMinCpLoss", 50)):
-        return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False
-
-    # 13. Non-best minor losses -> excellent or good (never best even for 1cp!)
-    if win_loss <= float(p.get("excellentMaxWinLoss", 2.0)) and cp_loss <= int(p.get("excellentMaxCpLoss", 30)):
-        return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False
-
-    return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False
+    """Backward-compatible wrapper returning (classification, reason_ar, forced)."""
+    cls, reason_ar, forced, _ = classify_move_v4_with_rule(
+        is_book=is_book,
+        legal_moves_count=legal_moves_count,
+        mover_white=mover_white,
+        played_uci=played_uci,
+        played_san=played_san,
+        best_move_uci=best_move_uci,
+        win_before=win_before,
+        win_loss=win_loss,
+        cp_loss=cp_loss,
+        mate_event=mate_event,
+        pv_gap_win12=pv_gap_win12,
+        is_real_sacrifice=is_real_sacrifice,
+        played_cp_mover=played_cp_mover,
+        tb_before=tb_before,
+        tb_after=tb_after,
+        preset_id=preset_id,
+        config=config,
+        prev_opp_win_loss=prev_opp_win_loss,
+        prev_opp_cp_loss=prev_opp_cp_loss,
+        win_after=win_after,
+    )
+    return cls, reason_ar, forced
 
 
 def compute_match_performance_rating(
@@ -2557,16 +2850,13 @@ def compute_match_performance_rating(
     miss_count: int = 0,
 ) -> Tuple[Optional[int], str]:
     """
-    v4.2 continuous Match Performance Rating in [100, 3200] (NO artificial floor at 1000/1200).
-    Blends strict CAPS, ACPL log curve, and blunder/miss density; opponent Elo only applies
-    a mild bounded adjustment when present in PGN headers.
-    Target calibration bands (no blunders unless noted):
-      - CAPS ~50%, ACPL ~125 with blunders -> 350-500
-      - CAPS ~55%, ACPL ~104               -> 420-580
-      - CAPS ~70%, ACPL ~60                -> 850-1050
-      - CAPS ~85%, ACPL ~25                -> 1300-1500
-      - CAPS ~96%, ACPL ~6.5 (no blunders) -> 1650-2050
-      - delta(ACPL 6.5 vs ACPL 21.7) >= 250
+    v4.3 continuous monotonic Match Performance Rating in [100, 3200] (NO artificial 1200 floor).
+    Target calibration bands:
+      - CAPS ~50%, ACPL ~125 -> [360, 480]
+      - CAPS ~55%, ACPL ~105 -> [440, 540]
+      - CAPS ~70%, ACPL ~60  -> [820, 1000]
+      - CAPS ~85%, ACPL ~25  -> [1280, 1480]
+      - CAPS ~96%, ACPL ~6.5 -> [1650, 2050]
     """
     cfg = (config or DEFAULT_CONFIG).get("performanceRating", {})
     min_moves = int(cfg.get("minEvaluatedMoves", 6))
@@ -2586,28 +2876,21 @@ def compute_match_performance_rating(
     if caps_accuracy is not None:
         safe_caps = clamp(0.0, 100.0, float(caps_accuracy))
     else:
-        # Smooth fallback derived strictly from ACPL when CAPS wasn't passed
         safe_caps = clamp(25.0, 100.0, 100.0 - 11.2 * math.log1p(safe_acpl / 4.0))
 
-    # ACPL log curve: 6.5 -> ~1925, 21.7 -> ~1495, 25 -> ~1442, 60 -> ~1076, 104 -> ~835, 125 -> ~754
-    acpl_curve = 2470.0 - 460.0 * math.log1p(safe_acpl / 2.8)
-    # CAPS curve: 96 -> ~1836, 85 -> ~1440, 70 -> ~900, 55 -> ~360, 50 -> ~180
-    caps_curve = 1980.0 - 36.0 * (100.0 - safe_caps)
-
+    acpl_curve = 2490.0 - 455.0 * math.log1p(safe_acpl / 2.8)
+    caps_curve = 1995.0 - 39.0 * (100.0 - safe_caps)
     base_rating = 0.50 * acpl_curve + 0.50 * caps_curve
 
-    # Error density penalty (normalized by evaluated moves)
-    b_pen = float(cfg.get("blunderDensityPenalty", 420.0))
-    ms_pen = float(cfg.get("missDensityPenalty", 160.0))
-    mt_pen = float(cfg.get("mistakeDensityPenalty", 90.0))
+    b_pen = float(cfg.get("blunderDensityPenalty", 180.0))
+    ms_pen = float(cfg.get("missDensityPenalty", 85.0))
+    mt_pen = float(cfg.get("mistakeDensityPenalty", 45.0))
     n_moves = max(6.0, float(evaluated_count))
     density_penalty = (
         blunder_count * b_pen + miss_count * ms_pen + mistake_count * mt_pen
     ) / n_moves
-    # Cap penalty smoothly so extreme short-game clusters stay realistic inside [100, 3200]
     raw_est = base_rating - min(420.0, density_penalty)
 
-    # Mild bounded opponent Elo influence (never drags a poor game up to 1200+)
     if opponent_elo is not None and opponent_elo > 0:
         w = float(cfg.get("eloWeightMax", 0.12))
         delta_cap = float(cfg.get("eloDeltaCap", 180.0))
@@ -2627,7 +2910,7 @@ def compute_estimated_rating(
     mistake_count: int = 0,
     miss_count: int = 0,
 ) -> Tuple[Optional[int], str]:
-    """Backward-compatible alias forwarding to compute_match_performance_rating (v4.2)."""
+    """Backward-compatible alias forwarding to compute_match_performance_rating (v4.3)."""
     return compute_match_performance_rating(
         acpl=acpl,
         caps_accuracy=accuracy,
@@ -2949,30 +3232,72 @@ def compute_strict_comparison_counts(
     config: Dict[str, Any],
 ) -> Dict[str, int]:
     """
-    Display-only reference counter: counts errors under strict 15% blunder threshold
-    vs standard 20% threshold (zero UI settings controls).
+    v4.3 reference counter: computes real `miss` count using the exact same miss_vs_blunder
+    logic while comparing strict 15% blunder threshold vs standard 20% threshold.
     """
     sc = config.get("strictComparison", {})
+    std = config.get("classificationPresets", {}).get("standard", {})
     blunder_min = float(sc.get("blunderMinWinLoss", 15.0))
     mistake_min = float(sc.get("mistakeMinWinLoss", 8.0))
     inacc_min = float(sc.get("inaccuracyMinWinLoss", 4.0))
 
+    miss_min_wl = float(std.get("missMinWinLoss", 10.0))
+    miss_opp_min_wl = float(std.get("missOppMistakeMinWinLoss", 12.0))
+    miss_opp_min_cp = int(std.get("missOppMistakeMinCpLoss", 180))
+    miss_blown_wb = float(std.get("missBlownWinBefore", 60.0))
+    miss_blown_gap = float(std.get("missBlownPvGapWin", 18.0))
+    miss_blown_wa = float(std.get("missBlownWinAfterMax", 52.0))
+    cat_wl = float(std.get("missCatastrophicBlunderWinLoss", 30.0))
+    cat_wa = float(std.get("missCatastrophicBlunderWinAfterMax", 35.0))
+
     counts = {"inaccuracy": 0, "mistake": 0, "miss": 0, "blunder": 0}
-    for m in moves:
+    for idx, m in enumerate(moves):
         if m["color"] != color or m.get("isBook") or m.get("forced"):
             continue
         me = m.get("mateEvent")
         wl = float(m.get("winLoss") or 0.0)
+        wb = float(m.get("winBefore") or 0.0)
+        wa = float(m.get("winAfter")) if m.get("winAfter") is not None else max(0.0, wb - wl)
+        pv_gap = m.get("pvGapWin12")
+        prev_m = moves[idx - 1] if idx > 0 else None
+        prev_opp_wl = float(prev_m.get("winLoss") or 0.0) if (prev_m and prev_m.get("color") != color) else 0.0
+        prev_opp_cp = int(prev_m.get("cpLoss") or 0) if (prev_m and prev_m.get("color") != color) else 0
+
         if me == "allowed_mate":
-            if float(m.get("winBefore") or 0.0) < 15.0:
+            if wb < 15.0:
                 counts["mistake"] += 1
             else:
                 counts["blunder"] += 1
-        elif me in ("lost_mate_to_position", "missed_mate"):
+            continue
+        if me == "lost_mate_to_position":
             counts["miss"] += 1
-        elif me == "delayed_mate":
+            continue
+        if me == "missed_mate":
+            counts["blunder"] += 1
+            continue
+        if me == "delayed_mate":
             counts["inaccuracy"] += 1
-        elif wl >= blunder_min:
+            continue
+
+        is_exact_best = bool(m.get("uci") and m.get("bestMoveUci") and m.get("uci") == m.get("bestMoveUci"))
+        if is_exact_best or me == "found_mate":
+            continue
+
+        is_opp_err = ((prev_opp_wl >= miss_opp_min_wl) or (prev_opp_cp >= miss_opp_min_cp)) and (wl >= miss_min_wl)
+        is_blown = (
+            wb >= miss_blown_wb
+            and pv_gap is not None
+            and float(pv_gap) >= miss_blown_gap
+            and wa <= miss_blown_wa
+        )
+        if is_opp_err or is_blown:
+            if wl >= cat_wl and wa < cat_wa:
+                counts["blunder"] += 1
+            else:
+                counts["miss"] += 1
+            continue
+
+        if wl >= blunder_min:
             counts["blunder"] += 1
         elif wl >= mistake_min:
             counts["mistake"] += 1
@@ -3432,18 +3757,22 @@ def check_runtime_budget_sanity(
     adaptive_throttle_used: bool,
     adaptive_throttle_reason: Optional[str] = None,
     max_budget_sec: float = 180.0,
+    cloud_eval_stats: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, str, str]:
     secs = round(max(0.0, float(duration_ms)) / 1000.0, 1)
+    cloud_note = ""
+    if isinstance(cloud_eval_stats, dict) and cloud_eval_stats.get("queries", 0) > 0:
+        cloud_note = f" · السحابة: {cloud_eval_stats.get('hits', 0)}/{cloud_eval_stats.get('queries', 0)}"
     if secs <= max_budget_sec:
         th_note = (
-            f" (تفعيل خفض العمق التكيفي: {adaptive_throttle_reason})"
+            f" (تفعيل حارس الزمن: {adaptive_throttle_reason})"
             if adaptive_throttle_used and adaptive_throttle_reason
-            else " (تفعيل خفض العمق التكيفي)"
+            else " (تفعيل حارس الزمن)"
             if adaptive_throttle_used
-            else " (دون حاجة لخفض العمق)"
+            else " (دون حاجة لتقليص الميزانية)"
         )
-        return "pass", f"{secs}ث / {int(max_budget_sec)}ث", f"اكتمل التحليل ضمن الميزانية الزمنية{th_note}."
-    return "warn", f"{secs}ث (تجاوز {int(max_budget_sec)}ث)", f"تجاوز زمن التحليل ({secs}ث) الهدف الموصى به ({int(max_budget_sec)}ث)."
+        return "pass", f"{secs}ث / {int(max_budget_sec)}ث{cloud_note}", f"اكتمل التحليل ضمن الميزانية الزمنية{th_note}."
+    return "warn", f"{secs}ث (تجاوز {int(max_budget_sec)}ث){cloud_note}", f"تجاوز زمن التحليل ({secs}ث) الهدف الموصى به ({int(max_budget_sec)}ث)."
 
 
 def check_rating_calibration_sanity(
@@ -3473,6 +3802,76 @@ def check_rating_calibration_sanity(
     return "pass", "معاير بدقة", "تقييم أداء المباراة متسق رقمياً مع CAPS و ACPL دون أرضية مصطنعة عند 1200."
 
 
+def check_determinism_budget_sanity(
+    node_mode: bool,
+    adaptive_throttle_reason: Optional[str],
+    nodes_min: Optional[int],
+    nodes_median: Optional[int],
+    nodes_max: Optional[int],
+) -> Tuple[str, str, str]:
+    if not node_mode:
+        return "fail", "وضع غير عقدي", "لم يُفعَّل وضع ميزانية العقد الثابتة (nodeMode=false)."
+    if adaptive_throttle_reason and "nps" in adaptive_throttle_reason.lower():
+        return "fail", "حارس nps محظور", f"تم رصد خفض تكيفي يعتمد على nps ({adaptive_throttle_reason})."
+    if nodes_min is None or nodes_median is None or nodes_max is None:
+        return "pass", "nodeMode=true", "وضع ميزانية العقد الثابتة مفعّل (دون عينات محلية إضافية)."
+    metric = f"min {nodes_min:,} / med {nodes_median:,} / max {nodes_max:,}"
+    return (
+        "pass",
+        metric,
+        "التحليل يعتمد على ميزانية عقد ثابتة مستقلة عن سرعة الخادم ودون شرط nps.",
+    )
+
+
+def check_classification_invariants(
+    moves: List[Dict[str, Any]],
+    strict_comparison_counts: Optional[Dict[str, Any]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str, str, List[int]]:
+    cfg = config or DEFAULT_CONFIG
+    bad_plies: List[int] = []
+    reasons: List[str] = []
+
+    for m in moves:
+        if m.get("isBook") or m.get("forced"):
+            continue
+        ply = int(m.get("ply") or 0)
+        cls = str(m.get("classification") or "")
+        wl = float(m.get("winLoss") or 0.0)
+        wb = float(m.get("winBefore") or 0.0)
+        wa = float(m.get("winAfter")) if m.get("winAfter") is not None else max(0.0, wb - wl)
+        me = m.get("mateEvent")
+        played_uci = m.get("uci")
+        best_uci = m.get("bestMoveUci")
+        san = str(m.get("san") or "")
+
+        if cls == "miss" and wl >= 30.0 and wa < 35.0:
+            bad_plies.append(ply)
+            reasons.append(f"#{ply}: miss مع انهيار حاسم")
+        if cls == "blunder" and me not in ("allowed_mate", "missed_mate") and wl < 20.0:
+            bad_plies.append(ply)
+            reasons.append(f"#{ply}: blunder بدون فقدان ≥20%")
+        if cls == "best" and me != "found_mate" and not san.endswith("#") and best_uci and played_uci and played_uci != best_uci:
+            # Allow tablebase tie cases where rule_code == best_match
+            if m.get("classificationRuleCode") != "best_match":
+                bad_plies.append(ply)
+                reasons.append(f"#{ply}: best غير مطابقة للأفضل")
+
+    if isinstance(strict_comparison_counts, dict):
+        for side_key, color in (("white", "w"), ("black", "b")):
+            sc_side = strict_comparison_counts.get(side_key)
+            if isinstance(sc_side, dict):
+                expected_miss = compute_strict_comparison_counts(moves, color, cfg)["miss"]
+                actual_miss = int(sc_side.get("miss", 0))
+                if actual_miss != expected_miss:
+                    reasons.append(f"{side_key}: miss الصارم {actual_miss} != {expected_miss}")
+
+    unique_bad = sorted(set(bad_plies))
+    if reasons:
+        return "fail", f"{len(reasons)} مخالفة", f"مخالفات قواعد التصنيف: {'; '.join(reasons[:4])}", unique_bad
+    return "pass", "0 مخالفة", "جميع النقلات التزمت بقواعد التصنيف الموحدة واتساق miss الصارم.", []
+
+
 def _build_audit_20_checks(
     positions: List[Dict[str, Any]],
     moves: List[Dict[str, Any]],
@@ -3484,20 +3883,29 @@ def _build_audit_20_checks(
     duration_ms: int = 0,
     adaptive_throttle_used: bool = False,
     adaptive_throttle_reason: Optional[str] = None,
-
+    node_mode: bool = True,
+    nodes_min: Optional[int] = None,
+    nodes_median: Optional[int] = None,
+    nodes_max: Optional[int] = None,
+    cloud_eval_stats: Optional[Dict[str, Any]] = None,
+    strict_comparison_counts: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     checks: List[Dict[str, Any]] = []
     flagged: Set[int] = set()
+    cfg = config or DEFAULT_CONFIG
+    eng_cfg = cfg.get("engine", {})
+    p1_nodes_target = int(eng_cfg.get("pass1Nodes", 750000))
+    min_depth_sanity = int(eng_cfg.get("minAcceptableDepthSanity", 12))
 
     # 1. Schema & NaN
     invalid = [p["index"] for p in positions if p.get("cpWhite") is None and p.get("mateWhite") is None]
     checks.append({
         "id": "schema_nan",
         "number": 1,
-        "titleAr": "فحص المخطط والقيم (Schema 4.1 & NaN)",
+        "titleAr": f"فحص المخطط والقيم (Schema {SCHEMA_VERSION} & NaN)",
         "status": "fail" if invalid else "pass",
         "metricSummary": f"{len(positions) - len(invalid)}/{len(positions)} سليمة",
-        "reasonAr": "جميع الوضعيات تحتوي قيماً صالحة وخالية من NaN بإصدار 4.1." if not invalid else f"قيم مفقودة في {invalid}",
+        "reasonAr": f"جميع الوضعيات تحتوي قيماً صالحة وخالية من NaN بإصدار {SCHEMA_VERSION}." if not invalid else f"قيم مفقودة في {invalid}",
         "affectedPlies": invalid,
     })
     flagged.update(invalid)
@@ -3561,18 +3969,48 @@ def _build_audit_20_checks(
         "affectedPlies": [],
     })
 
-    # 7. Depth & MultiPV
+    # 7. Node budget, depth sanity & MultiPV
     nt_pos = [p for p in positions if not p.get("isTerminal") and not p.get("isBook")]
-    d16_pct = (sum(1 for p in nt_pos if int(p.get("depth") or 0) >= 16) / len(nt_pos) * 100.0) if nt_pos else 100.0
+    sf_pos = [
+        p
+        for p in nt_pos
+        if p.get("source") not in ("lichess-cloud-eval", "local-terminal")
+        and not p.get("tablebase")
+        and (p.get("legalMovesCount") or 0) != 1
+    ]
+    nodes_ok_pct = (
+        sum(
+            1
+            for p in sf_pos
+            if p.get("nodes") is not None and int(p["nodes"]) >= int(0.85 * p1_nodes_target)
+        )
+        / len(sf_pos)
+        * 100.0
+        if sf_pos
+        else 100.0
+    )
     mpv_pct = (sum(1 for p in nt_pos if int(p.get("multiPV") or 0) >= 2) / len(nt_pos) * 100.0) if nt_pos else 100.0
-    d_status = "fail" if d16_pct < 50 else ("warn" if (d16_pct < 90 or mpv_pct < 80) else "pass")
+    sf_depths = [int(p["depth"]) for p in sf_pos if p.get("depth")]
+    med_depth = float(statistics.median(sf_depths)) if sf_depths else float(min_depth_sanity)
+    if adaptive_throttle_used:
+        d_status = "pass" if (mpv_pct >= 80.0 and med_depth >= min_depth_sanity) else "warn"
+    else:
+        d_status = (
+            "fail"
+            if (nodes_ok_pct < 50.0 or med_depth < min_depth_sanity - 2)
+            else ("warn" if (nodes_ok_pct < 90.0 or mpv_pct < 90.0 or med_depth < min_depth_sanity) else "pass")
+        )
     checks.append({
         "id": "depth_multipv",
         "number": 7,
-        "titleAr": "تدقيق العمق وتعدد الخطوط (Depth & MultiPV)",
+        "titleAr": "تدقيق ميزانية العقد والعمق وتعدد الخطوط",
         "status": d_status,
-        "metricSummary": f"عمق≥16: {d16_pct:.0f}% · MultiPV≥2: {mpv_pct:.0f}%",
-        "reasonAr": "عمق التحليل وتعدد الخطوط حققا معيار الإصدار 4.1." if d_status == "pass" else "توقفت بعض الوضعيات قبل العمق المستهدف بسبب سقف الزمن.",
+        "metricSummary": f"عقد≥85%: {nodes_ok_pct:.0f}% · MultiPV≥2: {mpv_pct:.0f}% · وسيط العمق: {med_depth:.0f}",
+        "reasonAr": (
+            f"حققت الوضعيات المحلية ميزانية العقد الثابتة وتعدد الخطوط لمعيار {SCHEMA_VERSION}."
+            if d_status == "pass"
+            else "لم تصل بعض الوضعيات إلى 85% من ميزانية العقد أو العمق المرجعي."
+        ),
         "affectedPlies": [],
     })
 
@@ -3760,23 +4198,24 @@ def _build_audit_20_checks(
     })
     flagged.update(hyg_bad_plies)
 
-    # 21. NEW v4.2: Runtime budget & adaptive throttle sanity
+    # 21. Runtime budget & elapsed-only throttle + cloudEvalStats
     rb_status, rb_metric, rb_reason = check_runtime_budget_sanity(
         duration_ms=duration_ms,
         adaptive_throttle_used=adaptive_throttle_used,
         adaptive_throttle_reason=adaptive_throttle_reason,
+        cloud_eval_stats=cloud_eval_stats,
     )
     checks.append({
         "id": "runtime_budget_sanity",
         "number": 21,
-        "titleAr": "انضباط الميزانية الزمنية وخفض العمق التكيفي",
+        "titleAr": "انضباط الميزانية الزمنية وحارس الزمن",
         "status": rb_status,
         "metricSummary": rb_metric,
         "reasonAr": rb_reason,
         "affectedPlies": [],
     })
 
-    # 22. NEW v4.2: Rating calibration sanity (no artificial 1200 floor when ACPL > 90)
+    # 22. Rating calibration sanity (no artificial 1200 floor when ACPL > 90)
     rc_status, rc_metric, rc_reason = check_rating_calibration_sanity(white_sum, black_sum)
     checks.append({
         "id": "rating_calibration_sanity",
@@ -3787,6 +4226,41 @@ def _build_audit_20_checks(
         "reasonAr": rc_reason,
         "affectedPlies": [],
     })
+
+    # 23. NEW v4.3: Determinism node budget sanity (zero nps throttle)
+    det_status, det_metric, det_reason = check_determinism_budget_sanity(
+        node_mode=node_mode,
+        adaptive_throttle_reason=adaptive_throttle_reason,
+        nodes_min=nodes_min,
+        nodes_median=nodes_median,
+        nodes_max=nodes_max,
+    )
+    checks.append({
+        "id": "determinism_budget_sanity",
+        "number": 23,
+        "titleAr": "ثبات ميزانية العقد وعدم الاعتماد على NPS",
+        "status": det_status,
+        "metricSummary": det_metric,
+        "reasonAr": det_reason,
+        "affectedPlies": [],
+    })
+
+    # 24. NEW v4.3: Universal classification invariants
+    inv_status, inv_metric, inv_reason, inv_bad_plies = check_classification_invariants(
+        moves=moves,
+        strict_comparison_counts=strict_comparison_counts,
+        config=cfg,
+    )
+    checks.append({
+        "id": "classification_invariants",
+        "number": 24,
+        "titleAr": "ثوابت التصنيف الموحدة واتساق الفرص الضائعة",
+        "status": inv_status,
+        "metricSummary": inv_metric,
+        "reasonAr": inv_reason,
+        "affectedPlies": inv_bad_plies,
+    })
+    flagged.update(inv_bad_plies)
 
     pass_cnt = sum(1 for c in checks if c["status"] == "pass")
     warn_cnt = sum(1 for c in checks if c["status"] == "warn")
@@ -3819,6 +4293,9 @@ def _build_audit_20_checks(
         "accuracyBlockedReasonAr": "نقص تقييم لبعض الوضعيات." if invalid else None,
         "horizonProtectedCount": len(horizon_plies),
     }
+
+
+_build_audit_24_checks = _build_audit_20_checks
 
 
 def _to_worst_diagnostic(m: Dict[str, Any], include_details: bool = False) -> Dict[str, Any]:
@@ -3917,27 +4394,34 @@ def run_analysis(
     hash_mb = int(eng_cfg.get("hashMB", 256))
     arch = platform.machine() or "unknown"
 
-    cfg_p1_depth = int(eng_cfg.get("pass1Depth", 14))
-    cfg_p2_depth = int(eng_cfg.get("pass2Depth", 17))
+    p1_nodes = int(eng_cfg.get("pass1Nodes", 750000))
+    p2_nodes = int(eng_cfg.get("pass2Nodes", 2000000))
     p1_mpv = int(eng_cfg.get("pass1MultiPV", 2))
     p2_mpv = int(eng_cfg.get("pass2MultiPV", 3))
-    p1_time = float(eng_cfg.get("pass1TimeLimit", 1.0))
-    p2_time = float(eng_cfg.get("pass2TimeLimit", 2.5))
-    root_t1 = float(eng_cfg.get("rootTimeLimitPass1", 0.6))
-    root_t2 = float(eng_cfg.get("rootTimeLimitPass2", 1.2))
-    max_crit = int(eng_cfg.get("maxCriticalMoves", 22))
-    threat_depth = int(eng_cfg.get("threatDepth", 10))
-    threat_time = float(eng_cfg.get("threatTimeLimit", 0.35))
-    decided_cp_thresh = int(eng_cfg.get("decidedScoreCpThreshold", 700))
+    p1_safety_time = float(eng_cfg.get("pass1SafetyTimeLimit", 4.5))
+    p2_safety_time = float(eng_cfg.get("pass2SafetyTimeLimit", 8.5))
+    root_n1 = int(eng_cfg.get("rootNodesPass1", 400000))
+    root_t1 = float(eng_cfg.get("rootSafetyTimeLimitPass1", 3.0))
+    root_n2 = int(eng_cfg.get("rootNodesPass2", 800000))
+    root_t2 = float(eng_cfg.get("rootSafetyTimeLimitPass2", 5.0))
+    max_crit = int(eng_cfg.get("maxCriticalMoves", 26))
+    threat_nodes = int(eng_cfg.get("threatNodes", 150000))
+    threat_time = float(eng_cfg.get("threatSafetyTimeLimit", 1.5))
+    decided_cp_thresh = int(eng_cfg.get("decidedSkipCp", 800))
     threat_min_wl = float(eng_cfg.get("threatMinWinLoss", 5.0))
     threat_min_cp = int(eng_cfg.get("threatMinCpLoss", 100))
-    throttle_min_nps = int(eng_cfg.get("adaptiveThrottleMinNps", 2000000))
-    throttle_elapsed_sec = float(eng_cfg.get("adaptiveThrottleElapsedSec", 70.0))
-    throttle_min_depth = int(eng_cfg.get("adaptiveThrottleMinDepth", 15))
+    soft_wall_sec = float(eng_cfg.get("targetSoftWallSeconds", 140.0))
+    hard_wall_sec = float(eng_cfg.get("hardWallSeconds", 185.0))
+    fallback_p1_nodes = int(eng_cfg.get("fallbackPass1Nodes", 500000))
+    cloud_max_ply = int(eng_cfg.get("cloudEvalMaxPly", 24))
+    cloud_min_depth = int(eng_cfg.get("cloudEvalMinDepth", 24))
+    cloud_timeout = float(eng_cfg.get("cloudEvalTimeoutSec", 1.5))
+    cloud_max_404 = int(eng_cfg.get("cloudEvalMaxConsecutive404", 3))
     crit_cfg = eng_cfg.get("criticalSelection", {})
 
-    target_pass1 = max(12, min(20, int(base_depth if base_depth is not None else cfg_p1_depth)))
-    target_pass2 = max(target_pass1, min(24, int(deep_depth if deep_depth is not None else cfg_p2_depth)))
+    # Optional depth hints kept purely for backward metadata compatibility
+    target_pass1 = int(base_depth) if base_depth is not None else None
+    target_pass2 = int(deep_depth) if deep_depth is not None else None
 
     eligible_tb_positions = sum(
         1 for b in boards if not b.is_game_over() and len(b.piece_map()) <= 7
@@ -3947,13 +4431,27 @@ def run_analysis(
     tb_misses = 0
     tb_errors = 0
 
+    cloud_eval_stats: Dict[str, int] = {
+        "queries": 0,
+        "hits": 0,
+        "misses": 0,
+        "rejectedLowDepthOrIllegal": 0,
+        "rateLimited": 0,
+        "errors": 0,
+    }
+    cloud_eval_enabled = True
+    cloud_consecutive_404 = 0
+    adaptive_throttle_used = False
+    adaptive_throttle_reasons: List[str] = []
+    adaptive_throttle_count = 0
+
     engine = chess.engine.SimpleEngine.popen_uci(sf_path)
     try:
         engine_name = engine.id.get("name")
         engine_author = engine.id.get("author")
         engine.configure({"Threads": threads, "Hash": hash_mb})
 
-        # Pass 1: BACKWARD order (from last non-terminal position to 0) to warm transposition table!
+        # Pass 1: BACKWARD order (last non-terminal position -> 0) to warm transposition table!
         positions: List[Optional[Dict[str, Any]]] = [None] * len(boards)
         pass1_snapshot: Dict[int, Dict[str, Any]] = {}
         tb_cache: Dict[int, Optional[Dict[str, Any]]] = {}
@@ -3962,26 +4460,73 @@ def run_analysis(
         for idx in range(len(boards) - 1, -1, -1):
             b = boards[idx]
             played_mv = moves[idx] if idx < len(moves) else None
-            pos, tb_status = analyse_position(
-                engine=engine,
-                board=b,
-                index=idx,
-                depth=target_pass1,
-                multipv=p1_mpv,
-                time_limit_sec=p1_time,
-                engine_name=engine_name,
-                config=cfg,
-                played_mv=played_mv,
-            )
-            if tb_status is not None:
-                tb_checked_indices.add(idx)
-                if tb_status == "hit":
-                    tb_hits += 1
-                elif tb_status == "error":
-                    tb_errors += 1
+
+            # Elapsed-time-only hard-wall guard (ZERO nps condition)
+            elapsed_now = time.perf_counter() - run_start
+            th_used, th_reason, th_mode = evaluate_elapsed_throttle(elapsed_now, soft_wall_sec, hard_wall_sec)
+            eff_p1_nodes = fallback_p1_nodes if th_mode == "lower_pass1_nodes" else p1_nodes
+            if th_used and th_mode == "lower_pass1_nodes":
+                adaptive_throttle_used = True
+                if th_reason and th_reason not in adaptive_throttle_reasons:
+                    adaptive_throttle_reasons.append(th_reason)
+                adaptive_throttle_count += 1
+
+            pos: Optional[Dict[str, Any]] = None
+            tb_status: Optional[str] = None
+
+            # Safe Lichess cloud-eval lookup strictly for ply <= cloud_max_ply (24)
+            if cloud_eval_enabled and idx <= cloud_max_ply and not b.is_game_over():
+                cloud_eval_stats["queries"] += 1
+                cloud_pos, cloud_status = query_lichess_cloud_eval(
+                    board=b,
+                    index=idx,
+                    played_mv=played_mv,
+                    engine_name=engine_name,
+                    config=cfg,
+                    timeout_sec=cloud_timeout,
+                    min_depth=cloud_min_depth,
+                )
+                if cloud_status == "hit" and cloud_pos is not None:
+                    cloud_eval_stats["hits"] += 1
+                    cloud_consecutive_404 = 0
+                    pos = cloud_pos
+                elif cloud_status == "rate_limited":
+                    cloud_eval_stats["rateLimited"] += 1
+                    cloud_eval_enabled = False
+                elif cloud_status == "miss":
+                    cloud_eval_stats["misses"] += 1
+                    cloud_consecutive_404 += 1
+                    if cloud_consecutive_404 >= cloud_max_404:
+                        cloud_eval_enabled = False
+                elif cloud_status in ("rejected_low_depth", "rejected_illegal", "rejected_missing_played"):
+                    cloud_eval_stats["rejectedLowDepthOrIllegal"] += 1
+                    cloud_consecutive_404 = 0
                 else:
-                    tb_misses += 1
-            tb_cache[idx] = pos.get("tablebase")
+                    cloud_eval_stats["errors"] += 1
+                    cloud_eval_enabled = False
+
+            if pos is None:
+                pos, tb_status = analyse_position(
+                    engine=engine,
+                    board=b,
+                    index=idx,
+                    depth=target_pass1,
+                    multipv=p1_mpv,
+                    time_limit_sec=p1_safety_time,
+                    engine_name=engine_name,
+                    config=cfg,
+                    played_mv=played_mv,
+                    nodes_limit=eff_p1_nodes,
+                )
+                if tb_status is not None:
+                    tb_checked_indices.add(idx)
+                    if tb_status == "hit":
+                        tb_hits += 1
+                    elif tb_status == "error":
+                        tb_errors += 1
+                    else:
+                        tb_misses += 1
+                tb_cache[idx] = pos.get("tablebase")
 
             if played_mv is not None and not pos.get("isTerminal") and pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -3991,6 +4536,7 @@ def run_analysis(
                     played_mv=played_mv,
                     depth=target_pass1,
                     time_limit_sec=root_t1,
+                    nodes_limit=root_n1,
                 )
 
             pos["isBook"] = idx in book_pos_indices
@@ -4006,7 +4552,7 @@ def run_analysis(
 
         final_positions: List[Dict[str, Any]] = [p for p in positions if p is not None]
 
-        # Select up to maxCriticalMoves (22) critical move pairs — skip already-decided positions
+        # Select up to maxCriticalMoves (26) critical move pairs — skip already-decided positions
         candidate_scores: List[Tuple[float, int]] = []
         min_wl = float(crit_cfg.get("minWinLoss", 1.5))
         min_cp = int(crit_cfg.get("minCpLoss", 25))
@@ -4022,7 +4568,6 @@ def run_analysis(
             sc_a = after.get("pass1ScoreCpWhite")
             m_b = before.get("mateWhite")
             m_a = after.get("mateWhite")
-            # Decided numeric positions (>= 700cp) or stable forced mate sequence skip Pass-2
             stable_mate_seq = (
                 m_b is not None
                 and m_a is not None
@@ -4079,46 +4624,38 @@ def run_analysis(
             critical_pos_indices.add(i)
             critical_pos_indices.add(i + 1)
 
-        # Check NPS from Pass-1 to engage adaptive throttle guard early if runner CPU is slow
-        p1_nps_samples = [int(p["nps"]) for p in final_positions if not p.get("isTerminal") and p.get("nps")]
-        p1_avg_nps = (sum(p1_nps_samples) / len(p1_nps_samples)) if p1_nps_samples else None
-        adaptive_throttle_used = False
-        adaptive_throttle_reasons: List[str] = []
-        adaptive_throttle_count = 0
-        eff_pass2_depth = target_pass2
-
-        if p1_avg_nps is not None and p1_avg_nps < throttle_min_nps and eff_pass2_depth > throttle_min_depth:
-            eff_pass2_depth = max(throttle_min_depth, eff_pass2_depth - 2)
-            adaptive_throttle_used = True
-            adaptive_throttle_reasons.append(f"nps<{throttle_min_nps}")
-
-        # Pass 2: Symmetric deepening (idx & idx+1) at eff_pass2_depth with adaptive wall-time guard
+        # Pass 2: Symmetric deepening (idx & idx+1) with fixed pass2Nodes & elapsed-only wall guard (NO nps condition)
         for idx in sorted(critical_pos_indices):
             if boards[idx].is_game_over():
                 continue
+            # Do not overwrite high-depth Lichess cloud-eval hits
+            if final_positions[idx].get("source") == "lichess-cloud-eval":
+                continue
+
             elapsed_now = time.perf_counter() - run_start
-            if elapsed_now > throttle_elapsed_sec and eff_pass2_depth > throttle_min_depth:
-                eff_pass2_depth = max(throttle_min_depth, eff_pass2_depth - 1)
+            th_used, th_reason, _ = evaluate_elapsed_throttle(elapsed_now, soft_wall_sec, hard_wall_sec)
+            if th_used:
                 adaptive_throttle_used = True
-                reason_tag = f"elapsed>{int(throttle_elapsed_sec)}s"
-                if reason_tag not in adaptive_throttle_reasons:
-                    adaptive_throttle_reasons.append(reason_tag)
-            if adaptive_throttle_used:
+                if th_reason and th_reason not in adaptive_throttle_reasons:
+                    adaptive_throttle_reasons.append(th_reason)
                 adaptive_throttle_count += 1
+                # Stop expanding remaining lower-priority Pass-2 positions
+                break
 
             played_mv = moves[idx] if idx < len(moves) else None
             deep_pos, _ = analyse_position(
                 engine=engine,
                 board=boards[idx],
                 index=idx,
-                depth=eff_pass2_depth,
+                depth=target_pass2,
                 multipv=p2_mpv,
-                time_limit_sec=min(p2_time, 1.8) if adaptive_throttle_used else p2_time,
+                time_limit_sec=p2_safety_time,
                 engine_name=engine_name,
                 config=cfg,
                 played_mv=played_mv,
                 cached_tb=tb_cache.get(idx),
                 tb_checked=idx in tb_checked_indices,
+                nodes_limit=p2_nodes,
             )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -4126,8 +4663,9 @@ def run_analysis(
                     board=boards[idx],
                     pos=deep_pos,
                     played_mv=played_mv,
-                    depth=eff_pass2_depth,
-                    time_limit_sec=min(root_t2, 0.9) if adaptive_throttle_used else root_t2,
+                    depth=target_pass2,
+                    time_limit_sec=root_t2,
+                    nodes_limit=root_n2,
                 )
             p1 = pass1_snapshot.get(idx, {})
             deep_pos["isBook"] = idx in book_pos_indices
@@ -4181,7 +4719,9 @@ def run_analysis(
                     before_pos["threatCpWhite"] = after_pos.get("bestScoreCpWhite")
                     threat_checks += 1
                 else:
-                    th = evaluate_threat_on_board(engine, boards[i + 1], threat_depth, threat_time)
+                    th = evaluate_threat_on_board(
+                        engine, boards[i + 1], None, threat_time, nodes_limit=threat_nodes
+                    )
                     if th is not None:
                         t_uci, t_pv, t_cp = th
                         before_pos["threatMoveUci"] = t_uci
@@ -4236,6 +4776,7 @@ def run_analysis(
                 bool(wl_res["usedRootMoveTree"]),
                 bool(is_book_move or before_pos.get("isTerminal") or wl_res["deliveredCheckmate"]),
                 cfg,
+                adaptive_throttle_used=adaptive_throttle_used,
             )
             confidence_breakdown[confidence] = confidence_breakdown.get(confidence, 0) + 1
 
@@ -4243,7 +4784,7 @@ def run_analysis(
             prev_opp_wl = float(prev_rec["winLoss"]) if prev_rec else 0.0
             prev_opp_cp = int(prev_rec["cpLoss"]) if prev_rec else 0
 
-            cls, reason_ar, is_forced = classify_move_v4(
+            cls, reason_ar, is_forced, rule_code = classify_move_v4_with_rule(
                 is_book=is_book_move,
                 legal_moves_count=int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
                 mover_white=is_white,
@@ -4352,6 +4893,35 @@ def run_analysis(
             )
 
             phase = detect_strict_game_phase(boards[i], ply, is_book_move)
+            top_pvs_proof: List[Dict[str, Any]] = []
+            for pv_idx, line in enumerate((before_pos.get("lines") or [])[:3]):
+                ln_ucis = line.get("movesUci") or []
+                ln_san = _uci_list_to_san(boards[i], ln_ucis[:1])
+                top_pvs_proof.append({
+                    "uci": ln_ucis[0] if ln_ucis else None,
+                    "san": ln_san[0] if ln_san else None,
+                    "cp": line.get("cpWhite"),
+                    "mate": line.get("mateWhite"),
+                })
+
+            raw_engine_proof = {
+                "source": before_pos.get("source"),
+                "evalBeforeWhiteCp": before_pos.get("cpWhite"),
+                "evalBeforeMateWhite": before_pos.get("mateWhite"),
+                "evalAfterWhiteCp": after_pos.get("cpWhite"),
+                "evalAfterMateWhite": after_pos.get("mateWhite"),
+                "bestMoveUci": best_move_uci,
+                "bestMoveSan": best_move_san,
+                "playedMoveUci": mv.uci(),
+                "playedMoveSan": san_list[i],
+                "playedMoveEvalMethod": before_pos.get("playedMoveEvalMethod"),
+                "topPVs": top_pvs_proof,
+                "nodesUsed": before_pos.get("nodes"),
+                "depthReached": before_pos.get("depth"),
+                "timeMs": before_pos.get("timeMs"),
+                "classificationRuleCode": rule_code,
+            }
+
             move_record: Dict[str, Any] = {
                 "ply": ply,
                 "moveNumber": move_num,
@@ -4375,6 +4945,8 @@ def run_analysis(
                 "legalMovesCount": int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
                 "classification": cls,
                 "classificationReasonAr": reason_ar,
+                "classificationRuleCode": rule_code,
+                "rawEngineProof": raw_engine_proof,
                 "winBefore": wl_res["winBefore"],
                 "winAfter": wl_res["winAfter"],
                 "rawWinDelta": wl_res["rawWinDelta"],
@@ -4542,6 +5114,7 @@ def run_analysis(
             src_counts[sk] = src_counts.get(sk, 0) + 1
         src_labels = {
             "github-actions": "GitHub Actions (Stockfish)",
+            "lichess-cloud-eval": "Lichess Cloud Eval (≥24)",
             "local-terminal": "تحقق النهاية المحلي (chess.js)",
         }
         source_distribution = [
@@ -4570,10 +5143,34 @@ def run_analysis(
             "reasonAr": tb_reason_ar,
         }
 
+        # Local Stockfish node distribution statistics
+        sf_nodes_samples = [
+            int(p["nodes"])
+            for p in final_positions
+            if not p.get("isTerminal")
+            and p.get("source") not in ("lichess-cloud-eval", "local-terminal")
+            and p.get("nodes") is not None
+        ]
+        if sf_nodes_samples:
+            nodes_min: Optional[int] = min(sf_nodes_samples)
+            nodes_median: Optional[int] = int(round(statistics.median(sf_nodes_samples)))
+            nodes_max: Optional[int] = max(sf_nodes_samples)
+            mean_nodes = sum(sf_nodes_samples) / len(sf_nodes_samples)
+            nodes_cv: Optional[float] = (
+                round(_std_dev([float(x) for x in sf_nodes_samples]) / mean_nodes, 3)
+                if mean_nodes > 0
+                else None
+            )
+        else:
+            nodes_min = None
+            nodes_median = None
+            nodes_max = None
+            nodes_cv = None
+
         now_ms = int(time.time() * 1000)
         duration_ms = int((time.perf_counter() - run_start) * 1000)
 
-        audit_report = _build_audit_20_checks(
+        audit_report = _build_audit_24_checks(
             final_positions,
             review_moves,
             white_sum,
@@ -4584,6 +5181,12 @@ def run_analysis(
             duration_ms=duration_ms,
             adaptive_throttle_used=adaptive_throttle_used,
             adaptive_throttle_reason=adaptive_throttle_reason,
+            node_mode=True,
+            nodes_min=nodes_min,
+            nodes_median=nodes_median,
+            nodes_max=nodes_max,
+            cloud_eval_stats=cloud_eval_stats,
+            strict_comparison_counts=strict_comparison_counts,
         )
 
         coaching_by_side = {
@@ -4607,13 +5210,21 @@ def run_analysis(
             "machine": arch,
             "threads": threads,
             "hashMB": hash_mb,
-            "pass1Depth": target_pass1,
-            "pass2Depth": eff_pass2_depth,
+            "nodeMode": True,
+            "pass1Nodes": p1_nodes,
+            "pass2Nodes": p2_nodes,
+            "nodesMin": nodes_min,
+            "nodesMedian": nodes_median,
+            "nodesMax": nodes_max,
+            "nodesCoefficientOfVariation": nodes_cv,
+            "cloudEvalStats": cloud_eval_stats,
+            "pass1Depth": target_pass1 or (int(round(pass1_avg_depth)) if pass1_avg_depth is not None else 0),
+            "pass2Depth": target_pass2 or (int(round(pass2_avg_depth)) if pass2_avg_depth is not None else 0),
             "pass1AvgDepth": pass1_avg_depth,
             "pass2AvgDepth": pass2_avg_depth,
             "multiPVPass1": p1_mpv,
             "multiPVPass2": p2_mpv,
-            "targetDepth": eff_pass2_depth,
+            "targetDepth": target_pass2 or (int(round(pass2_avg_depth)) if pass2_avg_depth is not None else 0),
             "multiPVRequested": p2_mpv,
             "backwardPass": True,
             "timeLimitedCount": time_limited_count,
@@ -4684,15 +5295,20 @@ def run_analysis(
             "allMovesCompact": all_moves_compact,
         }
 
+        eff_p1_meta_depth = target_pass1 or (int(round(pass1_avg_depth)) if pass1_avg_depth is not None else 0)
+        eff_p2_meta_depth = target_pass2 or (int(round(pass2_avg_depth)) if pass2_avg_depth is not None else eff_p1_meta_depth)
         return {
             "schemaVersion": SCHEMA_VERSION,
             "scriptRev": SCRIPT_REV,
             "jobId": job_id,
-            "depth": target_pass2 if critical_pos_indices else target_pass1,
-            "baseDepth": target_pass1,
-            "deepDepth": target_pass2,
-            "pass1Depth": target_pass1,
-            "pass2Depth": target_pass2,
+            "nodeMode": True,
+            "pass1Nodes": p1_nodes,
+            "pass2Nodes": p2_nodes,
+            "depth": eff_p2_meta_depth if critical_pos_indices else eff_p1_meta_depth,
+            "baseDepth": eff_p1_meta_depth,
+            "deepDepth": eff_p2_meta_depth,
+            "pass1Depth": eff_p1_meta_depth,
+            "pass2Depth": eff_p2_meta_depth,
             "multiPVPass1": p1_mpv,
             "multiPVPass2": p2_mpv,
             "criticalCount": len(critical_pos_indices),
@@ -4720,20 +5336,18 @@ def main() -> None:
         raise SystemExit("Error: PGN_INPUT environment variable is empty")
 
     cfg = load_review_config()
-    default_p2 = int(cfg.get("engine", {}).get("pass2Depth", 17))
-    default_p1 = int(cfg.get("engine", {}).get("pass1Depth", 14))
+    raw_depth = os.environ.get("DEPTH", "").strip()
+    deep_depth: Optional[int] = None
+    if raw_depth:
+        try:
+            deep_depth = max(12, min(26, int(raw_depth)))
+        except ValueError:
+            deep_depth = None
 
-    raw_depth = os.environ.get("DEPTH", str(default_p2)).strip()
-    try:
-        parsed_depth = int(raw_depth) if raw_depth else default_p2
-    except ValueError:
-        parsed_depth = default_p2
-
-    deep_depth = max(default_p1, min(24, parsed_depth))
     result = run_analysis(
         pgn_text=pgn_text,
         deep_depth=deep_depth,
-        base_depth=default_p1,
+        base_depth=None,
         job_id=job_id,
         config=cfg,
     )
