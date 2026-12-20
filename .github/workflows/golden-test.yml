@@ -1,10 +1,16 @@
-name: Chess Analyzer Golden Tests (v4.2)
+name: Chess Analyzer Golden Tests (v4.3)
 
 on:
   push:
     paths:
       - 'scripts/**'
   workflow_dispatch:
+    inputs:
+      run_engine_determinism_check:
+        description: 'Run Stockfish determinism & live Tablebase verification (fixed nodes)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -12,7 +18,7 @@ permissions:
 jobs:
   golden-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,3 +33,62 @@ jobs:
 
       - name: Run deterministic golden test suite
         run: python scripts/golden_test.py
+
+      - name: Install native Stockfish for determinism check
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_engine_determinism_check == true }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+
+      - name: Run Stockfish determinism & real Tablebase verification
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_engine_determinism_check == true }}
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "scripts")
+          import chess
+          import chess.engine
+          import analyze_pgn as ap
+
+          sf = ap.find_stockfish()
+          mid_fen = "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 4 8"
+          end_fen = "8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1"
+          mid_board = chess.Board(mid_fen)
+          end_board = chess.Board(end_fen)
+
+          cfg = ap.load_review_config()
+          nodes = 200000
+
+          def run_once(board):
+              eng = chess.engine.SimpleEngine.popen_uci(sf)
+              try:
+                  eng.configure({"Threads": 1, "Hash": 64})
+                  pos, _ = ap.analyse_position(
+                      engine=eng,
+                      board=board,
+                      index=0,
+                      depth=None,
+                      multipv=2,
+                      time_limit_sec=10.0,
+                      engine_name=eng.id.get("name"),
+                      config=cfg,
+                      nodes_limit=nodes,
+                  )
+                  return pos
+              finally:
+                  eng.quit()
+
+          p1 = run_once(mid_board)
+          p2 = run_once(mid_board)
+          assert p1["bestMove"] == p2["bestMove"], f"Determinism bestMove mismatch: {p1['bestMove']} vs {p2['bestMove']}"
+          cp1 = p1.get("bestScoreCpWhite") or 0
+          cp2 = p2.get("bestScoreCpWhite") or 0
+          assert abs(cp1 - cp2) <= 5, f"Determinism cp drift > 5: {cp1} vs {cp2}"
+          print(f"PASS  Middlegame determinism: bestMove={p1['bestMove']} cp1={cp1} cp2={cp2}")
+
+          tb, status = ap.lookup_tablebase(end_board, timeout_sec=5.0)
+          assert status == "hit" and isinstance(tb, dict), f"Live Tablebase check failed: status={status} tb={tb}"
+          assert tb.get("category") == "win", f"Expected KQK win, got {tb}"
+          print(f"PASS  Endgame <=7 pieces real Tablebase hit: category={tb['category']} dtm={tb.get('dtm')} best={tb.get('bestMove')}")
+          PY
