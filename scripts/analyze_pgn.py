@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.3).
+Single-Source-of-Truth 2-stage backward-pass Stockfish PGN analyzer & report engine (Schema 4.4).
 - Reads parameters & Arabic translations from scripts/review_config.json (with safe built-in defaults).
 - Reads PGN_INPUT, JOB_ID, DEPTH, GITHUB_RUN_ID, GITHUB_SHA, and optional offline benchmark flags directly from os.environ.
 - Fixed node-budget deterministic search with safe Lichess cloud-eval cache (ply <= 24), disabled when NO_CLOUD_EVAL=1.
+- Guards terminal/zero-legal positions, clamps MultiPV to legal move count, and recovers from EngineTerminatedError (-11/SIGSEGV).
 - Reads inputs strictly from os.environ (no legacy CLI flags, Gemini, or any LLM).
 """
 
 import io
 import json
+import logging
 import math
 import os
 import platform
@@ -25,8 +27,10 @@ import chess
 import chess.engine
 import chess.pgn
 
-SCHEMA_VERSION = "4.3"
-SCRIPT_REV = 404
+logging.getLogger("chess.engine").setLevel(logging.ERROR)
+
+SCHEMA_VERSION = "4.4"
+SCRIPT_REV = 405
 PROVIDER_ID = "github-actions"
 
 
@@ -1346,8 +1350,92 @@ def build_engine_position(
     }
 
 
+def _safe_quit_engine(engine: Optional[chess.engine.SimpleEngine]) -> None:
+    if engine is None:
+        return
+    try:
+        engine.quit()
+    except Exception:
+        pass
+
+
+def _make_safe_local_terminal(
+    board: chess.Board,
+    index: int,
+    played_uci: Optional[str],
+    terminal_type: str = "game_over",
+    engine_error: Optional[str] = None,
+) -> Dict[str, Any]:
+    existing = evaluate_terminal(board, index, played_uci)
+    if existing is not None and engine_error is None:
+        return existing
+    if existing is not None:
+        out = dict(existing)
+        out["engineError"] = engine_error
+        return out
+    return {
+        "index": index,
+        "ply": index,
+        "fen": board.fen(),
+        "sideToMove": "w" if board.turn == chess.WHITE else "b",
+        "playedMoveUci": played_uci,
+        "playedMoveScoreCpWhite": None,
+        "playedMoveMateWhite": None,
+        "playedMovePv": [],
+        "playedMoveEvalMethod": None,
+        "materialTrace": None,
+        "tablebase": None,
+        "threatMoveUci": None,
+        "threatRefutationPv": [],
+        "threatCpWhite": None,
+        "moveTactics": [],
+        "refutationTactics": [],
+        "endgameType": None,
+        "isBook": False,
+        "bestMove": None,
+        "pv": [],
+        "pv2": [],
+        "pv3": [],
+        "pv4": [],
+        "depth": 0,
+        "pass1Depth": 0,
+        "pass1ScoreCpWhite": 0,
+        "pass1TimedOut": False,
+        "pass2Depth": None,
+        "timeLimitedHit": False,
+        "seldepth": None,
+        "nodes": 0,
+        "nps": None,
+        "timeMs": 0,
+        "multiPV": 1,
+        "legalMovesCount": int(board.legal_moves.count()),
+        "isTerminal": True,
+        "terminalType": terminal_type,
+        "source": "local-terminal",
+        "engineName": "local-terminal",
+        "engineError": engine_error,
+        "cp": 0,
+        "eval": 0.0,
+        "mate": None,
+        "winPercent": 50.0,
+        "score": {"cp": 0, "mate": None},
+        "lines": [],
+        "bestMoveUci": None,
+    }
+
+
+def _spawn_recovery_engine(sf_path: Optional[str] = None) -> chess.engine.SimpleEngine:
+    binary = sf_path or find_stockfish()
+    rec = chess.engine.SimpleEngine.popen_uci(binary)
+    try:
+        rec.configure({"Threads": 1, "Hash": 64})
+    except Exception:
+        pass
+    return rec
+
+
 def analyse_position(
-    engine: chess.engine.SimpleEngine,
+    engine: Optional[chess.engine.SimpleEngine],
     board: chess.Board,
     index: int,
     depth: Optional[int],
@@ -1360,22 +1448,67 @@ def analyse_position(
     tb_checked: bool = False,
     nodes_limit: Optional[int] = None,
     no_tablebase: bool = False,
+    stockfish_path: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
-    terminal = evaluate_terminal(board, index, played_uci)
-    if terminal is not None:
-        return terminal, None
+    # Hard safety guard BEFORE touching Stockfish: game over or zero legal moves -> local-terminal
+    legal_count = int(board.legal_moves.count())
+    if board.is_game_over() or legal_count == 0:
+        terminal = evaluate_terminal(board, index, played_uci)
+        if terminal is not None:
+            return terminal, None
+        return _make_safe_local_terminal(board, index, played_uci, "no_legal_moves"), None
+
+    # Clamp MultiPV strictly to legal move count to prevent Stockfish SIGSEGV (-11)
+    effective_multipv = max(1, min(max(1, int(multipv)), legal_count))
 
     t0 = time.perf_counter()
     if nodes_limit is not None and nodes_limit > 0:
         search_limit = chess.engine.Limit(nodes=int(nodes_limit), time=time_limit_sec)
     else:
         search_limit = chess.engine.Limit(depth=depth or 14, time=time_limit_sec)
-    infos = engine.analyse(
-        board,
-        search_limit,
-        multipv=multipv,
-    )
+
+    infos: Any = None
+    last_engine_error: Optional[str] = None
+    recovered_single_thread = False
+    try:
+        if engine is None:
+            raise chess.engine.EngineTerminatedError("Engine instance is None")
+        infos = engine.analyse(
+            board,
+            search_limit,
+            multipv=effective_multipv,
+        )
+    except (chess.engine.EngineTerminatedError, OSError) as exc:
+        last_engine_error = f"{type(exc).__name__}: {exc}"
+        rec_engine: Optional[chess.engine.SimpleEngine] = None
+        try:
+            rec_engine = _spawn_recovery_engine(stockfish_path)
+            recovered_single_thread = True
+            infos = rec_engine.analyse(
+                board,
+                search_limit,
+                multipv=effective_multipv,
+            )
+            last_engine_error = None
+        except Exception as retry_exc:
+            last_engine_error = f"{type(retry_exc).__name__}: {retry_exc}"
+            infos = None
+        finally:
+            _safe_quit_engine(rec_engine)
+
+    if infos is None:
+        return (
+            _make_safe_local_terminal(
+                board,
+                index,
+                played_uci,
+                terminal_type="engine_error",
+                engine_error=last_engine_error or "Stockfish terminated",
+            ),
+            None,
+        )
+
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     if not isinstance(infos, list):
         infos = [infos]
@@ -1446,6 +1579,9 @@ def analyse_position(
     )
     pos["targetNodes"] = int(nodes_limit) if nodes_limit is not None else None
     pos["nodeLimitedHit"] = node_limited_hit
+    pos["effectiveMultiPV"] = effective_multipv
+    if recovered_single_thread:
+        pos["engineRecoveredSingleThread"] = True
     return pos, tb_status
 
 
@@ -4552,6 +4688,13 @@ def run_analysis(
                     cloud_eval_enabled = False
 
             if pos is None:
+                if owns_engine:
+                    try:
+                        engine.ping()
+                    except Exception:
+                        _safe_quit_engine(engine)
+                        engine = _spawn_recovery_engine(sf_path)
+                        engine_name = engine.id.get("name") or engine_name
                 pos, tb_status = analyse_position(
                     engine=engine,
                     board=b,
@@ -4564,6 +4707,7 @@ def run_analysis(
                     played_mv=played_mv,
                     nodes_limit=eff_p1_nodes,
                     no_tablebase=eff_no_tablebase,
+                    stockfish_path=sf_path,
                 )
                 if tb_status is not None:
                     tb_checked_indices.add(idx)
@@ -4689,6 +4833,13 @@ def run_analysis(
                 # Stop expanding remaining lower-priority Pass-2 positions
                 break
 
+            if owns_engine:
+                try:
+                    engine.ping()
+                except Exception:
+                    _safe_quit_engine(engine)
+                    engine = _spawn_recovery_engine(sf_path)
+                    engine_name = engine.id.get("name") or engine_name
             played_mv = moves[idx] if idx < len(moves) else None
             deep_pos, _ = analyse_position(
                 engine=engine,
@@ -4704,6 +4855,7 @@ def run_analysis(
                 tb_checked=idx in tb_checked_indices,
                 nodes_limit=p2_nodes,
                 no_tablebase=eff_no_tablebase,
+                stockfish_path=sf_path,
             )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -5379,7 +5531,7 @@ def run_analysis(
         }
     finally:
         if owns_engine:
-            engine.quit()
+            _safe_quit_engine(engine)
 
 
 def main() -> None:
