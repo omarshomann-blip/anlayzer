@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 406).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 407).
 - Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports parallel GitHub Actions execution via os.environ:
@@ -35,7 +35,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 406
+SCRIPT_REV = 407
 TOTAL_WALL_BUDGET_SEC = 25 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -492,6 +492,10 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 6
                     t.get("id") if isinstance(t, dict) else str(t)
                     for t in (m.get("tacticTags") or [])
                 ],
+                "runnerUpSan": (m.get("pv2San") or [None])[0] if isinstance(m.get("pv2San"), list) and m.get("pv2San") else None,
+                "mateBeforeWhite": m.get("mateBeforeWhite"),
+                "mateAfterWhite": m.get("mateAfterWhite"),
+                "mateDetailTag": m.get("mateDetailTag"),
                 "evalBeforeWhiteCp": (m.get("rawEngineProof") or {}).get("evalBeforeWhiteCp"),
                 "evalAfterWhiteCp": (m.get("rawEngineProof") or {}).get("evalAfterWhiteCp"),
                 "nodesUsed": (m.get("rawEngineProof") or {}).get("nodesUsed"),
@@ -515,8 +519,25 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
 
     flags: List[Dict[str, Any]] = []
 
-    def add_flag(code: str, passed: bool, note_ar: str) -> None:
-        flags.append({"code": code, "passed": bool(passed), "noteAr": note_ar})
+    def add_flag(
+        code: str,
+        passed: bool,
+        note_ar: str,
+        compared_plies: Optional[List[int]] = None,
+        compared_fields: Optional[List[str]] = None,
+        expected: Optional[Any] = None,
+        actual: Optional[Any] = None,
+    ) -> None:
+        entry: Dict[str, Any] = {"code": code, "passed": bool(passed), "noteAr": note_ar}
+        if compared_plies is not None:
+            entry["comparedPlies"] = compared_plies
+        if compared_fields is not None:
+            entry["comparedFields"] = compared_fields
+        if expected is not None:
+            entry["expected"] = expected
+        if actual is not None:
+            entry["actual"] = actual
+        flags.append(entry)
 
     # Result header vs summary verdict sanity
     if expected_res == "1-0":
@@ -612,19 +633,62 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
         add_flag("mate_in_7_plies", len(moves) == 7 and bool(last_m and last_m.get("san") == "Qxf7#"), f"plies={len(moves)}")
         add_flag("black_has_blunder", int(b_counts.get("blunder") or 0) >= 1, f"B_blunders={b_counts.get('blunder')}")
     elif gid == "threefold_repetition_draw":
-        add_flag("zero_blunders_draw", int(w_counts.get("blunder") or 0) == 0 and int(b_counts.get("blunder") or 0) == 0, f"W_b={w_counts.get('blunder')}, B_b={b_counts.get('blunder')}")
-        add_flag("eight_plies", len(moves) == 8, f"plies={len(moves)}")
-        m4 = next((m for m in moves if m.get("ply") == 4), None)
-        m8 = next((m for m in moves if m.get("ply") == 8), None)
-        cp4 = (m4 or {}).get("cpAfterWhite")
-        cp8 = (m8 or {}).get("cpAfterWhite")
-        w_caps = float(w_sum.get("calibratedAccuracy") or w_sum.get("accuracy") or 0)
-        b_caps = float(b_sum.get("calibratedAccuracy") or b_sum.get("accuracy") or 0)
-        drift_ok = (cp4 is None or cp8 is None) or (abs(int(cp4) - int(cp8)) <= 25 or int(cp8) == 0)
+        add_flag(
+            "zero_blunders_draw",
+            int(w_counts.get("blunder") or 0) == 0 and int(b_counts.get("blunder") or 0) == 0,
+            f"W_b={w_counts.get('blunder')}, B_b={b_counts.get('blunder')}",
+            compared_fields=["white.counts.blunder", "black.counts.blunder"],
+            expected=0,
+            actual=f"W={w_counts.get('blunder')},B={b_counts.get('blunder')}",
+        )
+        add_flag(
+            "eight_plies",
+            len(moves) == 8,
+            f"plies={len(moves)}",
+            compared_fields=["pliesCount"],
+            expected=8,
+            actual=len(moves),
+        )
+        # Check what threefold repetition actually requires:
+        # 1) identical normalized 4-field positions (non-terminal) have consistent evalAfter within <= 15cp
+        # 2) terminal threefold repetition ply evaluates to draw (0cp)
+        norm_groups: Dict[str, List[Tuple[int, Optional[int]]]] = {}
+        for m in moves:
+            fen_a = m.get("fenAfter")
+            if not isinstance(fen_a, str) or not fen_a.strip():
+                continue
+            if m.get("isTerminalAfter"):
+                continue
+            key4 = " ".join(fen_a.split()[:4])
+            cp_a = m.get("cpAfterWhite")
+            norm_groups.setdefault(key4, []).append((int(m.get("ply") or 0), int(cp_a) if cp_a is not None else None))
+
+        max_drift = 0
+        drift_plies: List[int] = []
+        drift_ok = True
+        for _, samples in norm_groups.items():
+            cps = [cp for _, cp in samples if cp is not None]
+            if len(cps) >= 2:
+                drift = max(cps) - min(cps)
+                if drift > max_drift:
+                    max_drift = drift
+                    drift_plies = [p for p, _ in samples]
+                if drift > 15:
+                    drift_ok = False
+
+        last_m = moves[-1] if moves else None
+        last_cp = (last_m or {}).get("cpAfterWhite")
+        last_mate = (last_m or {}).get("mateAfterWhite")
+        terminal_zero_ok = bool(last_m and last_cp is not None and int(last_cp) == 0 and last_mate is None)
+        cmp_plies = sorted(set(drift_plies + ([int(last_m["ply"])] if last_m and last_m.get("ply") is not None else [])))
         add_flag(
             "threefold_eval_consistent",
-            bool(drift_ok and w_caps >= 85.0 and b_caps >= 85.0),
-            f"cp4={cp4}, cp8={cp8}, W_CAPS={w_caps}, B_CAPS={b_caps}",
+            bool(drift_ok and terminal_zero_ok),
+            f"maxDrift={max_drift}cp, termCp={last_cp}, termMate={last_mate}",
+            compared_plies=cmp_plies or None,
+            compared_fields=["fenKey4.cpAfterWhite", "terminal.cpAfterWhite"],
+            expected="drift<=15cp & termCp=0",
+            actual=f"drift={max_drift}cp, termCp={last_cp}",
         )
 
     return {
