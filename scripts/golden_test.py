@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 408).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 409).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 408, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 409, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 408, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 409, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.MICRO_FENS) == 5, f"Expected 5 microFens, got {len(br.MICRO_FENS)}"
@@ -940,7 +940,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 408
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 409
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1025,13 +1025,14 @@ def main() -> int:
         )
         assert cls_br == "brilliant" and code_br == "sacrifice(R,5p)", f"Expected brilliant/sacrifice(R,5p), got {cls_br}/{code_br}"
 
-        # 4b. Mate transition tag formatting (rev 408: terminal # emits checkmate_terminal without M1)
-        assert ap._format_mate_transition_tag("found_mate", 1, 0, True) == "checkmate_terminal"
-        assert ap._format_mate_transition_tag("found_mate", 6, 6, False) == "found_mate(M6)"
-        assert ap._format_mate_transition_tag("found_mate", None, 1, False) == "found_mate(M1)"
-        assert ap._format_mate_transition_tag("allowed_mate", None, -12, False) == "allowed_mate(M12)"
-        assert ap._format_mate_transition_tag("allowed_mate", -6, -5, False) == "allowed_mate(M6->M5)"
-        assert ap._format_mate_transition_tag("slower_mate", -4, -5, False) == "slower_mate(M4->M5)"
+        # 4b. Canonical Mate Helper formatting (terminal # emits checkmate_terminal without M1; no M4->M4 slower_mate)
+        assert ap.resolve_canonical_mate_info(1, 0, True, delivered_checkmate=True)["mateTag"] == "checkmate_terminal"
+        assert ap.resolve_canonical_mate_info(6, 6, True, delivered_checkmate=False)["mateTag"] == "found_mate(M6)"
+        assert ap.resolve_canonical_mate_info(None, 1, True, delivered_checkmate=False)["mateTag"] == "found_mate(M1)"
+        assert ap.resolve_canonical_mate_info(None, -12, True, delivered_checkmate=False)["mateTag"] == "allowed_mate(M12)"
+        assert ap.resolve_canonical_mate_info(-6, -5, True, delivered_checkmate=False)["mateTag"] == "allowed_mate(M6->M5)"
+        assert ap.resolve_canonical_mate_info(-4, -5, False, delivered_checkmate=False)["mateTag"] == "slower_mate(M4->M5)"
+        assert ap.resolve_canonical_mate_info(-4, -4, False, delivered_checkmate=False)["mateTag"] == "found_mate(M4)"
 
         # 5. Equal trade sequence (13.Be3 Bxc4 14.Qxc4 style) must NOT be flagged isRealSacrificeCandidate
         b_trade = chess.Board("r2q1rk1/pp2bppp/2n1pn2/3p4/2bP4/4PN2/PP1BBPPP/R2Q1RK1 w - - 0 11")
@@ -1139,7 +1140,7 @@ def main() -> int:
         assert ca["determinism_smoke"] is False
 
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/408)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/409)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -1149,7 +1150,7 @@ def main() -> int:
         ("Forced single legal move -> best / forced=True", test_forced_single_legal_move),
         ("Continuous match rating curve delta >= 250 & band check", test_rating_curve_delta_and_cap),
         ("Tactics on real FENs (fork, pin, hanging, backRankMate)", test_tactics_real_fens),
-        ("v4.4 rev 408 aggregate_accuracy = 0.65*weightedMean + 0.35*rawMean", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
+        ("v4.4 rev 409 aggregate_accuracy = 0.65*weightedMean + 0.35*rawMean", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
         ("v4.1 strict ordering CAPS <= balanced <= Lichess + Check 19", test_v41_accuracy_ordering_strict_caps_le_balanced_le_lichess),
         ("v4.1 non-best 0.1% drop never classified best", test_v41_non_best_tiny_drop_never_best),
         ("v4.1 9. Bg3 inaccuracy strips sacrifice + Check 20", test_v41_sacrifice_stripped_on_inaccuracy_9bg3),
@@ -1166,10 +1167,10 @@ def main() -> int:
         ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
         ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
         ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
-        ("v4.4 rev 408 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
-        ("v4.4 rev 408 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
-        ("v4.4 rev 408 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
-        ("v4.4 rev 408 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
+        ("v4.4 rev 409 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
+        ("v4.4 rev 409 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
+        ("v4.4 rev 409 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
+        ("v4.4 rev 409 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
     ]
 
     for name, fn in tests:
