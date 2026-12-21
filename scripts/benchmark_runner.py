@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 407).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 408).
 - Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports parallel GitHub Actions execution via os.environ:
@@ -35,7 +35,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 407
+SCRIPT_REV = 408
 TOTAL_WALL_BUDGET_SEC = 25 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -556,9 +556,8 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
         if (
             cur_m.get("classification") == "great"
             and cur_m.get("captured")
-            and prev_m.get("captured")
             and cur_m.get("to") == prev_m.get("to")
-            and not ((cur_m.get("materialTrace") or {}).get("isRealSacrificeCandidate"))
+            and not ((cur_m.get("materialTrace") or {}).get("isVerifiedSacrifice") or (cur_m.get("materialTrace") or {}).get("isRealSacrificeCandidate"))
         ):
             routine_recap_great.append(f"{cur_m.get('moveNumber')}.{cur_m.get('san')}")
     add_flag(
@@ -698,14 +697,82 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
     }
 
 
+_SAC_TAG_RE = re.compile(r"sacrifice\(([PNBRQK])(?:@[a-h][1-8])?,(\d+)p\)")
+_PIECE_VAL_BY_SYM = {"P": 1, "N": 3, "B": 3, "R": 5, "Q": 9, "K": 0}
+_BELOW_BEST_CLASSES = {"excellent", "good", "inaccuracy", "mistake", "miss", "blunder"}
+
+
+def run_determinism_smoke_test(cfg: Dict[str, Any], job_id: str = "determinism_smoke") -> Dict[str, Any]:
+    """
+    Runs threefold_repetition_draw twice sequentially with clean ucinewgame/Clear Hash state.
+    Fails if per-ply cpLoss differs by >= 1cp, winLoss by >= 0.1%, or W/B CAPS by >= 0.1%.
+    """
+    spec = next((g for g in BENCHMARK_GAMES if g["id"] == "threefold_repetition_draw"), None)
+    if spec is None:
+        return {"ran": False, "passed": True, "diffs": [], "note": "threefold_repetition_draw spec missing"}
+    try:
+        r1 = ap.run_analysis(
+            pgn_text=spec["pgn"],
+            job_id=f"{job_id}_run1",
+            config=cfg,
+            benchmark_mode=True,
+            no_cloud_eval=True,
+            no_tablebase=True,
+            clear_hash_before_run=True,
+        )
+        r2 = ap.run_analysis(
+            pgn_text=spec["pgn"],
+            job_id=f"{job_id}_run2",
+            config=cfg,
+            benchmark_mode=True,
+            no_cloud_eval=True,
+            no_tablebase=True,
+            clear_hash_before_run=True,
+        )
+    except Exception as exc:
+        return {"ran": True, "passed": False, "diffs": [f"smoke_exec_error: {type(exc).__name__}: {exc}"]}
+
+    diffs: List[str] = []
+    rep1 = r1.get("report") or {}
+    rep2 = r2.get("report") or {}
+    m1 = rep1.get("moves") or []
+    m2 = rep2.get("moves") or []
+    if len(m1) != len(m2):
+        diffs.append(f"plyCount mismatch: {len(m1)} vs {len(m2)}")
+    for a, b in zip(m1, m2):
+        ply = a.get("ply")
+        cp1 = int(a.get("cpLoss") or 0)
+        cp2 = int(b.get("cpLoss") or 0)
+        wl1 = float(a.get("winLoss") or 0.0)
+        wl2 = float(b.get("winLoss") or 0.0)
+        if abs(cp1 - cp2) >= 1:
+            diffs.append(f"ply {ply}: cpLoss {cp1} != {cp2}")
+        if abs(wl1 - wl2) >= 0.1 - 1e-9:
+            diffs.append(f"ply {ply}: winLoss {wl1:.2f} != {wl2:.2f}")
+
+    for side in ("white", "black"):
+        c1 = (rep1.get(side) or {}).get("calibratedAccuracy")
+        c2 = (rep2.get(side) or {}).get("calibratedAccuracy")
+        if c1 is not None and c2 is not None and abs(float(c1) - float(c2)) >= 0.1 - 1e-9:
+            diffs.append(f"{side}.CAPS: {c1} != {c2}")
+
+    return {"ran": True, "passed": len(diffs) == 0, "diffs": diffs}
+
+
 def compute_cross_game_assertions(
     game_entries: List[Dict[str, Any]],
+    determinism_smoke: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     result_ok = True
     zero_net_ok = True
     single_tree_ok = True
     ordering_ok = True
     tag_hygiene_ok = True
+    sacrifice_consistency_ok = True
+    depth_sanity_ok = True
+    mate_terminal_label_ok = True
+    zero_loss_is_best_ok = True
+    det_smoke_ok = True if determinism_smoke is None else bool(determinism_smoke.get("passed", True))
 
     details: Dict[str, List[str]] = {
         "resultHeaderMatchesExpected": [],
@@ -713,13 +780,19 @@ def compute_cross_game_assertions(
         "singleTreeMatch100Percent": [],
         "formulaOrderingValid": [],
         "tagHygieneValid": [],
+        "sacrifice_consistency": [],
+        "depth_sanity": [],
+        "mate_terminal_label": [],
+        "zero_loss_is_best": [],
+        "determinism_smoke": list((determinism_smoke or {}).get("diffs") or []),
     }
 
     for entry in game_entries:
         gid = entry["id"]
         meta = entry.get("engineMeta") or {}
-        rep = entry.get("report") or {}
+        rep = entry.get("fullReport") or entry.get("report") or {}
         expected = entry.get("expectedResult")
+        moves = rep.get("moves") or entry.get("keyMovesDetailed") or []
 
         # 1. resultHeaderMatchesExpected
         actual_res = entry.get("pgnResult")
@@ -745,7 +818,7 @@ def compute_cross_game_assertions(
 
         # 4. formulaOrderingValid (CAPS <= balanced <= lichess with 0.25 tolerance)
         for side_key in ("white", "black"):
-            side = rep.get(side_key) or {}
+            side = rep.get(side_key) or entry.get(f"{side_key}Summary") or {}
             caps = side.get("calibratedAccuracy")
             bal = side.get("balancedAccuracy")
             lic = side.get("lichessAccuracy")
@@ -765,13 +838,105 @@ def compute_cross_game_assertions(
                 f"{gid}: hyg={hyg_check.get('status') if hyg_check else 'n/a'}, pol={pol_check.get('status') if pol_check else 'n/a'}"
             )
 
+        # 6. Anti-regression: depth_sanity (fail if maxDepth >= 100)
+        cs_max_d = (rep.get("computeStats") or {}).get("maxDepth")
+        meta_max_d = meta.get("maxDepth")
+        for label_d, val_d in (("computeStats.maxDepth", cs_max_d), ("engineMeta.maxDepth", meta_max_d)):
+            if isinstance(val_d, (int, float)) and not isinstance(val_d, bool) and int(val_d) >= 100:
+                depth_sanity_ok = False
+                details["depth_sanity"].append(f"{gid}: {label_d}={val_d} >= 100")
+
+        # Per-move invariants: sacrifice_consistency, mate_terminal_label, zero_loss_is_best
+        for idx_m, m in enumerate(moves):
+            ply = m.get("ply")
+            san = str(m.get("san") or "")
+            rule_code = str(m.get("classificationRuleCode") or "")
+            mate_tag = str(m.get("mateDetailTag") or "")
+            mate_event = str(m.get("mateEvent") or "")
+            cls = str(m.get("classification") or "")
+            is_book = bool(m.get("isBook") or cls == "book")
+
+            # 7. Anti-regression: sacrifice_consistency
+            for match in _SAC_TAG_RE.finditer(rule_code):
+                sym = match.group(1)
+                pts = int(match.group(2))
+                max_pts = _PIECE_VAL_BY_SYM.get(sym, 0)
+                if pts < 2 or pts > max_pts:
+                    sacrifice_consistency_ok = False
+                    details["sacrifice_consistency"].append(
+                        f"{gid} ply {ply} {san}: {match.group(0)} out of [2,{max_pts}]"
+                    )
+
+            # 8. Anti-regression: mate_terminal_label
+            if "#" in san and "found_mate(M1)" in mate_tag:
+                mate_terminal_label_ok = False
+                details["mate_terminal_label"].append(
+                    f"{gid} ply {ply} {san}: terminal checkmate carries found_mate(M1)"
+                )
+            if idx_m > 0:
+                prev_m = moves[idx_m - 1]
+                prev_is_white = (prev_m.get("color") == "w")
+                cur_mb = m.get("mateBeforeWhite")
+                prev_mb = prev_m.get("mateBeforeWhite")
+                if (
+                    isinstance(cur_mb, (int, float))
+                    and cur_mb != 0
+                    and ((cur_mb < 0) if prev_is_white else (cur_mb > 0))
+                    and not (
+                        isinstance(prev_mb, (int, float))
+                        and prev_mb != 0
+                        and ((prev_mb < 0) if prev_is_white else (prev_mb > 0))
+                    )
+                ):
+                    prev_me = str(prev_m.get("mateEvent") or "")
+                    prev_mt = str(prev_m.get("mateDetailTag") or "")
+                    if prev_me != "allowed_mate" and "allowed_mate" not in prev_mt:
+                        mate_terminal_label_ok = False
+                        details["mate_terminal_label"].append(
+                            f"{gid} ply {prev_m.get('ply')} {prev_m.get('san')}: missing allowed_mate before mate ply {ply} (M{abs(int(cur_mb))})"
+                        )
+
+            # 9. Anti-regression: zero_loss_is_best
+            if not is_book:
+                cp_l = m.get("cpLoss")
+                wl_l = m.get("winLoss")
+                if (
+                    isinstance(cp_l, (int, float))
+                    and isinstance(wl_l, (int, float))
+                    and int(cp_l) == 0
+                    and abs(float(wl_l)) == 0.0
+                    and cls in _BELOW_BEST_CLASSES
+                ):
+                    zero_loss_is_best_ok = False
+                    details["zero_loss_is_best"].append(
+                        f"{gid} ply {ply} {san}: cpLoss=0 winLoss=0 classified as {cls}"
+                    )
+
+    all_passed = (
+        result_ok
+        and zero_net_ok
+        and single_tree_ok
+        and ordering_ok
+        and tag_hygiene_ok
+        and sacrifice_consistency_ok
+        and depth_sanity_ok
+        and mate_terminal_label_ok
+        and zero_loss_is_best_ok
+        and det_smoke_ok
+    )
     return {
         "resultHeaderMatchesExpected": result_ok,
         "zeroNetworkEvalRequests": zero_net_ok,
         "singleTreeMatch100Percent": single_tree_ok,
         "formulaOrderingValid": ordering_ok,
         "tagHygieneValid": tag_hygiene_ok,
-        "allPassed": result_ok and zero_net_ok and single_tree_ok and ordering_ok and tag_hygiene_ok,
+        "sacrifice_consistency": sacrifice_consistency_ok,
+        "depth_sanity": depth_sanity_ok,
+        "mate_terminal_label": mate_terminal_label_ok,
+        "zero_loss_is_best": zero_loss_is_best_ok,
+        "determinism_smoke": det_smoke_ok,
+        "determinismSmoke": determinism_smoke,
+        "allPassed": all_passed,
         "details": details,
     }
 
@@ -850,8 +1015,9 @@ def _assemble_payload(
     micro_results: List[Dict[str, Any]],
     missing_game_ids: Optional[List[str]] = None,
     phase: str = "full",
+    determinism_smoke: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    cross_assertions = compute_cross_game_assertions(game_entries)
+    cross_assertions = compute_cross_game_assertions(game_entries, determinism_smoke=determinism_smoke)
     payload: Dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
@@ -889,6 +1055,7 @@ def aggregate_benchmark_parts(
 ) -> Dict[str, Any]:
     games_by_id: Dict[str, Dict[str, Any]] = {}
     micro_results: List[Dict[str, Any]] = []
+    det_smoke: Optional[Dict[str, Any]] = None
     engine_name_seen = "Stockfish"
 
     if parts_dir.exists():
@@ -909,6 +1076,9 @@ def aggregate_benchmark_parts(
                     games_by_id[str(g["id"])] = g
             if not micro_results and isinstance(data.get("microFens"), list) and data["microFens"]:
                 micro_results = data["microFens"]
+            part_det = (data.get("crossGameAssertions") or {}).get("determinismSmoke")
+            if det_smoke is None and isinstance(part_det, dict):
+                det_smoke = part_det
 
     ordered_games: List[Dict[str, Any]] = []
     missing_game_ids: List[str] = []
@@ -939,6 +1109,7 @@ def aggregate_benchmark_parts(
         micro_results=micro_results,
         missing_game_ids=missing_game_ids,
         phase="aggregate",
+        determinism_smoke=det_smoke,
     )
 
 
@@ -995,6 +1166,7 @@ def main() -> int:
 
     if phase == "micro_fens":
         micro_results, micro_name = _run_micro_fens_isolated(sf_path, "Stockfish", cfg)
+        det_smoke = run_determinism_smoke_test(cfg, job_id=f"{job_id}_det")
         payload = _assemble_payload(
             job_id=job_id,
             single_game_id=None,
@@ -1005,9 +1177,10 @@ def main() -> int:
             game_entries=[],
             micro_results=micro_results,
             phase="micro_fens",
+            determinism_smoke=det_smoke,
         )
         _write_json_safe(output_path, payload)
-        print(f"Saved microFens part ({len(micro_results)} positions) -> {output_path}")
+        print(f"Saved microFens part ({len(micro_results)} positions, determinism_smoke={'pass' if det_smoke['passed'] else 'FAIL'}) -> {output_path}")
         return 0
 
     selected_specs = (
@@ -1081,6 +1254,7 @@ def main() -> int:
         return 0
 
     micro_results, micro_name = _run_micro_fens_isolated(sf_path, engine_name_seen, cfg)
+    det_smoke = run_determinism_smoke_test(cfg, job_id=f"{job_id}_det")
     engine_name_seen = micro_name or engine_name_seen
     total_duration_ms = int((time.perf_counter() - run_start) * 1000)
     payload = _assemble_payload(
@@ -1093,11 +1267,13 @@ def main() -> int:
         game_entries=game_entries,
         micro_results=micro_results,
         phase="full",
+        determinism_smoke=det_smoke,
     )
     _write_json_safe(output_path, payload)
     print(
         f"Saved benchmark suite {job_id} ({len(game_entries)} games, "
-        f"{len(micro_results)} microFens, duration={total_duration_ms}ms) -> {output_path}"
+        f"{len(micro_results)} microFens, determinism_smoke={'pass' if det_smoke['passed'] else 'FAIL'}, "
+        f"duration={total_duration_ms}ms) -> {output_path}"
     )
     return 0
 
