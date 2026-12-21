@@ -1,6 +1,6 @@
 {
   "schemaVersion": "4.4",
-  "scriptRev": 408,
+  "scriptRev": 409,
   "engine": {
     "pass1Nodes": 750000,
     "pass1MultiPV": 2,
@@ -34,6 +34,14 @@
       "minWinLoss": 1.5,
       "minCpLoss": 25,
       "minPvGapCp": 40
+    },
+    "benchmark": {
+      "pass1Nodes": 120000,
+      "pass2Nodes": 320000,
+      "rootNodesPass1": 80000,
+      "rootNodesPass2": 160000,
+      "threatNodes": 50000,
+      "hashMB": 256
     }
   },
   "accuracy": {
