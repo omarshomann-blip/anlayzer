@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 405).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 406).
 - Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports parallel GitHub Actions execution via os.environ:
@@ -35,7 +35,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 405
+SCRIPT_REV = 406
 TOTAL_WALL_BUDGET_SEC = 25 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -426,31 +426,45 @@ def evaluate_micro_fens(
     return results
 
 
-def _extract_key_moves_detailed(moves: List[Dict[str, Any]], limit: int = 30) -> List[Dict[str, Any]]:
+def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 60) -> List[Dict[str, Any]]:
     if not moves:
         return []
-    ranked: List[Tuple[float, Dict[str, Any]]] = []
+    critical_classes = {"brilliant", "great", "blunder", "miss", "mistake"}
+    max_ply = max(int(m.get("ply") or 0) for m in moves)
+    final_cutoff = max(0, max_ply - 3)
+
+    must_keep_plies = set()
+    optional: List[Tuple[float, Dict[str, Any]]] = []
+
     for mv in moves:
+        ply = int(mv.get("ply") or 0)
         cls = str(mv.get("classification") or "")
-        win_loss = float(mv.get("winLoss") or 0.0)
+        san = str(mv.get("san") or "")
         mate_ev = mv.get("mateEvent")
-        score = win_loss * 10.0
-        if cls in ("blunder", "miss"):
-            score += 300.0
-        elif cls in ("mistake", "brilliant", "great"):
-            score += 180.0
-        elif cls == "inaccuracy":
-            score += 60.0
-        if mate_ev:
-            score += 220.0
-        if mv.get("forced"):
-            score += 25.0
-        ranked.append((score, mv))
-    ranked.sort(key=lambda pair: (-pair[0], int(pair[1].get("ply") or 0)))
-    selected = sorted(
-        [pair[1] for pair in ranked[:limit]],
-        key=lambda m: int(m.get("ply") or 0),
-    )
+        if cls in critical_classes or mate_ev or "#" in san or ply >= final_cutoff:
+            must_keep_plies.add(ply)
+        else:
+            win_loss = float(mv.get("rawWinLoss") if mv.get("isBook") and mv.get("rawWinLoss") is not None else (mv.get("winLoss") or 0.0))
+            score = win_loss * 10.0
+            if cls == "inaccuracy":
+                score += 60.0
+            if mv.get("forced"):
+                score += 25.0
+            optional.append((score, mv))
+
+    if len(moves) <= soft_limit:
+        selected = sorted(moves, key=lambda m: int(m.get("ply") or 0))
+    else:
+        optional.sort(key=lambda pair: (-pair[0], int(pair[1].get("ply") or 0)))
+        remaining = max(0, soft_limit - len(must_keep_plies))
+        keep_plies = set(must_keep_plies)
+        for _, m in optional[:remaining]:
+            keep_plies.add(int(m.get("ply") or 0))
+        selected = sorted(
+            [m for m in moves if int(m.get("ply") or 0) in keep_plies],
+            key=lambda m: int(m.get("ply") or 0),
+        )
+
     out: List[Dict[str, Any]] = []
     for m in selected:
         out.append(
@@ -464,7 +478,14 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], limit: int = 30) ->
                 "classificationRuleCode": m.get("classificationRuleCode"),
                 "bestMoveSan": m.get("bestMoveSan"),
                 "winLoss": m.get("winLoss"),
+                "rawWinLoss": m.get("rawWinLoss"),
                 "cpLoss": m.get("cpLoss"),
+                "rawCpLoss": m.get("rawCpLoss"),
+                "isBook": bool(m.get("isBook")),
+                "pvGapWin": m.get("pvGapWin12"),
+                "pvGapCp": m.get("pvGapCp12"),
+                "captured": m.get("captured"),
+                "piece": m.get("piece"),
                 "mateEvent": m.get("mateEvent"),
                 "forced": bool(m.get("forced")),
                 "tacticTags": [
@@ -506,6 +527,25 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
         res_ok = ("تعادل" in verdict_ar) or ("1/2" in verdict_ar)
     add_flag("result_verdict_alignment", res_ok, f"expected={expected_res}")
 
+    # Cross-game sanity: routine recaptures must never be marked great
+    routine_recap_great = []
+    for idx_m in range(1, len(moves)):
+        prev_m = moves[idx_m - 1]
+        cur_m = moves[idx_m]
+        if (
+            cur_m.get("classification") == "great"
+            and cur_m.get("captured")
+            and prev_m.get("captured")
+            and cur_m.get("to") == prev_m.get("to")
+            and not ((cur_m.get("materialTrace") or {}).get("isRealSacrificeCandidate"))
+        ):
+            routine_recap_great.append(f"{cur_m.get('moveNumber')}.{cur_m.get('san')}")
+    add_flag(
+        "no_routine_recapture_great",
+        len(routine_recap_great) == 0,
+        "none" if not routine_recap_great else f"found={','.join(routine_recap_great[:3])}",
+    )
+
     if gid == "byrne_fischer_1956":
         last_san = moves[-1].get("san") if moves else None
         add_flag("ends_with_checkmate", last_san == "Rc2#", f"last={last_san}")
@@ -515,9 +555,24 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
         w_acc = float(w_sum.get("calibratedAccuracy") or w_sum.get("accuracy") or 0)
         add_flag("kasparov_attack_accuracy", w_acc >= 70.0, f"W_CAPS={w_acc}")
         add_flag("has_critical_moments", len(rep.get("criticalPlies") or []) >= 2, f"critical={len(rep.get('criticalPlies') or [])}")
+        km = _extract_key_moves_detailed(moves)
+        has_late = any(int(m.get("ply") or 0) > 76 for m in km)
+        add_flag("kasparov_late_moves_included", has_late, f"maxPly={max([int(m.get('ply') or 0) for m in km] or [0])}")
     elif gid == "fritz_kramnik_2006":
+        be3 = next((m for m in moves if m.get("ply") == 25), None)
         qe3 = next((m for m in moves if m.get("ply") == 68), None)
         qh7 = next((m for m in moves if m.get("ply") == 69), None)
+        b_caps = float(b_sum.get("calibratedAccuracy") or b_sum.get("accuracy") or 0)
+        add_flag(
+            "fritz_13_be3_not_brilliant",
+            bool(not be3 or be3.get("classification") != "brilliant"),
+            f"ply25={be3.get('san') if be3 else None}:{be3.get('classification') if be3 else None}",
+        )
+        add_flag(
+            "fritz_black_caps_calibrated",
+            b_caps >= 65.0,
+            f"B_CAPS={b_caps}",
+        )
         add_flag(
             "kramnik_34_qe3_blunder",
             bool(qe3 and qe3.get("classification") in ("blunder", "mistake")),
@@ -559,6 +614,18 @@ def compute_expectation_flags(game_spec: Dict[str, Any], analysis_result: Dict[s
     elif gid == "threefold_repetition_draw":
         add_flag("zero_blunders_draw", int(w_counts.get("blunder") or 0) == 0 and int(b_counts.get("blunder") or 0) == 0, f"W_b={w_counts.get('blunder')}, B_b={b_counts.get('blunder')}")
         add_flag("eight_plies", len(moves) == 8, f"plies={len(moves)}")
+        m4 = next((m for m in moves if m.get("ply") == 4), None)
+        m8 = next((m for m in moves if m.get("ply") == 8), None)
+        cp4 = (m4 or {}).get("cpAfterWhite")
+        cp8 = (m8 or {}).get("cpAfterWhite")
+        w_caps = float(w_sum.get("calibratedAccuracy") or w_sum.get("accuracy") or 0)
+        b_caps = float(b_sum.get("calibratedAccuracy") or b_sum.get("accuracy") or 0)
+        drift_ok = (cp4 is None or cp8 is None) or (abs(int(cp4) - int(cp8)) <= 25 or int(cp8) == 0)
+        add_flag(
+            "threefold_eval_consistent",
+            bool(drift_ok and w_caps >= 85.0 and b_caps >= 85.0),
+            f"cp4={cp4}, cp8={cp8}, W_CAPS={w_caps}, B_CAPS={b_caps}",
+        )
 
     return {
         "gameId": gid,
@@ -693,7 +760,7 @@ def _build_game_entry(
         "tablebaseStats": rep.get("tablebaseStats"),
         "cloudEvalStats": meta.get("cloudEvalStats"),
         "engineMeta": meta,
-        "keyMovesDetailed": _extract_key_moves_detailed(moves, limit=30),
+        "keyMovesDetailed": _extract_key_moves_detailed(moves),
         "expectationFlags": compute_expectation_flags(spec, analysis_result),
         "fullReport": rep,
     }
