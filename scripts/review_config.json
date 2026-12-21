@@ -1,6 +1,6 @@
 {
   "schemaVersion": "4.4",
-  "scriptRev": 405,
+  "scriptRev": 406,
   "engine": {
     "pass1Nodes": 750000,
     "pass1MultiPV": 2,
@@ -46,13 +46,13 @@
       "b": -0.04354,
       "c": -3.1669,
       "volatilityWeightFloor": 0.5,
-      "volatilityWeightCeil": 12.0,
+      "volatilityWeightCeil": 8.0,
       "winSlope": 0.00368208
     },
     "calibrated": {
-      "maxCpLoss": 1000,
-      "cpPenaltySlope": 0.025,
-      "cpPenaltyCap": 18.0,
+      "maxCpLoss": 600,
+      "cpPenaltySlope": 0.012,
+      "cpPenaltyCap": 8.0,
       "delayedMateMinDelayForPenalty": 4,
       "matePenalties": {
         "delayed_mate": 3.5,
