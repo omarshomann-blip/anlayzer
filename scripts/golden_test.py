@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 406).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 407).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 406, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 407, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 406, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 407, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.MICRO_FENS) == 5, f"Expected 5 microFens, got {len(br.MICRO_FENS)}"
@@ -940,7 +940,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 406
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 407
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -975,7 +975,7 @@ def main() -> int:
         )
         assert cls_ks == "best" and code_ks == "best_engine", f"King shuffle wrongly got {cls_ks}/{code_ks}"
 
-        # 3. Genuine unique move gets great with descriptive only_move(...) code
+        # 3. Genuine unique move gets great with strict win% only_move(+XX%w vs <altMove>) code
         cls_gr, _, _, code_gr = ap.classify_move_v4_with_rule(
             is_book=False, legal_moves_count=20, mover_white=True,
             played_uci="e1e7", played_san="Rxe7", best_move_uci="e1e7",
@@ -983,10 +983,37 @@ def main() -> int:
             pv_gap_win12=16.0, is_real_sacrifice=False, played_cp_mover=220,
             config=config, win_after=75.0,
             piece_moved="r", is_capture=True, played_to_square="e7", pv_gap_cp=190,
+            runner_up_san="Qe2",
         )
-        assert cls_gr == "great" and code_gr.startswith("only_move("), f"Expected great/only_move, got {cls_gr}/{code_gr}"
+        assert cls_gr == "great" and code_gr == "only_move(+16%w vs Qe2)", f"Expected great/only_move(+16%w vs Qe2), got {cls_gr}/{code_gr}"
 
-        # 4. Verified sacrifice gets brilliant with sacrifice(mat) code
+        # 3b. Blunder-punish capture (55...Rxf2 right after 55.Rf2 blunder) gets best/best_punish_capture, NOT great
+        cls_bp, _, _, code_bp = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=False,
+            played_uci="f5f2", played_san="Rxf2", best_move_uci="f5f2",
+            win_before=88.0, win_loss=0.0, cp_loss=0, mate_event=None,
+            pv_gap_win12=35.0, is_real_sacrifice=False, played_cp_mover=600,
+            config=config, win_after=88.0,
+            prev_opp_win_loss=40.1, prev_opp_cp_loss=629, prev_opp_classification="blunder",
+            prev_move_to_square="f2", prev_move_captured=None,
+            piece_moved="r", is_capture=True, played_to_square="f2", pv_gap_cp=420,
+            runner_up_san="Ke6",
+        )
+        assert cls_bp == "best" and code_bp == "best_punish_capture", f"Expected best/best_punish_capture, got {cls_bp}/{code_bp}"
+
+        # 3c. Already overwhelmingly won position (winProb(#1)>=92% AND winProb(#2)>=75%) must NOT be great
+        cls_aw, _, _, code_aw = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=15, mover_white=True,
+            played_uci="f6g6", played_san="Kg6", best_move_uci="f6g6",
+            win_before=95.0, win_loss=0.0, cp_loss=0, mate_event=None,
+            pv_gap_win12=15.0, is_real_sacrifice=False, played_cp_mover=700,
+            config=config, win_after=95.0,
+            piece_moved="k", is_capture=False, played_to_square="g6", pv_gap_cp=280,
+            runner_up_san="Kh6",
+        )
+        assert cls_aw == "best" and code_aw == "best_engine", f"Already-won move wrongly got {cls_aw}/{code_aw}"
+
+        # 4. Verified sacrifice gets brilliant with specific sacrifice(P,Np) code
         cls_br, _, _, code_br = ap.classify_move_v4_with_rule(
             is_book=False, legal_moves_count=20, mover_white=True,
             played_uci="d1d4", played_san="Rxd4", best_move_uci="d1d4",
@@ -994,8 +1021,15 @@ def main() -> int:
             pv_gap_win12=14.0, is_real_sacrifice=True, played_cp_mover=280,
             config=config, win_after=80.0,
             piece_moved="r", is_capture=True, played_to_square="d4", pv_gap_cp=170,
+            sac_piece_symbol="R", sac_net_points=5,
         )
-        assert cls_br == "brilliant" and code_br == "sacrifice(mat)", f"Expected brilliant/sacrifice(mat), got {cls_br}/{code_br}"
+        assert cls_br == "brilliant" and code_br == "sacrifice(R,5p)", f"Expected brilliant/sacrifice(R,5p), got {cls_br}/{code_br}"
+
+        # 4b. Mate transition tag formatting
+        assert ap._format_mate_transition_tag("found_mate", 1, 0, True) == "found_mate(M1);checkmate_terminal"
+        assert ap._format_mate_transition_tag("found_mate", 6, 6, False) == "found_mate(M6)"
+        assert ap._format_mate_transition_tag("allowed_mate", None, -12, False) == "allowed_mate(M12)"
+        assert ap._format_mate_transition_tag("allowed_mate", -6, -5, False) == "allowed_mate(M6->M5)"
 
         # 5. Equal trade sequence (13.Be3 Bxc4 14.Qxc4 style) must NOT be flagged isRealSacrificeCandidate
         b_trade = chess.Board("r2q1rk1/pp2bppp/2n1pn2/3p4/2bP4/4PN2/PP1BBPPP/R2Q1RK1 w - - 0 11")
@@ -1035,7 +1069,7 @@ def main() -> int:
         assert len(km) <= 60 and any(m["ply"] == 78 for m in km), f"Missing late critical move ply 78 in {len(km)} rows"
 
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/406)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/407)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -1045,7 +1079,7 @@ def main() -> int:
         ("Forced single legal move -> best / forced=True", test_forced_single_legal_move),
         ("Continuous match rating curve delta >= 250 & band check", test_rating_curve_delta_and_cap),
         ("Tactics on real FENs (fork, pin, hanging, backRankMate)", test_tactics_real_fens),
-        ("v4.4 rev 406 aggregate_accuracy = 0.65*weightedMean + 0.35*rawMean", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
+        ("v4.4 rev 407 aggregate_accuracy = 0.65*weightedMean + 0.35*rawMean", test_v41_aggregate_uses_harmonic_and_weighted_midpoint),
         ("v4.1 strict ordering CAPS <= balanced <= Lichess + Check 19", test_v41_accuracy_ordering_strict_caps_le_balanced_le_lichess),
         ("v4.1 non-best 0.1% drop never classified best", test_v41_non_best_tiny_drop_never_best),
         ("v4.1 9. Bg3 inaccuracy strips sacrifice + Check 20", test_v41_sacrifice_stripped_on_inaccuracy_9bg3),
@@ -1062,9 +1096,9 @@ def main() -> int:
         ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
         ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
         ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
-        ("v4.4 rev 406 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
-        ("v4.4 rev 406 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
-        ("v4.4 rev 406 great/brilliant exclusions, threefold detection, CAPS blend, late keyMoves", test_v44_rev406_classification_caps_and_threefold),
+        ("v4.4 rev 407 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
+        ("v4.4 rev 407 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
+        ("v4.4 rev 407 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
     ]
 
     for name, fn in tests:
