@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 408).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 409).
 - Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports parallel GitHub Actions execution via os.environ:
@@ -35,7 +35,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 408
+SCRIPT_REV = 409
 TOTAL_WALL_BUDGET_SEC = 25 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -1094,17 +1094,15 @@ def aggregate_benchmark_parts(
         if gid not in known_ids:
             ordered_games.append(g)
 
-    max_dur = max(
-        [total_duration_ms]
-        + [int(g.get("durationMs") or 0) for g in ordered_games]
-    )
+    sum_dur = sum(int(g.get("durationMs") or 0) for g in ordered_games)
+    total_dur = max(int(total_duration_ms or 0), sum_dur)
     return _assemble_payload(
         job_id=job_id,
         single_game_id=None,
         run_id=run_id,
         commit_sha=commit_sha,
         engine_name_seen=engine_name_seen,
-        total_duration_ms=max_dur,
+        total_duration_ms=total_dur,
         game_entries=ordered_games,
         micro_results=micro_results,
         missing_game_ids=missing_game_ids,
