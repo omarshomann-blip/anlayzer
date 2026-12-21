@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 408
+SCRIPT_REV = 409
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -1651,6 +1651,7 @@ def analyse_position(
     known_mate_position: bool = False,
     engine_call_stats: Optional[Dict[str, int]] = None,
     deterministic_nodes_only: bool = False,
+    count_as_probe: bool = False,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
     # Hard safety guard BEFORE touching Stockfish: game over, threefold repetition, or zero legal moves -> local-terminal
@@ -1684,7 +1685,8 @@ def analyse_position(
         if engine is None:
             raise chess.engine.EngineTerminatedError("Engine instance is None")
         if engine_call_stats is not None:
-            engine_call_stats["baseCalls"] = int(engine_call_stats.get("baseCalls", 0)) + 1
+            stat_key = "probeCalls" if count_as_probe else "baseCalls"
+            engine_call_stats[stat_key] = int(engine_call_stats.get(stat_key, 0)) + 1
             engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
         infos = engine.analyse(
             board,
@@ -1698,7 +1700,8 @@ def analyse_position(
             rec_engine = _spawn_recovery_engine(stockfish_path)
             recovered_single_thread = True
             if engine_call_stats is not None:
-                engine_call_stats["baseCalls"] = int(engine_call_stats.get("baseCalls", 0)) + 1
+                stat_key = "probeCalls" if count_as_probe else "baseCalls"
+                engine_call_stats[stat_key] = int(engine_call_stats.get(stat_key, 0)) + 1
                 engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
             infos = rec_engine.analyse(
                 board,
@@ -3107,47 +3110,6 @@ def _compute_sharpness(
     return int(round(clamp(0.0, 100.0, balance_tension + gap_score + tactic_score + action_score)))
 
 
-def _format_mate_transition_tag(
-    mate_event: Optional[str],
-    mate_before_white: Optional[int],
-    mate_after_white: Optional[int],
-    delivered_checkmate: bool = False,
-) -> Optional[str]:
-    if delivered_checkmate:
-        return "checkmate_terminal"
-    if not mate_event:
-        return None
-    mb = abs(int(mate_before_white)) if mate_before_white is not None else None
-    ma = abs(int(mate_after_white)) if mate_after_white is not None else None
-    if mate_event == "allowed_mate":
-        if mb is not None and ma is not None and mb > 0 and ma > 0 and (
-            (int(mate_before_white) > 0) == (int(mate_after_white) > 0)
-        ):
-            return f"allowed_mate(M{mb}->M{ma})"
-        if ma is not None and ma > 0:
-            return f"allowed_mate(M{ma})"
-        return "allowed_mate"
-    if mate_event == "found_mate":
-        if ma is not None and ma > 0:
-            return f"found_mate(M{ma})"
-        if mb is not None and mb > 0:
-            return f"found_mate(M{mb})"
-        return "found_mate"
-    if mate_event == "slower_mate":
-        if mb is not None and ma is not None and mb > 0 and ma > 0:
-            return f"slower_mate(M{mb}->M{ma})"
-        return "slower_mate"
-    if mate_event == "delayed_mate":
-        if mb is not None and ma is not None and mb > 0 and ma > 0:
-            return f"delayed_mate(M{mb}->M{ma})"
-        return "delayed_mate"
-    if mate_event == "missed_mate":
-        return f"missed_mate(M{mb})" if (mb is not None and mb > 0) else "missed_mate"
-    if mate_event == "lost_mate_to_position":
-        return f"lost_mate_to_position(M{mb})" if (mb is not None and mb > 0) else "lost_mate_to_position"
-    return mate_event
-
-
 def classify_move_v4_with_rule(
     is_book: bool,
     legal_moves_count: int,
@@ -3183,9 +3145,10 @@ def classify_move_v4_with_rule(
     already_counted_hanging_sac: bool = False,
     mate_before_white: Optional[int] = None,
     mate_after_white: Optional[int] = None,
+    canonical_mate_tag: Optional[str] = None,
 ) -> Tuple[str, str, bool, str]:
     """
-    v4.4 rev 408 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
+    v4.4 rev 409 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
     Rules are uniform across every game type:
       - book, checkmate_terminal, forced
       - mate_events (allowed_mate, lost_mate_to_position, missed_mate, delayed_mate)
@@ -3248,7 +3211,7 @@ def classify_move_v4_with_rule(
 
     # 6b. Slower mate conversion (1..delayed_min_delta-1 moves slower) -> keep logged explicitly
     if mate_event == "slower_mate":
-        s_tag = _format_mate_transition_tag("slower_mate", mate_before_white, mate_after_white, False) or "slower_mate"
+        s_tag = canonical_mate_tag if (isinstance(canonical_mate_tag, str) and canonical_mate_tag.startswith("slower_mate")) else "slower_mate"
         return "best", "نقلة تحافظ على كش مات إجباري بمسافة أبطأ قليلاً.", False, s_tag
 
     # 7. Exact best-move / zero-loss eval tie / mate / tablebase tie check
@@ -3313,15 +3276,25 @@ def classify_move_v4_with_rule(
         sac_code = sac_tag if (isinstance(sac_tag, str) and sac_tag.startswith("sacrifice(")) else f"sacrifice({p_sym_check},{sac_pts_int}p)"
         return "brilliant", f"تضحية مدهشة ومحسوبة ({p_sym_check}, {sac_pts_int}p) تحافظ على أفضلية حاسمة.", False, sac_code
 
-    # 9. Great (strictly win% gap, excludes routine recaptures, blunder-punish captures, quiet king shuffles, & already-won positions)
+    # 9. Great (strictly win% gap, excludes routine recaptures, blunder-punish captures, quiet king shuffles in decided positions, & already-won positions)
     has_win_gap = pv_gap_win12 is not None and pv_gap_win12 >= great_gap_win
     pv2_win = (float(win_before) - float(pv_gap_win12)) if pv_gap_win12 is not None else None
     is_already_won_both = bool(pv2_win is not None and float(win_before) >= 92.0 and pv2_win >= 75.0)
+    is_quiet_king_in_decided = bool(
+        is_quiet_king_shuffle
+        and (
+            float(win_before) >= 80.0
+            or float(win_before) <= 20.0
+            or (played_cp_mover is not None and abs(int(played_cp_mover)) >= 300)
+            or (pv2_win is not None and pv2_win >= 65.0)
+        )
+    )
     king_gap_ok = (not is_quiet_king_shuffle) or (pv_gap_win12 is not None and pv_gap_win12 >= 18.0)
     if (
         not is_routine_recapture
         and not is_blunder_punish_capture
         and not is_already_won_both
+        and not is_quiet_king_in_decided
         and king_gap_ok
         and (is_exact_best or is_mate_tie)
         and has_win_gap
@@ -3341,7 +3314,7 @@ def classify_move_v4_with_rule(
         if is_routine_recapture:
             return "best", "استعادة قطعة مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False, "best_recapture"
         if is_mate_tie:
-            m_tag = _format_mate_transition_tag("found_mate", mate_before_white, mate_after_white, False) or "found_mate"
+            m_tag = canonical_mate_tag if (isinstance(canonical_mate_tag, str) and canonical_mate_tag.strip()) else "found_mate"
             return "best", "نقلة مثلى تحافظ على أقصر كش مات إجباري.", False, m_tag
         if is_tb_tie and not is_exact_best:
             return "best", "نقلة مثلى متكافئة وفق جدول النهايات النظري (Tablebase).", False, "tablebase_tie"
@@ -5068,21 +5041,22 @@ def run_analysis(
     sf_path = find_stockfish()
     # Deterministic benchmark execution: single thread (Threads=1), fixed Hash, pure fixed-node budget
     threads = 1 if eff_benchmark_mode else max(2, os.cpu_count() or 2)
-    hash_mb = int(eng_cfg.get("hashMB", 256))
+    bench_cfg = eng_cfg.get("benchmark") if (eff_benchmark_mode and isinstance(eng_cfg.get("benchmark"), dict)) else {}
+    hash_mb = int(bench_cfg.get("hashMB", eng_cfg.get("hashMB", 256)))
     arch = platform.machine() or "unknown"
 
-    p1_nodes = int(eng_cfg.get("pass1Nodes", 750000))
-    p2_nodes = int(eng_cfg.get("pass2Nodes", 2000000))
+    p1_nodes = int(bench_cfg.get("pass1Nodes", eng_cfg.get("pass1Nodes", 750000)))
+    p2_nodes = int(bench_cfg.get("pass2Nodes", eng_cfg.get("pass2Nodes", 2000000)))
     p1_mpv = int(eng_cfg.get("pass1MultiPV", 2))
     p2_mpv = int(eng_cfg.get("pass2MultiPV", 3))
     p1_safety_time = float(eng_cfg.get("pass1SafetyTimeLimit", 4.5))
     p2_safety_time = float(eng_cfg.get("pass2SafetyTimeLimit", 8.5))
-    root_n1 = int(eng_cfg.get("rootNodesPass1", 400000))
+    root_n1 = int(bench_cfg.get("rootNodesPass1", eng_cfg.get("rootNodesPass1", 400000)))
     root_t1 = float(eng_cfg.get("rootSafetyTimeLimitPass1", 3.0))
-    root_n2 = int(eng_cfg.get("rootNodesPass2", 800000))
+    root_n2 = int(bench_cfg.get("rootNodesPass2", eng_cfg.get("rootNodesPass2", 800000)))
     root_t2 = float(eng_cfg.get("rootSafetyTimeLimitPass2", 5.0))
     max_crit = int(eng_cfg.get("maxCriticalMoves", 26))
-    threat_nodes = int(eng_cfg.get("threatNodes", 150000))
+    threat_nodes = int(bench_cfg.get("threatNodes", eng_cfg.get("threatNodes", 150000)))
     threat_time = float(eng_cfg.get("threatSafetyTimeLimit", 1.5))
     decided_cp_thresh = int(eng_cfg.get("decidedSkipCp", 800))
     threat_min_wl = float(eng_cfg.get("threatMinWinLoss", 5.0))
@@ -5423,6 +5397,7 @@ def run_analysis(
                     known_mate_position=(p1_mate_val is not None),
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
+                    count_as_probe=True,
                 )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -5641,6 +5616,7 @@ def run_analysis(
                 already_counted_hanging_sac=already_counted_sac,
                 mate_before_white=before_pos.get("mateWhite"),
                 mate_after_white=after_pos.get("mateWhite"),
+                canonical_mate_tag=wl_res.get("mateTag"),
             )
             if cls == "brilliant":
                 last_hanging_sac_key[color_str] = cur_hanging_key
@@ -5721,19 +5697,7 @@ def run_analysis(
             if is_terminal_mate_played or is_tied_shortest_mate:
                 best_move_uci = mv.uci()
                 best_move_san = san_list[i]
-            mate_detail_tag = (
-                None
-                if is_book_move
-                else (
-                    wl_res.get("mateTag")
-                    or _format_mate_transition_tag(
-                        eff_mate_event,
-                        mb_w_val,
-                        ma_w_val,
-                        delivered_checkmate=is_terminal_mate_played,
-                    )
-                )
-            )
+            mate_detail_tag = None if is_book_move else wl_res.get("mateTag")
             threat_uci = before_pos.get("threatMoveUci")
             threat_san_list = _uci_list_to_san(boards[i + 1], [threat_uci] if threat_uci else [])
             threat_san = threat_san_list[0] if threat_san_list else None
