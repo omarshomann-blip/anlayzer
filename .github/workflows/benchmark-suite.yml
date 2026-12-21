@@ -54,7 +54,7 @@ jobs:
             fi
           done
 
-      - name: Run single reference game + microFens offline (Schema 4.4, rev 407)
+      - name: Run single reference game + microFens offline (Schema 4.4, rev 408)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'full'
@@ -73,7 +73,7 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 407)"
+          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 408)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
@@ -83,6 +83,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         game_id:
           - byrne_fischer_1956
@@ -126,7 +127,7 @@ jobs:
             fi
           done
 
-      - name: Run matrix game offline (Schema 4.4, rev 407)
+      - name: Run matrix game offline (Schema 4.4, rev 408)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'game'
@@ -166,7 +167,7 @@ jobs:
           pip install --no-cache-dir python-chess
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
-      - name: Run 5 isolated microFens offline (Schema 4.4, rev 407)
+      - name: Run 5 isolated microFens offline (Schema 4.4, rev 408)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'micro_fens'
@@ -209,7 +210,7 @@ jobs:
           pattern: bench-part-*
           path: parts
 
-      - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 407)
+      - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 408)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'aggregate'
@@ -228,6 +229,6 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 407)"
+          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 408)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
