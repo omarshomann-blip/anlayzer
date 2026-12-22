@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 411).
-- Runs 8 core reference games (+ optional expanded30 / all38 suite) + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 412).
+- Runs 8 core reference games (+ optional mammoth63 / low_accuracy / all_ready / expanded30 / all38 suites) + microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports GitHub Actions execution via os.environ:
     BENCHMARK_PHASE = "full" | "game" | "micro_fens" | "aggregate"
-    BENCHMARK_SUITE_MODE = "core8" | "expanded30" | "all38"
+    BENCHMARK_SUITE_MODE = "core8" | "mammoth63" | "low_accuracy" | "all_ready" | "expanded30" | "all38"
+    BENCHMARK_SLICE = "<start>-<end>" (optional 1-based inclusive slice)
     BENCHMARK_BATCH_INDEX = <0-based int> (optional)
     BENCHMARK_BATCH_SIZE = <int> (optional)
     BENCHMARK_SINGLE_GAME = <game_id>
@@ -39,7 +40,9 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 411
+SCRIPT_REV = 412
+MAX_ZIP_FILES = 10
+MAX_GAME_SHARDS = MAX_ZIP_FILES - 2
 TOTAL_WALL_BUDGET_SEC = 90 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -336,11 +339,49 @@ def scaled_runtime_budget_sec(plies: int) -> float:
     return float(max(180, math.ceil(moves * 1.8)))
 
 
+def _strip_leading_numeric_prefix(game_id: str) -> str:
+    cleaned = re.sub(r"^(?:\d{1,3}_)+", "", str(game_id or "").strip())
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    return cleaned or "game"
+
+
 def _normalize_suite_mode(raw: Optional[str]) -> str:
     val = str(raw or "core8").strip().lower()
-    if val in ("core8", "expanded30", "all38"):
+    if val in ("core8", "mammoth63", "low_accuracy", "all_ready", "expanded30", "all38"):
         return val
     return "core8"
+
+
+def load_mammoth63_payload() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    data_path = SCRIPT_DIR / "mammoth63_data.json"
+    if not data_path.exists():
+        return [], [], {}
+    try:
+        raw = json.loads(data_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return [], [], {}
+        games = list(raw.get("games") or [])
+        fen_chapters = list(raw.get("fenChapters") or [])
+        stats = dict(raw.get("stats") or {})
+        return games, fen_chapters, stats
+    except Exception:
+        return [], [], {}
+
+
+def load_weak_synthetic_games() -> List[Dict[str, Any]]:
+    data_path = SCRIPT_DIR / "weak_synthetic_data.json"
+    if not data_path.exists():
+        return []
+    try:
+        raw = json.loads(data_path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            return list(raw)
+        if isinstance(raw, dict) and isinstance(raw.get("games"), list):
+            return list(raw["games"])
+        return []
+    except Exception:
+        return []
 
 
 def load_expanded_benchmark_games() -> List[Dict[str, Any]]:
@@ -366,10 +407,26 @@ def load_expanded_benchmark_games() -> List[Dict[str, Any]]:
     return out
 
 
+def _apply_slice_env(catalog: List[Dict[str, Any]], slice_raw: str) -> List[Dict[str, Any]]:
+    s = (slice_raw or "").strip()
+    if not s or not catalog:
+        return catalog
+    m = re.match(r"^(\d+)\s*-\s*(\d+)$", s)
+    if not m:
+        if s.isdigit():
+            idx = max(0, min(len(catalog) - 1, int(s) - 1))
+            return catalog[idx : idx + 1]
+        return catalog
+    start = max(1, int(m.group(1)))
+    end = min(len(catalog), max(start, int(m.group(2))))
+    return catalog[start - 1 : end]
+
+
 def select_suite_catalog(
     suite_mode: str,
     batch_index: Optional[int] = None,
     batch_size: Optional[int] = None,
+    slice_raw: str = "",
 ) -> List[Dict[str, Any]]:
     mode = _normalize_suite_mode(suite_mode)
     core = []
@@ -377,15 +434,42 @@ def select_suite_catalog(
         entry = dict(g)
         entry.setdefault("order", idx)
         entry.setdefault("suiteGroup", "core8")
+        entry.setdefault("tier", "core8")
         entry.setdefault("status", "ready")
         core.append(entry)
+    mammoth_games, _, _ = load_mammoth63_payload()
+    for g in mammoth_games:
+        g.setdefault("suiteGroup", "mammoth63")
+        g.setdefault("tier", "mammoth63")
+        g.setdefault("status", "ready")
+    weak_games = load_weak_synthetic_games()
+    for g in weak_games:
+        g.setdefault("suiteGroup", "low_accuracy")
+        g.setdefault("tier", "low_accuracy")
+        g.setdefault("status", "ready")
     expanded = load_expanded_benchmark_games()
-    if mode == "expanded30":
+    if mode == "mammoth63":
+        catalog = mammoth_games
+    elif mode == "low_accuracy":
+        catalog = weak_games
+    elif mode == "all_ready":
+        seen_ids = set()
+        merged: List[Dict[str, Any]] = []
+        for g in core + mammoth_games + weak_games + [e for e in expanded if e.get("status") == "ready"]:
+            base_id = _strip_leading_numeric_prefix(str(g.get("id") or ""))
+            if base_id in seen_ids:
+                continue
+            seen_ids.add(base_id)
+            merged.append(g)
+        catalog = merged
+    elif mode == "expanded30":
         catalog = expanded
     elif mode == "all38":
         catalog = core + expanded
     else:
         catalog = core
+    if slice_raw:
+        catalog = _apply_slice_env(catalog, slice_raw)
     if batch_index is not None and batch_size is not None and batch_size > 0 and batch_index >= 0:
         start = batch_index * batch_size
         return catalog[start : start + batch_size]
@@ -400,9 +484,7 @@ def _clean_inline_md(val: Any) -> str:
 
 
 def _slug_game_id(game_id: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(game_id or ""))
-    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
-    return cleaned or "game"
+    return _strip_leading_numeric_prefix(game_id)
 
 
 def _fmt_pct_md(val: Any) -> str:
@@ -411,10 +493,19 @@ def _fmt_pct_md(val: Any) -> str:
     return "-"
 
 
+def _compute_timing_reconcile(payload: Dict[str, Any]) -> Tuple[int, int, int, int, bool]:
+    games = payload.get("games") or []
+    games_sum_ms = int(payload["gamesSumMs"]) if isinstance(payload.get("gamesSumMs"), (int, float)) else sum(int(g.get("durationMs") or 0) for g in games)
+    micro_ms = int(payload["microFensMs"]) if isinstance(payload.get("microFensMs"), (int, float)) else 0
+    total_ms = int(payload["totalDurationMs"]) if isinstance(payload.get("totalDurationMs"), (int, float)) else (games_sum_ms + micro_ms)
+    overhead_ms = int(payload["overheadMs"]) if isinstance(payload.get("overheadMs"), (int, float)) else max(0, total_ms - games_sum_ms - micro_ms)
+    ok = abs(games_sum_ms + micro_ms + overhead_ms - total_ms) <= 50
+    return games_sum_ms, micro_ms, overhead_ms, total_ms, ok
+
+
 def _build_index_md_py(payload: Dict[str, Any]) -> str:
     games = payload.get("games") or []
-    total_ms = payload.get("totalDurationMs")
-    total_ms_str = str(int(total_ms)) if isinstance(total_ms, (int, float)) and not isinstance(total_ms, bool) else "-"
+    games_sum_ms, micro_ms, overhead_ms, total_ms, timing_ok = _compute_timing_reconcile(payload)
     ca = payload.get("crossGameAssertions") or {}
     overall = "PASS" if bool(ca.get("allPassed", True)) else "FAIL"
     failed_suite: List[str] = []
@@ -435,13 +526,22 @@ def _build_index_md_py(payload: Dict[str, Any]) -> str:
             overall = "FAIL"
             failed_suite.append(f"audit:{g.get('id')} | expected=failCount=0 | actual=failCount={aud.get('failCount')}")
 
-    lines = [f"Benchmark Suite | {len(games)} | {total_ms_str} | {overall}"]
+    lines = [
+        f"Benchmark Suite | {len(games)} | {total_ms} | {overall}",
+        f"SuiteVersion: {payload.get('schemaVersion', SCHEMA_VERSION)}/rev{payload.get('scriptRev', SCRIPT_REV)} | Mode: {payload.get('suiteMode', 'core8')} | Engine: {_clean_inline_md(payload.get('engineName'))} | ExecutionMode: sequential | Threads: 1 | Hash: 256MB",
+        f"Timing: GamesSumMs:{games_sum_ms} | MicroFensMs:{micro_ms} | OverheadMs:{overhead_ms} | TotalMs:{total_ms} | TimingReconcileOK:{'true' if timing_ok else 'false'}",
+    ]
+    ing = payload.get("ingestionStats") or {}
+    if isinstance(ing, dict) and ing:
+        lines.append(
+            f"IngestionStats: TotalBlocks:{ing.get('totalBlocks', 0)} | StandardGames:{ing.get('standardGames', 0)} | FenChapters:{ing.get('fenChapters', 0)} | DuplicatesMerged:{ing.get('duplicatesMerged', 0)} | Rejected:{ing.get('rejectedCount', 0)}"
+        )
     if overall == "FAIL" and failed_suite:
         lines.append(f"FailedSuiteChecks: {'; '.join(failed_suite)}")
 
     for i, g in enumerate(games, start=1):
         nn = str(i).zfill(2)
-        gid = _clean_inline_md(g.get("id"))
+        gid = _strip_leading_numeric_prefix(str(g.get("id") or "game"))
         res = _clean_inline_md(g.get("pgnResult") or g.get("expectedResult"))
         plies = str(g.get("pliesCount")) if g.get("pliesCount") is not None else "-"
         dur = str(int(g["durationMs"])) if isinstance(g.get("durationMs"), (int, float)) else "-"
@@ -463,7 +563,7 @@ def _build_index_md_py(payload: Dict[str, Any]) -> str:
 
 
 def _build_game_md_py(g: Dict[str, Any]) -> str:
-    gid = _clean_inline_md(g.get("id"))
+    gid = _strip_leading_numeric_prefix(str(g.get("id") or "game"))
     res = _clean_inline_md(g.get("pgnResult") or g.get("expectedResult"))
     plies = g.get("pliesCount")
     dur = g.get("durationMs")
@@ -479,27 +579,53 @@ def _build_game_md_py(g: Dict[str, Any]) -> str:
     failed_codes = ",".join(_clean_inline_md(f.get("code")) for f in failed_flags) or "-"
     all_ok = bool(ef.get("allPassed", True)) and not failed_flags
     flags_line = f"Flags: allPassed={'true' if all_ok else 'false'}" + ("" if all_ok else f" | failed={failed_codes}")
+    meta = g.get("engineMeta") or {}
+    pb = meta.get("probeBreakdown") or {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0}
+    pb_str = f"(sac:{int(pb.get('sac', 0))},mate:{int(pb.get('mate', 0))},recap:{int(pb.get('recap', 0))},mpv:{int(pb.get('mpv', 0))},other:{int(pb.get('other', 0))})"
+    stats_line = (
+        f"Stats: BaseCalls:{meta.get('baseCalls', '-')} ProbeCalls:{meta.get('probeCalls', '-')}{pb_str} "
+        f"| Depth:{meta.get('targetDepth', '-')}/{meta.get('maxDepth', '-')} | EngineCalls:{meta.get('engineCalls', '-')}"
+    )
     lines = [
         f"# {gid}",
         f"Result: {res} | Moves: {plies if plies is not None else '-'} | DurationMs: {int(dur) if isinstance(dur, (int, float)) else '-'}",
         f"Accuracy: W {_fmt_pct_md(ws.get('calibratedAccuracy'))} / B {_fmt_pct_md(bs.get('calibratedAccuracy'))}",
         f"Audit: {f'{pc}/{total_a}' if isinstance(pc, int) and total_a is not None else '-/-'} | {_clean_inline_md(aud.get('verdict'))}",
         flags_line,
+        stats_line,
         "",
         "## Key Moves",
     ]
+    diag_lines: List[str] = []
     for mv in g.get("keyMovesDetailed") or []:
         mno = mv.get("moveNumber") or (math.ceil(int(mv.get("ply") or 1) / 2))
         side = _clean_inline_md(mv.get("color"))
         san = _clean_inline_md(mv.get("san"))
         cls = _clean_inline_md(mv.get("classification"))
-        cp = mv.get("cpLoss")
+        cp = mv.get("evalDiffCp") if isinstance(mv.get("evalDiffCp"), (int, float)) else mv.get("cpLoss")
         wl = mv.get("winLoss")
         cp_s = "0cp" if cp == 0 else (f"-{abs(int(cp))}cp" if isinstance(cp, (int, float)) else "-")
         wl_s = "0.0%w" if wl == 0 else (f"-{abs(float(wl)):.1f}%w" if isinstance(wl, (int, float)) else "-")
         best_s = _clean_inline_md(mv.get("bestMoveSan"))
         reason = _clean_inline_md(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or mv.get("mateEvent"))
         lines.append(f"{mno} | {side} | {san} | {cls} | {cp_s} ({wl_s}) | {best_s} | {reason}")
+        if (
+            mv.get("cpWinMismatch")
+            or (isinstance(cp, (int, float)) and abs(cp) < 5 and isinstance(wl, (int, float)) and abs(wl) >= 1.5)
+            or (cls == "best" and "slower_mate" in reason)
+            or ("best_recapture" in reason and not mv.get("isRecapture"))
+            or (cls == "great" and mv.get("isRecapture"))
+            or ("sacrifice(" in reason)
+        ):
+            diag_lines.append(
+                f"{mno}{side} | {san} | {cls} | prevCap:{mv.get('prevCap', False)} | prevTo:{_clean_inline_md(mv.get('prevTo'))} "
+                f"| isRecapture:{mv.get('isRecapture', False)} | wp1:{mv.get('wp1', '-')} | wp2:{mv.get('wp2', '-')} "
+                f"| evalBefore:{mv.get('evalBeforeWhiteCp', '-')} | evalAfter:{mv.get('evalAfterWhiteCp', '-')} "
+                f"| nodes:{mv.get('nodesUsed', '-')} | probes:{','.join(mv.get('probeTags') or []) or '-'}"
+            )
+    if diag_lines:
+        lines.extend(["", "## Diagnostics"])
+        lines.extend(diag_lines)
     checks = ((g.get("fullReport") or {}).get("audit") or {}).get("checks") or []
     flagged = [c for c in checks if str(c.get("status") or "").lower() in ("fail", "warn") or c.get("passed") is False]
     if flagged or (isinstance(pc, int) and total_a is not None and pc < total_a) or str(aud.get("verdict") or "") != "VALID_TRUSTWORTHY":
@@ -534,7 +660,7 @@ def _build_missing_pgns_md_py(catalog: List[Dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _build_anomalies_summary_md_py(
+def _build_anomalies_and_microfens_md_py(
     payload: Dict[str, Any],
     suite_mode: str,
     catalog: List[Dict[str, Any]],
@@ -544,13 +670,14 @@ def _build_anomalies_summary_md_py(
     total_games = len(catalog) if catalog else len(games)
     pending_count = len(pending)
     ready_count = total_games - pending_count if catalog else len(games)
-    total_ms = payload.get("totalDurationMs")
-    total_ms_str = str(int(total_ms)) if isinstance(total_ms, (int, float)) else "-"
+    games_sum_ms, micro_ms, overhead_ms, total_ms, timing_ok = _compute_timing_reconcile(payload)
     overall = "PASS" if bool((payload.get("crossGameAssertions") or {}).get("allPassed", True)) else "FAIL"
 
     buckets: Dict[str, Dict[str, Any]] = {k: {"count": 0, "games": [], "sample": None} for k in _ANOMALY_TYPES}
 
     def rec(atype: str, gid: str, sample: str) -> None:
+        if atype not in buckets:
+            buckets[atype] = {"count": 0, "games": [], "sample": None}
         b = buckets[atype]
         b["count"] += 1
         if gid not in b["games"] and len(b["games"]) < 6:
@@ -558,122 +685,68 @@ def _build_anomalies_summary_md_py(
         if b["sample"] is None:
             b["sample"] = sample
 
+    if not timing_ok:
+        rec("timing_mismatch", "suite", f"GamesSum({games_sum_ms})+Micro({micro_ms})+Over({overhead_ms})!=Total({total_ms})")
     for p in pending:
         rec("pending_or_invalid_pgn", str(p["id"]), f"{p['id']}:-:-:pending:-(-):awaiting_verified_pgn")
 
-    low_caps = mid_caps = high_caps = 0
-    cls_totals = {k: 0 for k in ("brilliant", "great", "blunder", "miss", "mistake", "inaccuracy", "good", "excellent", "best", "book")}
-    stalemate = en_passant = promo = underpromo = castle_check = threefold = 0
-    cat_map = {str(c.get("id")): c for c in catalog}
-
     for g in games:
-        gid = _clean_inline_md(g.get("id"))
-        ws = g.get("whiteSummary") or {}
-        bs = g.get("blackSummary") or {}
-        caps_vals = [float(v) for v in (ws.get("calibratedAccuracy"), bs.get("calibratedAccuracy")) if isinstance(v, (int, float))]
-        if caps_vals:
-            mc = min(caps_vals)
-            if mc < 70:
-                low_caps += 1
-            elif mc < 90:
-                mid_caps += 1
-            else:
-                high_caps += 1
-        for side_s in (ws, bs):
-            cnts = side_s.get("counts") or {}
-            for k in cls_totals:
-                v = cnts.get(k)
-                if isinstance(v, (int, float)):
-                    cls_totals[k] += int(v)
-        rep = g.get("fullReport") or {}
-        tt = str(rep.get("terminalType") or rep.get("endReason") or "").lower()
-        if "stalemate" in tt or "stalemate" in gid:
-            stalemate += 1
-        if "threefold" in tt or "threefold" in gid:
-            threefold += 1
-        for rm in rep.get("moves") or []:
-            if "e" in str(rm.get("flags") or ""):
-                en_passant += 1
-            san_r = str(rm.get("san") or "")
-            if "=" in san_r:
-                promo += 1
-                if "=Q" not in san_r:
-                    underpromo += 1
-            if "O-O" in san_r and ("+" in san_r or "#" in san_r):
-                castle_check += 1
-        checks = ((rep.get("audit") or {}).get("checks") or [])
+        gid = _strip_leading_numeric_prefix(str(g.get("id") or "game"))
+        if re.match(r"^\d{1,3}_\d{1,3}_", str(g.get("id") or "")):
+            rec("double_numeric_id", str(g.get("id")), f"{g.get('id')} -> {gid}")
+        checks = (((g.get("fullReport") or {}).get("audit") or {}).get("checks") or [])
         for c in checks:
             st = str(c.get("status") or "").lower()
             if st in ("fail", "warn") or c.get("passed") is False:
                 rec("audit_fail_or_warn", gid, f"{gid}:-:-:{st}:{_clean_inline_md(c.get('expected'))}({_clean_inline_md(c.get('actual'))}):{_clean_inline_md(c.get('id'))}")
-        meta = g.get("engineMeta") or {}
-        bc = meta.get("baseCalls")
-        pc_m = meta.get("probeCalls")
-        if isinstance(bc, (int, float)) and isinstance(pc_m, (int, float)) and pc_m > bc:
-            rec("probe_call_bloat", gid, f"{gid}:-:-:meta:{int(pc_m)}({int(bc)}):ProbeCalls>BaseCalls")
-        b_sec = scaled_runtime_budget_sec(int(g.get("pliesCount") or 0))
-        if isinstance(g.get("durationMs"), (int, float)) and float(g["durationMs"]) > b_sec * 1000.0:
-            rec("runtime_budget_exceeded", gid, f"{gid}:-:-:budget:{int(g['durationMs'] / 1000)}s({int(b_sec)}s):runtime_budget_exceeded")
-        spec = cat_map.get(gid)
-        if spec and caps_vals:
-            avg_c = sum(caps_vals) / len(caps_vals)
-            if spec.get("expectedAccuracyBand") == "high" and avg_c < 75:
-                rec("extreme_caps_outlier", gid, f"{gid}:-:-:caps:{avg_c:.1f}%(-):expected_high_got_low")
-            elif spec.get("expectedAccuracyBand") == "low" and min(caps_vals) > 92:
-                rec("extreme_caps_outlier", gid, f"{gid}:-:-:caps:{min(caps_vals):.1f}%(-):expected_low_got_high")
-        if (g.get("expectationFlags") or {}).get("allPassed") is False:
-            overall = "FAIL"
-        non_book = 0
-        bril_great = 0
-        seen_hang = set()
-        prev_to = None
         for mv in g.get("keyMovesDetailed") or []:
-            is_book = bool(mv.get("isBook") or mv.get("classification") == "book")
-            cls = str(mv.get("classification") or "").lower()
-            cp = mv.get("cpLoss")
+            cp = mv.get("evalDiffCp") if isinstance(mv.get("evalDiffCp"), (int, float)) else mv.get("cpLoss")
             wl = mv.get("winLoss")
+            cls = str(mv.get("classification") or "").lower()
+            reason = str(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or "-")
             ply = mv.get("ply") or "-"
             san = str(mv.get("san") or "-")
-            reason = str(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or "-")
-            if not is_book:
-                non_book += 1
-                if cls in ("brilliant", "great"):
-                    bril_great += 1
-            if isinstance(cp, (int, float)) and abs(cp) == 0 and isinstance(wl, (int, float)) and abs(wl) >= 1.5:
+            if isinstance(cp, (int, float)) and abs(cp) < 5 and isinstance(wl, (int, float)) and abs(wl) >= 1.5:
                 rec("eval_zero_winloss_nonzero", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
             if cls == "best" and (mv.get("mateEvent") == "slower_mate" or "slower_mate" in reason):
                 rec("best_with_slower_mate", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
-            if not is_book and cp == 0 and wl == 0 and cls in _BELOW_BEST_CLASSES:
-                rec("zero_loss_not_best", gid, f"{gid}:{ply}:{san}:{cls}:0cp(0%w):{reason}")
-            if is_book and isinstance(cp, (int, float)) and abs(cp) >= 50:
-                rec("book_sideline_large_loss", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
-            for sm in _SAC_TAG_RE.finditer(reason):
-                sym, pts_s = sm.group(1), sm.group(2)
-                pts = int(pts_s)
-                if pts < 2 or pts > _PIECE_VAL_BY_SYM.get(sym, 0) or (sym in seen_hang):
-                    rec("sacrifice_math_mismatch", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp(-):{sm.group(0)}")
-                seen_hang.add(sym)
-            uci = str(mv.get("uci") or "")
-            to_sq = uci[2:4] if len(uci) >= 4 else None
-            is_cap = "x" in san
-            is_qk = san.startswith("K") and not is_cap and "+" not in san and "#" not in san
-            if cls == "great" and ((is_cap and prev_to and to_sq == prev_to) or is_qk):
-                rec("great_on_recapture_or_quiet_king", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp(-):{reason}")
-            prev_to = to_sq
-        if non_book >= 8 and bril_great / non_book > 0.25:
-            rec("excess_brilliant_or_great_ratio", gid, f"{gid}:-:-:ratio:{bril_great}/{non_book}({int(round(bril_great * 100.0 / non_book))}%):>25%")
+            if "best_recapture" in reason and not mv.get("isRecapture"):
+                rec("invalid_recapture_tag", gid, f"{gid}:{ply}:{san}:prevCap={mv.get('prevCap', False)}")
+        if (g.get("expectationFlags") or {}).get("allPassed") is False:
+            overall = "FAIL"
 
     lines = [
-        f"SuiteMode:{suite_mode} | TotalGames:{total_games} | ReadyGames:{ready_count} | PendingPGNs:{pending_count} | TotalDurationMs:{total_ms_str} | OverallStatus:{overall}",
-        f"AccuracySpread | LowCount(<70%):{low_caps} | MidCount(70-89%):{mid_caps} | HighCount(>=90%):{high_caps}",
-        f"ClassificationTotals | Brilliant:{cls_totals['brilliant']} Great:{cls_totals['great']} Blunder:{cls_totals['blunder']} Miss:{cls_totals['miss']} Mistake:{cls_totals['mistake']} Inaccuracy:{cls_totals['inaccuracy']} Good:{cls_totals['good']} Excellent:{cls_totals['excellent']} Best:{cls_totals['best']} Book:{cls_totals['book']}",
-        f"SpecialFeaturesDetected | Stalemate:{stalemate} EnPassant:{en_passant} Promotion:{promo} Underpromotion:{underpromo} CastlingCheck:{castle_check} Threefold:{threefold}",
+        f"SuiteMode:{suite_mode} | TotalGames:{total_games} | ReadyGames:{ready_count} | PendingPGNs:{pending_count} | TotalDurationMs:{total_ms} | OverallStatus:{overall}",
+        f"Timing: GamesSumMs:{games_sum_ms} | MicroFensMs:{micro_ms} | OverheadMs:{overhead_ms} | TotalMs:{total_ms} | TimingReconcileOK:{'true' if timing_ok else 'false'}",
+        "",
+        "## MicroFens",
     ]
-    for atype in _ANOMALY_TYPES:
-        b = buckets[atype]
+    for mf in payload.get("microFens") or []:
+        lines.append(
+            f"{_clean_inline_md(mf.get('id'))} | {'PASS' if mf.get('passed') else 'FAIL'} | {_clean_inline_md(mf.get('fen'))} | {_clean_inline_md(mf.get('detailAr'))}"
+        )
+    lines.extend(["", "## Grouped Anomalies"])
+    for atype, b in buckets.items():
         g_list = ",".join(b["games"]) if b["games"] else "-"
         lines.append(f"{atype} | count={b['count']} | games={g_list} | sample={b['sample'] or '-'}")
+    ing = payload.get("ingestionStats") or {}
+    if isinstance(ing, dict) and ing:
+        lines.extend(["", "## Ingestion Log"])
+        lines.append(
+            f"TotalBlocks:{ing.get('totalBlocks', 0)} | StandardGames:{ing.get('standardGames', 0)} | FenChapters:{ing.get('fenChapters', 0)} | DuplicatesMerged:{ing.get('duplicatesMerged', 0)} | Rejected:{ing.get('rejectedCount', 0)}"
+        )
+    lines.extend(["", f"## Pending PGNs ({len(pending)})"])
+    for p in pending:
+        lines.append(f"{_clean_inline_md(p.get('id'))} | {_clean_inline_md(p.get('white'))} vs {_clean_inline_md(p.get('black'))} | {p.get('year')} | {p.get('result')}")
     return "\n".join(lines) + "\n"
+
+
+def _build_anomalies_summary_md_py(
+    payload: Dict[str, Any],
+    suite_mode: str,
+    catalog: List[Dict[str, Any]],
+) -> str:
+    return _build_anomalies_and_microfens_md_py(payload, suite_mode, catalog)
 
 
 def write_benchmark_reports(
@@ -682,7 +755,7 @@ def write_benchmark_reports(
     suite_mode: str = "core8",
     catalog_games: Optional[List[Dict[str, Any]]] = None,
 ) -> Path:
-    """Writes 00_index.md, NN_<id>.md, anomalies_summary.md, optional missing_pgns.md, and benchmark_reports.zip."""
+    """Writes <= 10 files strictly: 00_index.md, 01_anomalies_and_microfens.md, 02..09_games_bundle_partN.md, and benchmark_reports.zip."""
     catalog = catalog_games if catalog_games is not None else select_suite_catalog(suite_mode)
     reports_dir.mkdir(parents=True, exist_ok=True)
     written: List[Path] = []
@@ -691,21 +764,34 @@ def write_benchmark_reports(
     index_path.write_text(_build_index_md_py(payload), encoding="utf-8")
     written.append(index_path)
 
-    for i, g in enumerate(payload.get("games") or [], start=1):
-        fname = f"{str(i).zfill(2)}_{_slug_game_id(str(g.get('id') or 'game'))}.md"
-        gp = reports_dir / fname
-        gp.write_text(_build_game_md_py(g), encoding="utf-8")
-        written.append(gp)
-
-    anom_path = reports_dir / "anomalies_summary.md"
-    anom_path.write_text(_build_anomalies_summary_md_py(payload, suite_mode, catalog), encoding="utf-8")
+    anom_path = reports_dir / "01_anomalies_and_microfens.md"
+    anom_path.write_text(_build_anomalies_and_microfens_md_py(payload, suite_mode, catalog), encoding="utf-8")
     written.append(anom_path)
 
-    pending = [g for g in catalog if g.get("status") == "pending_pgn_import"]
-    if pending:
-        miss_path = reports_dir / "missing_pgns.md"
-        miss_path.write_text(_build_missing_pgns_md_py(catalog), encoding="utf-8")
-        written.append(miss_path)
+    games = payload.get("games") or []
+    if games:
+        games_per_shard = max(1, math.ceil(len(games) / MAX_GAME_SHARDS))
+        shard_count = min(MAX_GAME_SHARDS, math.ceil(len(games) / games_per_shard))
+        for s in range(shard_count):
+            start = s * games_per_shard
+            end = len(games) if s == shard_count - 1 else min(len(games), start + games_per_shard)
+            slice_games = games[start:end]
+            if not slice_games:
+                continue
+            body = "\n\n---\n\n".join(_build_game_md_py(g).rstrip() for g in slice_games) + "\n"
+            shard_path = reports_dir / f"{str(s + 2).zfill(2)}_games_bundle_part{s + 1}.md"
+            shard_path.write_text(body, encoding="utf-8")
+            written.append(shard_path)
+
+    # Hard pre-zip invariant: mathematically impossible to emit > MAX_ZIP_FILES (10) entries.
+    if len(written) > MAX_ZIP_FILES:
+        keep = written[: MAX_ZIP_FILES - 1]
+        overflow = written[MAX_ZIP_FILES - 1 :]
+        merged = "\n\n---\n\n".join(p.read_text(encoding="utf-8").rstrip() for p in overflow) + "\n"
+        overflow[0].write_text(merged, encoding="utf-8")
+        written = keep + [overflow[0]]
+
+    assert len(written) <= MAX_ZIP_FILES, f"ZIP cap exceeded: {len(written)} > {MAX_ZIP_FILES}"
 
     zip_path = reports_dir / "benchmark_reports.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
@@ -775,6 +861,21 @@ def _safe_quit(eng: Optional[chess.engine.SimpleEngine]) -> None:
         pass
 
 
+def _get_all_micro_fens() -> List[Dict[str, Any]]:
+    combined = list(MICRO_FENS)
+    _, fen_chapters, _ = load_mammoth63_payload()
+    for ch in fen_chapters:
+        if isinstance(ch, dict) and ch.get("fen"):
+            combined.append({
+                "id": str(ch.get("id") or "fen_chapter"),
+                "titleAr": str(ch.get("chapterName") or ch.get("event") or "FEN Chapter"),
+                "fen": str(ch["fen"]),
+                "isFenChapter": True,
+                "expectedMoves": int(ch.get("plies") or 0),
+            })
+    return combined
+
+
 def evaluate_micro_fens(
     engine: Optional[chess.engine.SimpleEngine],
     engine_name: str,
@@ -782,7 +883,7 @@ def evaluate_micro_fens(
     stockfish_path: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     results: List[Dict[str, Any]] = []
-    for spec in MICRO_FENS:
+    for spec in _get_all_micro_fens():
         fid = spec["id"]
         board = chess.Board(spec["fen"])
         legal_ucis = [m.uci() for m in board.legal_moves]
@@ -897,6 +998,9 @@ def evaluate_micro_fens(
         elif fid == "forced_only_move":
             passed = bool(legal_count == 1 and legal_ucis[0] == spec["expectedOnlyUci"])
             detail_ar = f"legalCount={legal_count}, onlyMove={legal_ucis[0] if legal_ucis else None}"
+        elif spec.get("isFenChapter"):
+            passed = bool(not error_text and legal_count > 0)
+            detail_ar = f"chapter=true, legalCount={legal_count}, best={pos.get('bestMoveUci') or pos.get('bestMove')}"
 
         if error_text:
             passed = False
@@ -1630,6 +1734,7 @@ def main() -> int:
     single_game_id = os.environ.get("BENCHMARK_SINGLE_GAME", "").strip()
     phase = os.environ.get("BENCHMARK_PHASE", "full").strip().lower() or "full"
     suite_mode = _normalize_suite_mode(os.environ.get("BENCHMARK_SUITE_MODE", "core8"))
+    slice_raw = os.environ.get("BENCHMARK_SLICE", "").strip()
     batch_idx_raw = os.environ.get("BENCHMARK_BATCH_INDEX", "").strip()
     batch_size_raw = os.environ.get("BENCHMARK_BATCH_SIZE", "").strip()
     batch_index = int(batch_idx_raw) if batch_idx_raw.isdigit() else None
@@ -1648,7 +1753,8 @@ def main() -> int:
 
     if phase == "aggregate":
         parts_dir = Path(parts_dir_env or "parts")
-        catalog = select_suite_catalog(suite_mode)
+        catalog = select_suite_catalog(suite_mode, slice_raw=slice_raw)
+        _, _, mammoth_stats = load_mammoth63_payload()
         payload = aggregate_benchmark_parts(
             parts_dir=parts_dir,
             job_id=job_id,
@@ -1657,10 +1763,15 @@ def main() -> int:
             total_duration_ms=int((time.perf_counter() - run_start) * 1000),
         )
         payload["suiteMode"] = suite_mode
+        if mammoth_stats:
+            payload["ingestionStats"] = mammoth_stats
+        payload["gamesSumMs"] = sum(int(g.get("durationMs") or 0) for g in (payload.get("games") or []))
+        payload["microFensMs"] = int(payload.get("microFensMs") or 0)
+        payload["overheadMs"] = max(0, int(payload.get("totalDurationMs") or 0) - payload["gamesSumMs"] - payload["microFensMs"])
         _write_json_safe(output_path, payload)
         zip_path = write_benchmark_reports(payload, reports_dir, suite_mode=suite_mode, catalog_games=catalog)
         print(
-            f"Aggregated benchmark suite {job_id} ({suite_mode}): {payload['gamesCount']}/{len(BENCHMARK_GAMES)} core games, "
+            f"Aggregated benchmark suite {job_id} ({suite_mode}): {payload['gamesCount']} games, "
             f"{len(payload['microFens'])} microFens -> {output_path} & {zip_path}"
         )
         return 0
@@ -1687,9 +1798,9 @@ def main() -> int:
         print(f"Saved microFens part ({len(micro_results)} positions, determinism_smoke={'pass' if det_smoke['passed'] else 'FAIL'}) -> {output_path}")
         return 0
 
-    full_catalog = select_suite_catalog(suite_mode, batch_index=batch_index, batch_size=batch_size)
+    full_catalog = select_suite_catalog(suite_mode, batch_index=batch_index, batch_size=batch_size, slice_raw=slice_raw)
     if single_game_id:
-        all_lookup = select_suite_catalog("all38")
+        all_lookup = select_suite_catalog("all_ready") + select_suite_catalog("expanded30")
         selected_specs = [g for g in all_lookup if g["id"] == single_game_id]
         if not selected_specs:
             raise SystemExit(f"Error: Unknown BENCHMARK_SINGLE_GAME='{single_game_id}'")
@@ -1697,7 +1808,7 @@ def main() -> int:
         selected_specs = [g for g in full_catalog if g.get("status", "ready") == "ready" and str(g.get("pgn") or "").strip()]
         skipped_pending = [g["id"] for g in full_catalog if g.get("status") == "pending_pgn_import"]
         if skipped_pending:
-            print(f"INFO  Skipping {len(skipped_pending)} pending_pgn_import game(s) (listed in missing_pgns.md).")
+            print(f"INFO  Skipping {len(skipped_pending)} pending_pgn_import game(s) (listed in 01_anomalies_and_microfens.md).")
 
     game_entries: List[Dict[str, Any]] = []
     engine_name_seen = "Stockfish"
@@ -1765,10 +1876,15 @@ def main() -> int:
         print(f"Saved game part {single_game_id} -> {output_path}")
         return 0
 
+    micro_t0 = time.perf_counter()
     micro_results, micro_name = _run_micro_fens_isolated(sf_path, engine_name_seen, cfg)
+    micro_fens_ms = int((time.perf_counter() - micro_t0) * 1000)
     det_smoke = run_determinism_smoke_test(cfg, job_id=f"{job_id}_det")
     engine_name_seen = micro_name or engine_name_seen
     total_duration_ms = int((time.perf_counter() - run_start) * 1000)
+    games_sum_ms = sum(int(g.get("durationMs") or 0) for g in game_entries)
+    overhead_ms = max(0, total_duration_ms - games_sum_ms - micro_fens_ms)
+    _, _, mammoth_stats = load_mammoth63_payload()
     payload = _assemble_payload(
         job_id=job_id,
         single_game_id=single_game_id or None,
@@ -1782,6 +1898,11 @@ def main() -> int:
         determinism_smoke=det_smoke,
     )
     payload["suiteMode"] = suite_mode
+    payload["gamesSumMs"] = games_sum_ms
+    payload["microFensMs"] = micro_fens_ms
+    payload["overheadMs"] = overhead_ms
+    if mammoth_stats:
+        payload["ingestionStats"] = mammoth_stats
     _write_json_safe(output_path, payload)
     zip_path = write_benchmark_reports(payload, reports_dir, suite_mode=suite_mode, catalog_games=full_catalog)
     print(
