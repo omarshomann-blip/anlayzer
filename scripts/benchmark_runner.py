@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 410).
-- Runs 8 reference games + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 411).
+- Runs 8 core reference games (+ optional expanded30 / all38 suite) + 5 microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
-- Supports parallel GitHub Actions execution via os.environ:
+- Supports GitHub Actions execution via os.environ:
     BENCHMARK_PHASE = "full" | "game" | "micro_fens" | "aggregate"
+    BENCHMARK_SUITE_MODE = "core8" | "expanded30" | "all38"
+    BENCHMARK_BATCH_INDEX = <0-based int> (optional)
+    BENCHMARK_BATCH_SIZE = <int> (optional)
     BENCHMARK_SINGLE_GAME = <game_id>
     BENCHMARK_OUTPUT_PATH = <path>
     BENCHMARK_PARTS_DIR = <dir>
@@ -21,6 +24,7 @@ import os
 import re
 import sys
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,8 +39,8 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 410
-TOTAL_WALL_BUDGET_SEC = 25 * 60
+SCRIPT_REV = 411
+TOTAL_WALL_BUDGET_SEC = 90 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
 MICRO_FEN_NODES = 150000
@@ -215,6 +219,499 @@ BENCHMARK_GAMES: List[Dict[str, Any]] = [
         ),
     },
 ]
+
+
+def _pending_expanded_game(
+    order: int,
+    gid: str,
+    white: str,
+    black: str,
+    event: str,
+    year: int,
+    result: str,
+    category: str,
+    expected_accuracy_band: str,
+    target_checks: List[str],
+    expected_plies: int = 0,
+) -> Dict[str, Any]:
+    return {
+        "order": order,
+        "id": gid,
+        "suiteGroup": "expanded30",
+        "titleAr": f"{white} ضد {black} ({year})",
+        "categoryAr": category,
+        "category": category,
+        "expectedAccuracyBand": expected_accuracy_band,
+        "targetChecks": list(target_checks),
+        "event": event,
+        "year": year,
+        "white": white,
+        "black": black,
+        "result": result,
+        "expectedResult": result,
+        "expectedPlies": expected_plies,
+        "pgn": "",
+        "status": "pending_pgn_import",
+    }
+
+
+EXPANDED_BENCHMARK_GAMES: List[Dict[str, Any]] = [
+    _pending_expanded_game(9, "09_fischer_spassky_1972_g6", "Fischer", "Spassky", "1972 WCC Game 6, Reykjavik", 1972, "1-0", "positional_high", "high", ["quiet_moves", "high_caps", "no_false_great"], 81),
+    _pending_expanded_game(10, "10_karpov_unzicker_1974", "Karpov", "Unzicker", "1974 Nice Olympiad", 1974, "1-0", "positional_high", "high", ["quiet_moves", "positional_squeeze", "excellent_vs_good"], 87),
+    _pending_expanded_game(11, "11_rubinstein_lasker_1909", "Rubinstein", "Emanuel Lasker", "1909 St. Petersburg", 1909, "1-0", "endgame_high", "high", ["rook_endgame", "quiet_conversion", "technical_precision"], 79),
+    _pending_expanded_game(12, "12_capablanca_tartakower_1924", "Capablanca", "Tartakower", "1924 New York", 1924, "1-0", "endgame_high", "high", ["rook_endgame", "pawn_sacrifice", "king_activity"], 103),
+    _pending_expanded_game(13, "13_saemisch_nimzowitsch_1923", "Samisch", "Nimzowitsch", "1923 Copenhagen", 1923, "0-1", "positional_high", "mixed", ["zugzwang", "all_replies_bad", "quiet_clamp"], 50),
+    _pending_expanded_game(14, "14_fischer_petrosian_1971_g7", "Fischer", "Petrosian", "1971 Candidates Final G7", 1971, "1-0", "positional_high", "high", ["transition_to_endgame", "caps_consistency"], 67),
+    _pending_expanded_game(15, "15_karpov_kasparov_1985_g16", "Karpov", "Kasparov", "1985 WCC Game 16, Moscow", 1985, "0-1", "positional_high", "mixed", ["positional_pawn_sac", "outpost_knight", "long_term_comp"], 80),
+    _pending_expanded_game(16, "16_carlsen_nepo_2021_g6", "Carlsen", "Nepomniachtchi", "2021 WCC Game 6, Dubai", 2021, "1-0", "endgame_marathon", "high", ["marathon_136_moves", "runtime_stress", "fortress", "promotion_threat"], 271),
+    _pending_expanded_game(17, "17_topalov_shirov_1998", "Topalov", "Shirov", "1998 Linares", 1998, "0-1", "quiet_sacrifice", "mixed", ["quiet_endgame_sac", "non_check_brilliant"], 106),
+    _pending_expanded_game(18, "18_short_timman_1991", "Short", "Timman", "1991 Tilburg", 1991, "1-0", "king_walk", "mixed", ["attacking_king_walk", "great_king_move_vs_passive"], 67),
+    _pending_expanded_game(19, "19_botvinnik_tal_1960_g6", "Botvinnik", "Tal", "1960 WCC Game 6, Moscow", 1960, "0-1", "speculative_sac", "mixed", ["speculative_knight_sac", "depth_sensitivity"], 92),
+    _pending_expanded_game(20, "20_polugaevsky_nezhmetdinov_1958", "Polugaevsky", "Nezhmetdinov", "1958 Sochi", 1958, "0-1", "speculative_sac", "mixed", ["long_term_rook_sac", "king_hunt"], 66),
+    _pending_expanded_game(21, "21_anderssen_dufresne_1852", "Anderssen", "Dufresne", "1852 Berlin", 1852, "1-0", "quiet_sacrifice", "mixed", ["quiet_winning_move", "queen_sac", "evergreen"], 47),
+    _pending_expanded_game(22, "22_levitsky_marshall_1912", "Levitsky", "Marshall", "1912 Breslau", 1912, "0-1", "deflection_sac", "mixed", ["queen_offered_empty_square", "deflection_math"], 46),
+    _pending_expanded_game(23, "23_torre_adams_1920", "Torre", "Adams", "1920 New Orleans", 1920, "1-0", "deflection_sac", "mixed", ["repeated_queen_offers", "no_double_count"], 45),
+    _pending_expanded_game(24, "24_anderssen_kieseritzky_1851", "Anderssen", "Kieseritzky", "1851 London", 1851, "1-0", "multi_sacrifice", "low", ["double_rook_queen_sac", "no_hanging_double_count"], 45),
+    _pending_expanded_game(25, "25_glucksberg_najdorf_1930", "Glucksberg", "Najdorf", "1930 Warsaw", 1930, "0-1", "multi_sacrifice", "mixed", ["four_minor_pieces_sac", "extreme_brilliant_count"], 44),
+    _pending_expanded_game(26, "26_lasker_bauer_1889", "Emanuel Lasker", "Johann Bauer", "1889 Amsterdam", 1889, "1-0", "multi_sacrifice", "mixed", ["double_bishop_sac", "sequential_sacs"], 75),
+    _pending_expanded_game(27, "27_capablanca_marshall_1918", "Capablanca", "Marshall", "1918 New York", 1918, "1-0", "defense_precision", "high", ["marshall_attack_defense", "defensive_only_move"], 71),
+    _pending_expanded_game(28, "28_evans_reshevsky_1963", "Evans", "Reshevsky", "1963 US Championship", 1963, "1/2-1/2", "special_rule", "mixed", ["stalemate_swindle", "queen_sac_draw", "zero_eval_draw"], 99),
+    _pending_expanded_game(29, "29_lasker_thomas_1912", "Edward Lasker", "George Thomas", "1912 London", 1912, "1-0", "special_rule", "mixed", ["long_king_hunt", "castling_mate_tie", "mate_distance"], 35),
+    _pending_expanded_game(30, "30_deepblue_kasparov_1997_g2", "Deep Blue", "Kasparov", "1997 New York Game 2", 1997, "1-0", "special_rule", "mixed", ["missed_perpetual_check", "draw_resource_miss"], 89),
+    _pending_expanded_game(31, "31_carlsen_anand_2014_g6", "Carlsen", "Anand", "2014 WCC Game 6, Sochi", 2014, "1-0", "blunder_miss", "medium", ["blunder_then_miss", "miss_vs_blunder"], 75),
+    _pending_expanded_game(32, "32_spassky_fischer_1972_g1", "Spassky", "Fischer", "1972 WCC Game 1, Reykjavik", 1972, "1-0", "blunder_conversion", "medium", ["trapped_bishop_blunder", "endgame_conversion"], 111),
+    _pending_expanded_game(33, "33_spassky_fischer_1972_g11", "Spassky", "Fischer", "1972 WCC Game 11, Reykjavik", 1972, "1-0", "blunder_trap", "low", ["poisoned_pawn", "trapped_queen", "low_black_caps"], 61),
+    _pending_expanded_game(34, "34_chigorin_steinitz_1892_g23", "Chigorin", "Steinitz", "1892 WCC Game 23, Havana", 1892, "0-1", "mate_blunder", "medium", ["allowed_mate_m2", "single_blunder_flip"], 62),
+    _pending_expanded_game(35, "35_ivanchuk_yusupov_1991_g9", "Ivanchuk", "Yusupov", "1991 Candidates QF G9", 1991, "0-1", "chaotic_medium", "medium", ["mutual_swings", "eval_rollercoaster", "missed_wins"], 78),
+    _pending_expanded_game(36, "36_morphy_brunswick_1858", "Morphy", "Allies", "1858 Paris Opera", 1858, "1-0", "asymmetric_low", "low", ["master_vs_amateur", "wide_caps_gap", "short_mate"], 33),
+    _pending_expanded_game(37, "37_deepblue_kasparov_1997_g6", "Deep Blue", "Kasparov", "1997 New York Game 6", 1997, "1-0", "opening_collapse", "low", ["book_sideline", "early_collapse_no_mate"], 37),
+    {
+        "order": 38,
+        "id": "38_gibaud_lazard_1924",
+        "suiteGroup": "expanded30",
+        "titleAr": "Gibaud ضد Lazard (1924)",
+        "categoryAr": "short_trap",
+        "category": "short_trap",
+        "expectedAccuracyBand": "low",
+        "targetChecks": ["four_move_trap", "no_checkmate_termination"],
+        "event": "1924 Paris",
+        "year": 1924,
+        "white": "Gibaud",
+        "black": "Lazard",
+        "result": "0-1",
+        "expectedResult": "0-1",
+        "expectedPlies": 8,
+        "pgn": (
+            '[Event "1924 Paris"]\n'
+            '[Site "Paris FRA"]\n'
+            '[Date "1924.??.??"]\n'
+            '[White "Gibaud"]\n'
+            '[Black "Lazard"]\n'
+            '[Result "0-1"]\n\n'
+            "1. d4 Nf6 2. Nd2 e5 3. dxe5 Ng4 4. h3 Ne3 0-1"
+        ),
+        "status": "ready",
+    },
+]
+
+_ANOMALY_TYPES = (
+    "eval_zero_winloss_nonzero",
+    "best_with_slower_mate",
+    "zero_loss_not_best",
+    "book_sideline_large_loss",
+    "sacrifice_math_mismatch",
+    "great_on_recapture_or_quiet_king",
+    "excess_brilliant_or_great_ratio",
+    "audit_fail_or_warn",
+    "probe_call_bloat",
+    "runtime_budget_exceeded",
+    "extreme_caps_outlier",
+    "pending_or_invalid_pgn",
+)
+
+
+def scaled_runtime_budget_sec(plies: int) -> float:
+    """Proportional runtime_budget_sanity ceiling: max(180, ceil(moves * 1.8))."""
+    moves = math.ceil(max(0, int(plies or 0)) / 2.0)
+    return float(max(180, math.ceil(moves * 1.8)))
+
+
+def _normalize_suite_mode(raw: Optional[str]) -> str:
+    val = str(raw or "core8").strip().lower()
+    if val in ("core8", "expanded30", "all38"):
+        return val
+    return "core8"
+
+
+def load_expanded_benchmark_games() -> List[Dict[str, Any]]:
+    """Loads EXPANDED_BENCHMARK_GAMES merged with optional verified scripts/expanded_pgns.json."""
+    out = [dict(spec) for spec in EXPANDED_BENCHMARK_GAMES]
+    ext_path = SCRIPT_DIR / "expanded_pgns.json"
+    if not ext_path.exists():
+        return out
+    try:
+        ext_data = json.loads(ext_path.read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    if not isinstance(ext_data, dict):
+        return out
+    for spec in out:
+        ext = ext_data.get(spec["id"])
+        if isinstance(ext, dict) and isinstance(ext.get("pgn"), str) and ext["pgn"].strip():
+            spec["pgn"] = ext["pgn"]
+            if ext.get("status") == "ready":
+                spec["status"] = "ready"
+            if isinstance(ext.get("plies"), int) and ext["plies"] > 0 and not spec.get("expectedPlies"):
+                spec["expectedPlies"] = ext["plies"]
+    return out
+
+
+def select_suite_catalog(
+    suite_mode: str,
+    batch_index: Optional[int] = None,
+    batch_size: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    mode = _normalize_suite_mode(suite_mode)
+    core = []
+    for idx, g in enumerate(BENCHMARK_GAMES, start=1):
+        entry = dict(g)
+        entry.setdefault("order", idx)
+        entry.setdefault("suiteGroup", "core8")
+        entry.setdefault("status", "ready")
+        core.append(entry)
+    expanded = load_expanded_benchmark_games()
+    if mode == "expanded30":
+        catalog = expanded
+    elif mode == "all38":
+        catalog = core + expanded
+    else:
+        catalog = core
+    if batch_index is not None and batch_size is not None and batch_size > 0 and batch_index >= 0:
+        start = batch_index * batch_size
+        return catalog[start : start + batch_size]
+    return catalog
+
+
+def _clean_inline_md(val: Any) -> str:
+    if val is None:
+        return "-"
+    s = re.sub(r"\s+", " ", str(val)).replace("|", "/").strip()
+    return s or "-"
+
+
+def _slug_game_id(game_id: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(game_id or ""))
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    return cleaned or "game"
+
+
+def _fmt_pct_md(val: Any) -> str:
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
+        return f"{float(val):.1f}%"
+    return "-"
+
+
+def _build_index_md_py(payload: Dict[str, Any]) -> str:
+    games = payload.get("games") or []
+    total_ms = payload.get("totalDurationMs")
+    total_ms_str = str(int(total_ms)) if isinstance(total_ms, (int, float)) and not isinstance(total_ms, bool) else "-"
+    ca = payload.get("crossGameAssertions") or {}
+    overall = "PASS" if bool(ca.get("allPassed", True)) else "FAIL"
+    failed_suite: List[str] = []
+    if not bool(ca.get("allPassed", True)):
+        for k, v in ca.items():
+            if k not in ("allPassed", "details", "determinismSmoke") and isinstance(v, bool) and not v:
+                d_arr = (ca.get("details") or {}).get(k) or []
+                suffix = f" ({_clean_inline_md(d_arr[0])})" if d_arr else ""
+                failed_suite.append(f"{k} | expected=true | actual=false{suffix}")
+    for g in games:
+        ef = g.get("expectationFlags") or {}
+        if ef.get("allPassed") is False:
+            overall = "FAIL"
+            bad = [f.get("code", "flag") for f in (ef.get("flags") or []) if not f.get("passed")]
+            failed_suite.append(f"expectation:{g.get('id')} | expected=PASS | actual={','.join(bad) or 'FAIL'}")
+        aud = g.get("auditSummary") or {}
+        if int(aud.get("failCount") or 0) > 0:
+            overall = "FAIL"
+            failed_suite.append(f"audit:{g.get('id')} | expected=failCount=0 | actual=failCount={aud.get('failCount')}")
+
+    lines = [f"Benchmark Suite | {len(games)} | {total_ms_str} | {overall}"]
+    if overall == "FAIL" and failed_suite:
+        lines.append(f"FailedSuiteChecks: {'; '.join(failed_suite)}")
+
+    for i, g in enumerate(games, start=1):
+        nn = str(i).zfill(2)
+        gid = _clean_inline_md(g.get("id"))
+        res = _clean_inline_md(g.get("pgnResult") or g.get("expectedResult"))
+        plies = str(g.get("pliesCount")) if g.get("pliesCount") is not None else "-"
+        dur = str(int(g["durationMs"])) if isinstance(g.get("durationMs"), (int, float)) else "-"
+        ws = g.get("whiteSummary") or {}
+        bs = g.get("blackSummary") or {}
+        wc = _fmt_pct_md(ws.get("calibratedAccuracy") if ws.get("calibratedAccuracy") is not None else ws.get("accuracy"))
+        bc = _fmt_pct_md(bs.get("calibratedAccuracy") if bs.get("calibratedAccuracy") is not None else bs.get("accuracy"))
+        aud = g.get("auditSummary") or {}
+        pc = aud.get("passCount")
+        wc_n = int(aud.get("warnCount") or 0)
+        fc_n = int(aud.get("failCount") or 0)
+        aud_ratio = f"{pc}/{int(pc) + wc_n + fc_n}" if isinstance(pc, int) else "-/-"
+        trust = _clean_inline_md(aud.get("verdict"))
+        ef = g.get("expectationFlags") or {}
+        failed_f = [_clean_inline_md(f.get("code")) for f in (ef.get("flags") or []) if not f.get("passed")]
+        flags_str = "PASS" if (ef.get("allPassed") is True and not failed_f) else (f"FAIL:{','.join(failed_f)}" if failed_f else "-")
+        lines.append(f"{nn} | {gid} | {res} | {plies} | {dur} | W:{wc} / B:{bc} | {aud_ratio} | {trust} | {flags_str}")
+    return "\n".join(lines) + "\n"
+
+
+def _build_game_md_py(g: Dict[str, Any]) -> str:
+    gid = _clean_inline_md(g.get("id"))
+    res = _clean_inline_md(g.get("pgnResult") or g.get("expectedResult"))
+    plies = g.get("pliesCount")
+    dur = g.get("durationMs")
+    ws = g.get("whiteSummary") or {}
+    bs = g.get("blackSummary") or {}
+    aud = g.get("auditSummary") or {}
+    pc = aud.get("passCount")
+    wc_n = int(aud.get("warnCount") or 0)
+    fc_n = int(aud.get("failCount") or 0)
+    total_a = (pc + wc_n + fc_n) if isinstance(pc, int) else None
+    ef = g.get("expectationFlags") or {}
+    failed_flags = [f for f in (ef.get("flags") or []) if not f.get("passed")]
+    failed_codes = ",".join(_clean_inline_md(f.get("code")) for f in failed_flags) or "-"
+    all_ok = bool(ef.get("allPassed", True)) and not failed_flags
+    flags_line = f"Flags: allPassed={'true' if all_ok else 'false'}" + ("" if all_ok else f" | failed={failed_codes}")
+    lines = [
+        f"# {gid}",
+        f"Result: {res} | Moves: {plies if plies is not None else '-'} | DurationMs: {int(dur) if isinstance(dur, (int, float)) else '-'}",
+        f"Accuracy: W {_fmt_pct_md(ws.get('calibratedAccuracy'))} / B {_fmt_pct_md(bs.get('calibratedAccuracy'))}",
+        f"Audit: {f'{pc}/{total_a}' if isinstance(pc, int) and total_a is not None else '-/-'} | {_clean_inline_md(aud.get('verdict'))}",
+        flags_line,
+        "",
+        "## Key Moves",
+    ]
+    for mv in g.get("keyMovesDetailed") or []:
+        mno = mv.get("moveNumber") or (math.ceil(int(mv.get("ply") or 1) / 2))
+        side = _clean_inline_md(mv.get("color"))
+        san = _clean_inline_md(mv.get("san"))
+        cls = _clean_inline_md(mv.get("classification"))
+        cp = mv.get("cpLoss")
+        wl = mv.get("winLoss")
+        cp_s = "0cp" if cp == 0 else (f"-{abs(int(cp))}cp" if isinstance(cp, (int, float)) else "-")
+        wl_s = "0.0%w" if wl == 0 else (f"-{abs(float(wl)):.1f}%w" if isinstance(wl, (int, float)) else "-")
+        best_s = _clean_inline_md(mv.get("bestMoveSan"))
+        reason = _clean_inline_md(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or mv.get("mateEvent"))
+        lines.append(f"{mno} | {side} | {san} | {cls} | {cp_s} ({wl_s}) | {best_s} | {reason}")
+    checks = ((g.get("fullReport") or {}).get("audit") or {}).get("checks") or []
+    flagged = [c for c in checks if str(c.get("status") or "").lower() in ("fail", "warn") or c.get("passed") is False]
+    if flagged or (isinstance(pc, int) and total_a is not None and pc < total_a) or str(aud.get("verdict") or "") != "VALID_TRUSTWORTHY":
+        lines.extend(["", "## Failed Audits"])
+        for c in flagged:
+            lines.append(
+                f"{_clean_inline_md(c.get('id'))} | {_clean_inline_md(c.get('status'))} | "
+                f"{_clean_inline_md(c.get('expected'))} | {_clean_inline_md(c.get('actual'))} | "
+                f"{','.join(str(x) for x in (c.get('affectedPlies') or [])) or '-'} | "
+                f"{_clean_inline_md(c.get('detailAr') or c.get('message'))}"
+            )
+    if failed_flags:
+        lines.extend(["", "## Failed Flags"])
+        for f in failed_flags:
+            lines.append(
+                f"{_clean_inline_md(f.get('code'))} | plies:{_clean_inline_md(f.get('plies'))} | "
+                f"fields:{_clean_inline_md(f.get('fields'))} | expected:{_clean_inline_md(f.get('expected'))} | "
+                f"actual:{_clean_inline_md(f.get('actual'))}"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def _build_missing_pgns_md_py(catalog: List[Dict[str, Any]]) -> str:
+    pending = [g for g in catalog if g.get("status") == "pending_pgn_import"]
+    lines = [f"PendingPGNs | {len(pending)}"]
+    for g in pending:
+        tchecks = ",".join(str(t) for t in (g.get("targetChecks") or []))
+        lines.append(
+            f"{_clean_inline_md(g.get('id'))} | {_clean_inline_md(g.get('white'))} vs {_clean_inline_md(g.get('black'))} | "
+            f"{g.get('year')} | {_clean_inline_md(g.get('event'))} | {g.get('result')} | {_clean_inline_md(g.get('category'))} | {tchecks}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _build_anomalies_summary_md_py(
+    payload: Dict[str, Any],
+    suite_mode: str,
+    catalog: List[Dict[str, Any]],
+) -> str:
+    games = payload.get("games") or []
+    pending = [g for g in catalog if g.get("status") == "pending_pgn_import"]
+    total_games = len(catalog) if catalog else len(games)
+    pending_count = len(pending)
+    ready_count = total_games - pending_count if catalog else len(games)
+    total_ms = payload.get("totalDurationMs")
+    total_ms_str = str(int(total_ms)) if isinstance(total_ms, (int, float)) else "-"
+    overall = "PASS" if bool((payload.get("crossGameAssertions") or {}).get("allPassed", True)) else "FAIL"
+
+    buckets: Dict[str, Dict[str, Any]] = {k: {"count": 0, "games": [], "sample": None} for k in _ANOMALY_TYPES}
+
+    def rec(atype: str, gid: str, sample: str) -> None:
+        b = buckets[atype]
+        b["count"] += 1
+        if gid not in b["games"] and len(b["games"]) < 6:
+            b["games"].append(gid)
+        if b["sample"] is None:
+            b["sample"] = sample
+
+    for p in pending:
+        rec("pending_or_invalid_pgn", str(p["id"]), f"{p['id']}:-:-:pending:-(-):awaiting_verified_pgn")
+
+    low_caps = mid_caps = high_caps = 0
+    cls_totals = {k: 0 for k in ("brilliant", "great", "blunder", "miss", "mistake", "inaccuracy", "good", "excellent", "best", "book")}
+    stalemate = en_passant = promo = underpromo = castle_check = threefold = 0
+    cat_map = {str(c.get("id")): c for c in catalog}
+
+    for g in games:
+        gid = _clean_inline_md(g.get("id"))
+        ws = g.get("whiteSummary") or {}
+        bs = g.get("blackSummary") or {}
+        caps_vals = [float(v) for v in (ws.get("calibratedAccuracy"), bs.get("calibratedAccuracy")) if isinstance(v, (int, float))]
+        if caps_vals:
+            mc = min(caps_vals)
+            if mc < 70:
+                low_caps += 1
+            elif mc < 90:
+                mid_caps += 1
+            else:
+                high_caps += 1
+        for side_s in (ws, bs):
+            cnts = side_s.get("counts") or {}
+            for k in cls_totals:
+                v = cnts.get(k)
+                if isinstance(v, (int, float)):
+                    cls_totals[k] += int(v)
+        rep = g.get("fullReport") or {}
+        tt = str(rep.get("terminalType") or rep.get("endReason") or "").lower()
+        if "stalemate" in tt or "stalemate" in gid:
+            stalemate += 1
+        if "threefold" in tt or "threefold" in gid:
+            threefold += 1
+        for rm in rep.get("moves") or []:
+            if "e" in str(rm.get("flags") or ""):
+                en_passant += 1
+            san_r = str(rm.get("san") or "")
+            if "=" in san_r:
+                promo += 1
+                if "=Q" not in san_r:
+                    underpromo += 1
+            if "O-O" in san_r and ("+" in san_r or "#" in san_r):
+                castle_check += 1
+        checks = ((rep.get("audit") or {}).get("checks") or [])
+        for c in checks:
+            st = str(c.get("status") or "").lower()
+            if st in ("fail", "warn") or c.get("passed") is False:
+                rec("audit_fail_or_warn", gid, f"{gid}:-:-:{st}:{_clean_inline_md(c.get('expected'))}({_clean_inline_md(c.get('actual'))}):{_clean_inline_md(c.get('id'))}")
+        meta = g.get("engineMeta") or {}
+        bc = meta.get("baseCalls")
+        pc_m = meta.get("probeCalls")
+        if isinstance(bc, (int, float)) and isinstance(pc_m, (int, float)) and pc_m > bc:
+            rec("probe_call_bloat", gid, f"{gid}:-:-:meta:{int(pc_m)}({int(bc)}):ProbeCalls>BaseCalls")
+        b_sec = scaled_runtime_budget_sec(int(g.get("pliesCount") or 0))
+        if isinstance(g.get("durationMs"), (int, float)) and float(g["durationMs"]) > b_sec * 1000.0:
+            rec("runtime_budget_exceeded", gid, f"{gid}:-:-:budget:{int(g['durationMs'] / 1000)}s({int(b_sec)}s):runtime_budget_exceeded")
+        spec = cat_map.get(gid)
+        if spec and caps_vals:
+            avg_c = sum(caps_vals) / len(caps_vals)
+            if spec.get("expectedAccuracyBand") == "high" and avg_c < 75:
+                rec("extreme_caps_outlier", gid, f"{gid}:-:-:caps:{avg_c:.1f}%(-):expected_high_got_low")
+            elif spec.get("expectedAccuracyBand") == "low" and min(caps_vals) > 92:
+                rec("extreme_caps_outlier", gid, f"{gid}:-:-:caps:{min(caps_vals):.1f}%(-):expected_low_got_high")
+        if (g.get("expectationFlags") or {}).get("allPassed") is False:
+            overall = "FAIL"
+        non_book = 0
+        bril_great = 0
+        seen_hang = set()
+        prev_to = None
+        for mv in g.get("keyMovesDetailed") or []:
+            is_book = bool(mv.get("isBook") or mv.get("classification") == "book")
+            cls = str(mv.get("classification") or "").lower()
+            cp = mv.get("cpLoss")
+            wl = mv.get("winLoss")
+            ply = mv.get("ply") or "-"
+            san = str(mv.get("san") or "-")
+            reason = str(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or "-")
+            if not is_book:
+                non_book += 1
+                if cls in ("brilliant", "great"):
+                    bril_great += 1
+            if isinstance(cp, (int, float)) and abs(cp) == 0 and isinstance(wl, (int, float)) and abs(wl) >= 1.5:
+                rec("eval_zero_winloss_nonzero", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
+            if cls == "best" and (mv.get("mateEvent") == "slower_mate" or "slower_mate" in reason):
+                rec("best_with_slower_mate", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
+            if not is_book and cp == 0 and wl == 0 and cls in _BELOW_BEST_CLASSES:
+                rec("zero_loss_not_best", gid, f"{gid}:{ply}:{san}:{cls}:0cp(0%w):{reason}")
+            if is_book and isinstance(cp, (int, float)) and abs(cp) >= 50:
+                rec("book_sideline_large_loss", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
+            for sm in _SAC_TAG_RE.finditer(reason):
+                sym, pts_s = sm.group(1), sm.group(2)
+                pts = int(pts_s)
+                if pts < 2 or pts > _PIECE_VAL_BY_SYM.get(sym, 0) or (sym in seen_hang):
+                    rec("sacrifice_math_mismatch", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp(-):{sm.group(0)}")
+                seen_hang.add(sym)
+            uci = str(mv.get("uci") or "")
+            to_sq = uci[2:4] if len(uci) >= 4 else None
+            is_cap = "x" in san
+            is_qk = san.startswith("K") and not is_cap and "+" not in san and "#" not in san
+            if cls == "great" and ((is_cap and prev_to and to_sq == prev_to) or is_qk):
+                rec("great_on_recapture_or_quiet_king", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp(-):{reason}")
+            prev_to = to_sq
+        if non_book >= 8 and bril_great / non_book > 0.25:
+            rec("excess_brilliant_or_great_ratio", gid, f"{gid}:-:-:ratio:{bril_great}/{non_book}({int(round(bril_great * 100.0 / non_book))}%):>25%")
+
+    lines = [
+        f"SuiteMode:{suite_mode} | TotalGames:{total_games} | ReadyGames:{ready_count} | PendingPGNs:{pending_count} | TotalDurationMs:{total_ms_str} | OverallStatus:{overall}",
+        f"AccuracySpread | LowCount(<70%):{low_caps} | MidCount(70-89%):{mid_caps} | HighCount(>=90%):{high_caps}",
+        f"ClassificationTotals | Brilliant:{cls_totals['brilliant']} Great:{cls_totals['great']} Blunder:{cls_totals['blunder']} Miss:{cls_totals['miss']} Mistake:{cls_totals['mistake']} Inaccuracy:{cls_totals['inaccuracy']} Good:{cls_totals['good']} Excellent:{cls_totals['excellent']} Best:{cls_totals['best']} Book:{cls_totals['book']}",
+        f"SpecialFeaturesDetected | Stalemate:{stalemate} EnPassant:{en_passant} Promotion:{promo} Underpromotion:{underpromo} CastlingCheck:{castle_check} Threefold:{threefold}",
+    ]
+    for atype in _ANOMALY_TYPES:
+        b = buckets[atype]
+        g_list = ",".join(b["games"]) if b["games"] else "-"
+        lines.append(f"{atype} | count={b['count']} | games={g_list} | sample={b['sample'] or '-'}")
+    return "\n".join(lines) + "\n"
+
+
+def write_benchmark_reports(
+    payload: Dict[str, Any],
+    reports_dir: Path,
+    suite_mode: str = "core8",
+    catalog_games: Optional[List[Dict[str, Any]]] = None,
+) -> Path:
+    """Writes 00_index.md, NN_<id>.md, anomalies_summary.md, optional missing_pgns.md, and benchmark_reports.zip."""
+    catalog = catalog_games if catalog_games is not None else select_suite_catalog(suite_mode)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    written: List[Path] = []
+
+    index_path = reports_dir / "00_index.md"
+    index_path.write_text(_build_index_md_py(payload), encoding="utf-8")
+    written.append(index_path)
+
+    for i, g in enumerate(payload.get("games") or [], start=1):
+        fname = f"{str(i).zfill(2)}_{_slug_game_id(str(g.get('id') or 'game'))}.md"
+        gp = reports_dir / fname
+        gp.write_text(_build_game_md_py(g), encoding="utf-8")
+        written.append(gp)
+
+    anom_path = reports_dir / "anomalies_summary.md"
+    anom_path.write_text(_build_anomalies_summary_md_py(payload, suite_mode, catalog), encoding="utf-8")
+    written.append(anom_path)
+
+    pending = [g for g in catalog if g.get("status") == "pending_pgn_import"]
+    if pending:
+        miss_path = reports_dir / "missing_pgns.md"
+        miss_path.write_text(_build_missing_pgns_md_py(catalog), encoding="utf-8")
+        written.append(miss_path)
+
+    zip_path = reports_dir / "benchmark_reports.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+        for p in written:
+            zf.write(p, arcname=p.name)
+    return zip_path
 
 MICRO_FENS: List[Dict[str, Any]] = [
     {
@@ -1132,6 +1629,11 @@ def main() -> int:
     job_id = _sanitize_job_id(os.environ.get("JOB_ID", ""))
     single_game_id = os.environ.get("BENCHMARK_SINGLE_GAME", "").strip()
     phase = os.environ.get("BENCHMARK_PHASE", "full").strip().lower() or "full"
+    suite_mode = _normalize_suite_mode(os.environ.get("BENCHMARK_SUITE_MODE", "core8"))
+    batch_idx_raw = os.environ.get("BENCHMARK_BATCH_INDEX", "").strip()
+    batch_size_raw = os.environ.get("BENCHMARK_BATCH_SIZE", "").strip()
+    batch_index = int(batch_idx_raw) if batch_idx_raw.isdigit() else None
+    batch_size = int(batch_size_raw) if batch_size_raw.isdigit() and int(batch_size_raw) > 0 else None
     output_override = os.environ.get("BENCHMARK_OUTPUT_PATH", "").strip()
     parts_dir_env = os.environ.get("BENCHMARK_PARTS_DIR", "").strip()
     run_id = os.environ.get("GITHUB_RUN_ID") or None
@@ -1142,9 +1644,11 @@ def main() -> int:
     os.environ["NO_TABLEBASE"] = "1"
 
     output_path = Path(output_override) if output_override else Path(f"results/{job_id}.json")
+    reports_dir = output_path.parent / f"{job_id}_reports"
 
     if phase == "aggregate":
         parts_dir = Path(parts_dir_env or "parts")
+        catalog = select_suite_catalog(suite_mode)
         payload = aggregate_benchmark_parts(
             parts_dir=parts_dir,
             job_id=job_id,
@@ -1152,10 +1656,12 @@ def main() -> int:
             commit_sha=commit_sha,
             total_duration_ms=int((time.perf_counter() - run_start) * 1000),
         )
+        payload["suiteMode"] = suite_mode
         _write_json_safe(output_path, payload)
+        zip_path = write_benchmark_reports(payload, reports_dir, suite_mode=suite_mode, catalog_games=catalog)
         print(
-            f"Aggregated benchmark suite {job_id}: {payload['gamesCount']}/{len(BENCHMARK_GAMES)} games, "
-            f"{len(payload['microFens'])} microFens -> {output_path}"
+            f"Aggregated benchmark suite {job_id} ({suite_mode}): {payload['gamesCount']}/{len(BENCHMARK_GAMES)} core games, "
+            f"{len(payload['microFens'])} microFens -> {output_path} & {zip_path}"
         )
         return 0
 
@@ -1181,13 +1687,17 @@ def main() -> int:
         print(f"Saved microFens part ({len(micro_results)} positions, determinism_smoke={'pass' if det_smoke['passed'] else 'FAIL'}) -> {output_path}")
         return 0
 
-    selected_specs = (
-        [g for g in BENCHMARK_GAMES if g["id"] == single_game_id]
-        if single_game_id
-        else list(BENCHMARK_GAMES)
-    )
-    if not selected_specs:
-        raise SystemExit(f"Error: Unknown BENCHMARK_SINGLE_GAME='{single_game_id}'")
+    full_catalog = select_suite_catalog(suite_mode, batch_index=batch_index, batch_size=batch_size)
+    if single_game_id:
+        all_lookup = select_suite_catalog("all38")
+        selected_specs = [g for g in all_lookup if g["id"] == single_game_id]
+        if not selected_specs:
+            raise SystemExit(f"Error: Unknown BENCHMARK_SINGLE_GAME='{single_game_id}'")
+    else:
+        selected_specs = [g for g in full_catalog if g.get("status", "ready") == "ready" and str(g.get("pgn") or "").strip()]
+        skipped_pending = [g["id"] for g in full_catalog if g.get("status") == "pending_pgn_import"]
+        if skipped_pending:
+            print(f"INFO  Skipping {len(skipped_pending)} pending_pgn_import game(s) (listed in missing_pgns.md).")
 
     game_entries: List[Dict[str, Any]] = []
     engine_name_seen = "Stockfish"
@@ -1198,12 +1708,14 @@ def main() -> int:
         if remaining <= 15.0 and phase != "game":
             break
         remaining_games = max(1, len(selected_specs) - idx)
-        per_game_budget = max(
-            PER_GAME_MIN_BUDGET_SEC,
-            min(PER_GAME_MAX_BUDGET_SEC, remaining / remaining_games),
-        )
+        scaled_budget = scaled_runtime_budget_sec(int(spec.get("expectedPlies") or 0))
         if phase == "game":
-            per_game_budget = float(cfg.get("engine", {}).get("hardWallSeconds", 185.0))
+            per_game_budget = max(float(cfg.get("engine", {}).get("hardWallSeconds", 185.0)), scaled_budget)
+        else:
+            per_game_budget = max(
+                PER_GAME_MIN_BUDGET_SEC,
+                min(max(PER_GAME_MAX_BUDGET_SEC, scaled_budget), remaining / remaining_games),
+            )
         print(f"[{idx + 1}/{len(selected_specs)}] Running {spec['id']} offline (budget={per_game_budget:.0f}s)...")
         res = ap.run_analysis(
             pgn_text=spec["pgn"],
@@ -1233,6 +1745,7 @@ def main() -> int:
                 micro_results=[],
                 phase="checkpoint",
             )
+            checkpoint["suiteMode"] = suite_mode
             _write_json_safe(output_path, checkpoint)
 
     if phase == "game":
@@ -1247,6 +1760,7 @@ def main() -> int:
             micro_results=[],
             phase="game",
         )
+        payload["suiteMode"] = suite_mode
         _write_json_safe(output_path, payload)
         print(f"Saved game part {single_game_id} -> {output_path}")
         return 0
@@ -1267,11 +1781,13 @@ def main() -> int:
         phase="full",
         determinism_smoke=det_smoke,
     )
+    payload["suiteMode"] = suite_mode
     _write_json_safe(output_path, payload)
+    zip_path = write_benchmark_reports(payload, reports_dir, suite_mode=suite_mode, catalog_games=full_catalog)
     print(
-        f"Saved benchmark suite {job_id} ({len(game_entries)} games, "
+        f"Saved benchmark suite {job_id} ({suite_mode}, {len(game_entries)} ready games, "
         f"{len(micro_results)} microFens, determinism_smoke={'pass' if det_smoke['passed'] else 'FAIL'}, "
-        f"duration={total_duration_ms}ms) -> {output_path}"
+        f"duration={total_duration_ms}ms) -> {output_path} & {zip_path}"
     )
     return 0
 
