@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 411
+SCRIPT_REV = 412
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -1649,9 +1649,10 @@ def analyse_position(
     no_tablebase: bool = False,
     stockfish_path: Optional[str] = None,
     known_mate_position: bool = False,
-    engine_call_stats: Optional[Dict[str, int]] = None,
+    engine_call_stats: Optional[Dict[str, Any]] = None,
     deterministic_nodes_only: bool = False,
     count_as_probe: bool = False,
+    probe_tag: str = "other",
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
     # Hard safety guard BEFORE touching Stockfish: game over, threefold repetition, or zero legal moves -> local-terminal
@@ -1681,13 +1682,23 @@ def analyse_position(
     infos: Any = None
     last_engine_error: Optional[str] = None
     recovered_single_thread = False
+    eff_probe_tag = probe_tag if probe_tag in ("sac", "mate", "recap", "mpv", "other") else "other"
+    def _record_call() -> None:
+        if engine_call_stats is None:
+            return
+        stat_key = "probeCalls" if count_as_probe else "baseCalls"
+        engine_call_stats[stat_key] = int(engine_call_stats.get(stat_key, 0)) + 1
+        engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
+        if count_as_probe:
+            bd = engine_call_stats.get("probeBreakdown")
+            if not isinstance(bd, dict):
+                bd = {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0}
+                engine_call_stats["probeBreakdown"] = bd
+            bd[eff_probe_tag] = int(bd.get(eff_probe_tag, 0)) + 1
     try:
         if engine is None:
             raise chess.engine.EngineTerminatedError("Engine instance is None")
-        if engine_call_stats is not None:
-            stat_key = "probeCalls" if count_as_probe else "baseCalls"
-            engine_call_stats[stat_key] = int(engine_call_stats.get(stat_key, 0)) + 1
-            engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
+        _record_call()
         infos = engine.analyse(
             board,
             search_limit,
@@ -1699,10 +1710,7 @@ def analyse_position(
         try:
             rec_engine = _spawn_recovery_engine(stockfish_path)
             recovered_single_thread = True
-            if engine_call_stats is not None:
-                stat_key = "probeCalls" if count_as_probe else "baseCalls"
-                engine_call_stats[stat_key] = int(engine_call_stats.get(stat_key, 0)) + 1
-                engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
+            _record_call()
             infos = rec_engine.analyse(
                 board,
                 search_limit,
@@ -1817,8 +1825,9 @@ def evaluate_played_root_move(
     depth: Optional[int],
     time_limit_sec: float,
     nodes_limit: Optional[int] = None,
-    engine_call_stats: Optional[Dict[str, int]] = None,
+    engine_call_stats: Optional[Dict[str, Any]] = None,
     deterministic_nodes_only: bool = False,
+    probe_tag: str = "mpv",
 ) -> Optional[Tuple[Optional[int], Optional[int], List[str]]]:
     if board.is_game_over() or played_mv not in board.legal_moves:
         return None
@@ -1834,6 +1843,12 @@ def evaluate_played_root_move(
         if engine_call_stats is not None:
             engine_call_stats["probeCalls"] = int(engine_call_stats.get("probeCalls", 0)) + 1
             engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
+            eff_tag = probe_tag if probe_tag in ("sac", "mate", "recap", "mpv", "other") else "mpv"
+            bd = engine_call_stats.get("probeBreakdown")
+            if not isinstance(bd, dict):
+                bd = {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0}
+                engine_call_stats["probeBreakdown"] = bd
+            bd[eff_tag] = int(bd.get(eff_tag, 0)) + 1
         info = engine.analyse(
             board,
             search_limit,
@@ -1864,8 +1879,9 @@ def attach_played_move_eval(
     depth: Optional[int],
     time_limit_sec: float,
     nodes_limit: Optional[int] = None,
-    engine_call_stats: Optional[Dict[str, int]] = None,
+    engine_call_stats: Optional[Dict[str, Any]] = None,
     deterministic_nodes_only: bool = False,
+    probe_tag: str = "mpv",
 ) -> None:
     """
     Strict single-tree priority order (v4.4):
@@ -1939,6 +1955,7 @@ def attach_played_move_eval(
         nodes_limit=nodes_limit,
         engine_call_stats=engine_call_stats,
         deterministic_nodes_only=deterministic_nodes_only,
+        probe_tag=probe_tag,
     )
     if root_res is not None:
         root_cp, root_mate, root_pv = root_res
@@ -1957,8 +1974,9 @@ def evaluate_threat_on_board(
     depth: Optional[int],
     time_limit_sec: float,
     nodes_limit: Optional[int] = None,
-    engine_call_stats: Optional[Dict[str, int]] = None,
+    engine_call_stats: Optional[Dict[str, Any]] = None,
     deterministic_nodes_only: bool = False,
+    probe_tag: str = "sac",
 ) -> Optional[Tuple[Optional[str], List[str], Optional[int]]]:
     if board_after.is_game_over():
         return None
@@ -1974,6 +1992,12 @@ def evaluate_threat_on_board(
         if engine_call_stats is not None:
             engine_call_stats["probeCalls"] = int(engine_call_stats.get("probeCalls", 0)) + 1
             engine_call_stats["calls"] = int(engine_call_stats.get("calls", 0)) + 1
+            eff_tag = probe_tag if probe_tag in ("sac", "mate", "recap", "mpv", "other") else "sac"
+            bd = engine_call_stats.get("probeBreakdown")
+            if not isinstance(bd, dict):
+                bd = {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0}
+                engine_call_stats["probeBreakdown"] = bd
+            bd[eff_tag] = int(bd.get(eff_tag, 0)) + 1
         info = engine.analyse(
             board_after,
             search_limit,
@@ -2955,19 +2979,42 @@ def compute_move_win_and_cp_loss_v4(
         raw_win_delta = round(win_before - win_after, 2)
         win_loss = max(0.0, raw_win_delta)
 
+    # Canonical perspective-aligned score dicts shared between win% and evalDiffCp (fixes 0cp vs -2.4%w mismatch)
+    score_before_eff = {"cp": best_cp_w_raw if mate_before_w is None else None, "mate": mate_before_w}
+    score_after_eff = {"cp": after_cp_w_raw if canonical_mate_after_w is None else None, "mate": canonical_mate_after_w}
+    win_before = white_score_to_win_percent(score_before_eff, mover_white, cfg)
+    win_after = white_score_to_win_percent(score_after_eff, mover_white, cfg)
+    raw_win_delta = round(win_before - win_after, 2)
+    win_loss = max(0.0, raw_win_delta)
+    if horizon_protected:
+        win_loss = 0.0
+
     best_clamped_w = clamp_cp_white(best_cp_w_raw, mate_before_w)
     after_clamped_w = clamp_cp_white(after_cp_w_raw, canonical_mate_after_w)
 
     best_cp_mover: Optional[int] = None
     played_cp_mover: Optional[int] = None
+    eval_diff_cp = 0
     cp_loss = 0
     if best_clamped_w is not None and after_clamped_w is not None:
         best_cp_mover = best_clamped_w if mover_white else -best_clamped_w
         played_cp_mover = after_clamped_w if mover_white else -after_clamped_w
         cp_loss = int(clamp(0, 1000, best_cp_mover - played_cp_mover))
 
+    if best_cp_w_raw is not None and after_cp_w_raw is not None:
+        b4 = int(clamp(-4000, 4000, float(best_cp_w_raw))) if mate_before_w is None else (4000 if mate_before_w > 0 else -4000)
+        a4 = int(clamp(-4000, 4000, float(after_cp_w_raw))) if canonical_mate_after_w is None else (4000 if canonical_mate_after_w > 0 else -4000)
+        bm4 = b4 if mover_white else -b4
+        am4 = a4 if mover_white else -a4
+        eval_diff_cp = int(max(0, bm4 - am4))
+    else:
+        eval_diff_cp = cp_loss
+
     if horizon_protected:
         cp_loss = 0
+        eval_diff_cp = 0
+
+    cp_win_mismatch = bool((not horizon_protected) and abs(eval_diff_cp) < 5 and abs(win_loss) >= 1.5)
 
     mate_info = resolve_canonical_mate_info(
         mate_before_white=mate_before_w,
@@ -2984,6 +3031,8 @@ def compute_move_win_and_cp_loss_v4(
         "rawWinDelta": raw_win_delta,
         "winLoss": round(win_loss, 2),
         "cpLoss": cp_loss,
+        "evalDiffCp": eval_diff_cp,
+        "cpWinMismatch": cp_win_mismatch,
         "bestScoreCpWhite": best_cp_w_raw,
         "playedMoveScoreCpWhite": after_cp_w_raw,
         "bestCpMover": best_cp_mover,
@@ -3146,6 +3195,7 @@ def classify_move_v4_with_rule(
     mate_before_white: Optional[int] = None,
     mate_after_white: Optional[int] = None,
     canonical_mate_tag: Optional[str] = None,
+    prev_move_is_capture: Optional[bool] = None,
 ) -> Tuple[str, str, bool, str]:
     """
     v4.4 rev 409 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
@@ -3209,10 +3259,10 @@ def classify_move_v4_with_rule(
     if mate_event == "delayed_mate":
         return "inaccuracy", "إطالة غير ضرورية لمسافة كش مات الإجباري.", False, "mate_events"
 
-    # 6b. Slower mate conversion (1..delayed_min_delta-1 moves slower) -> keep logged explicitly
+    # 6b. Slower mate conversion (1..delayed_min_delta-1 moves slower) -> NEVER "best" when a strictly shorter mate exists
     if mate_event == "slower_mate":
         s_tag = canonical_mate_tag if (isinstance(canonical_mate_tag, str) and canonical_mate_tag.startswith("slower_mate")) else "slower_mate"
-        return "best", "نقلة تحافظ على كش مات إجباري بمسافة أبطأ قليلاً.", False, s_tag
+        return "excellent", "نقلة تحافظ على كش مات إجباري بمسافة أبطأ من المسار الأقصر.", False, s_tag
 
     # 7. Exact best-move / zero-loss eval tie / mate / tablebase tie check
     is_exact_best = bool(best_move_uci and played_uci == best_move_uci)
@@ -3230,9 +3280,11 @@ def classify_move_v4_with_rule(
     is_mate_tie = mate_event == "found_mate"
 
     eff_to_sq = played_to_square or (played_uci[2:4] if len(played_uci) >= 4 else None)
-    # Any non-sacrifice capture on the immediately preceding destination square restoring material is a routine recapture
+    # Strict recapture check: BOTH prevMove.isCapture === true AND currentMove.to === prevMove.to
+    eff_prev_is_capture = bool(prev_move_is_capture) if prev_move_is_capture is not None else bool(prev_move_captured)
     is_routine_recapture = bool(
-        is_capture
+        eff_prev_is_capture
+        and is_capture
         and prev_move_to_square
         and eff_to_sq == prev_move_to_square
         and not is_real_sacrifice
@@ -4433,7 +4485,10 @@ def check_classification_invariants(
         if cls == "blunder" and me not in ("allowed_mate", "missed_mate") and wl < 20.0:
             bad_plies.append(ply)
             reasons.append(f"#{ply}: blunder بدون فقدان ≥20%")
-        if cls == "best" and me not in ("found_mate", "slower_mate") and not san.endswith("#") and best_uci and played_uci and played_uci != best_uci:
+        if cls == "best" and me == "slower_mate":
+            bad_plies.append(ply)
+            reasons.append(f"#{ply}: best مع slower_mate غير مسموح")
+        if cls == "best" and me != "found_mate" and not san.endswith("#") and best_uci and played_uci and played_uci != best_uci:
             rule_c = str(m.get("classificationRuleCode") or "")
             if rule_c not in (
                 "best_match",
@@ -4444,7 +4499,7 @@ def check_classification_invariants(
                 "best_punish_capture",
                 "best_equal_eval",
                 "best_engine",
-            ) and not rule_c.startswith("found_mate(") and not rule_c.startswith("slower_mate("):
+            ) and not rule_c.startswith("found_mate("):
                 bad_plies.append(ply)
                 reasons.append(f"#{ply}: best غير مطابقة للأفضل")
 
@@ -5129,13 +5184,20 @@ def run_analysis(
             except Exception:
                 pass
 
-        # Pass 1: BACKWARD order (last non-terminal position -> 0) with per-game fen_key4 cache
+        # Pass 1: BACKWARD order (last non-terminal position -> 0) with run-scoped (fen, depth, nodes, multipv) cache
         positions: List[Optional[Dict[str, Any]]] = [None] * len(boards)
         pass1_snapshot: Dict[int, Dict[str, Any]] = {}
         tb_cache: Dict[int, Optional[Dict[str, Any]]] = {}
         tb_checked_indices: Set[int] = set()
-        pos_eval_cache_p1: Dict[str, Dict[str, Any]] = {}
-        engine_call_stats: Dict[str, int] = {"calls": 0, "baseCalls": 0, "probeCalls": 0, "cacheHits": 0}
+        pos_eval_cache_p1: Dict[Tuple[str, int, int, int], Dict[str, Any]] = {}
+        pos_eval_cache_p2: Dict[Tuple[str, int, int, int], Dict[str, Any]] = {}
+        engine_call_stats: Dict[str, Any] = {
+            "calls": 0,
+            "baseCalls": 0,
+            "probeCalls": 0,
+            "cacheHits": 0,
+            "probeBreakdown": {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0},
+        }
 
         for idx in range(len(boards) - 1, -1, -1):
             b = boards[idx]
@@ -5157,7 +5219,7 @@ def run_analysis(
             pos: Optional[Dict[str, Any]] = None
             tb_status: Optional[str] = None
             can_memoize = (not b.is_game_over()) and (not b.is_repetition(3))
-            memo_key = fen_key4(b) if can_memoize else ""
+            memo_key = (b.fen(), int(target_pass1 or 0), int(eff_p1_nodes or 0), int(p1_mpv or 1)) if can_memoize else ("", 0, 0, 0)
 
             if can_memoize and memo_key in pos_eval_cache_p1:
                 cached = pos_eval_cache_p1[memo_key]
@@ -5250,6 +5312,7 @@ def run_analysis(
                     nodes_limit=root_n1,
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
+                    probe_tag="mpv",
                 )
 
             if can_memoize and memo_key not in pos_eval_cache_p1 and not pos.get("isTerminal"):
@@ -5340,8 +5403,8 @@ def run_analysis(
             critical_pos_indices.add(i)
             critical_pos_indices.add(i + 1)
 
-        # Pass 2: Symmetric deepening (idx & idx+1) with fixed pass2Nodes & FEN memoization
-        pos_eval_cache_p2: Dict[str, Dict[str, Any]] = {}
+        # Pass 2: Symmetric deepening (idx & idx+1) with fixed pass2Nodes & run-scoped (fen, depth, nodes, multipv) memoization
+        pos_eval_cache_p2.clear()
         for idx in sorted(critical_pos_indices):
             if boards[idx].is_game_over() or boards[idx].is_repetition(3):
                 continue
@@ -5366,7 +5429,8 @@ def run_analysis(
                     break
 
             played_mv = moves[idx] if idx < len(moves) else None
-            p2_memo_key = fen_key4(boards[idx])
+            eff_p2_mpv = 1 if (p1_mate_val is not None) else p2_mpv
+            p2_memo_key = (boards[idx].fen(), int(target_pass2 or 0), int(p2_nodes or 0), int(eff_p2_mpv or 1))
             if p2_memo_key in pos_eval_cache_p2:
                 deep_pos = dict(pos_eval_cache_p2[p2_memo_key])
                 deep_pos["index"] = idx
@@ -5386,12 +5450,15 @@ def run_analysis(
                         _safe_quit_engine(engine)
                         engine = _spawn_recovery_engine(sf_path)
                         engine_name = engine.id.get("name") or engine_name
+                p2_probe_tag = "mate" if (p1_mate_val is not None) else (
+                    "sac" if (played_mv is not None and is_sacrifice_candidate(boards[idx], played_mv)) else "mpv"
+                )
                 deep_pos, _ = analyse_position(
                     engine=engine,
                     board=boards[idx],
                     index=idx,
                     depth=target_pass2,
-                    multipv=1 if (p1_mate_val is not None) else p2_mpv,
+                    multipv=eff_p2_mpv,
                     time_limit_sec=p2_safety_time,
                     engine_name=engine_name,
                     config=cfg,
@@ -5405,6 +5472,7 @@ def run_analysis(
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
                     count_as_probe=True,
+                    probe_tag=p2_probe_tag,
                 )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -5417,6 +5485,7 @@ def run_analysis(
                     nodes_limit=root_n2,
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
+                    probe_tag="mpv",
                 )
             if p2_memo_key not in pos_eval_cache_p2 and not deep_pos.get("isTerminal"):
                 pos_eval_cache_p2[p2_memo_key] = dict(deep_pos)
@@ -5498,6 +5567,7 @@ def run_analysis(
                         nodes_limit=threat_nodes,
                         engine_call_stats=engine_call_stats,
                         deterministic_nodes_only=eff_benchmark_mode,
+                        probe_tag="sac",
                     )
                     if th is not None:
                         t_uci, t_pv, t_cp = th
@@ -5624,6 +5694,7 @@ def run_analysis(
                 mate_before_white=before_pos.get("mateWhite"),
                 mate_after_white=after_pos.get("mateWhite"),
                 canonical_mate_tag=wl_res.get("mateTag"),
+                prev_move_is_capture=bool(prev_move_cap),
             )
             if cls == "brilliant":
                 last_hanging_sac_key[color_str] = cur_hanging_key
@@ -5833,6 +5904,16 @@ def run_analysis(
                 "endgameType": eg_type,
                 "explanationLines": explanation_lines,
                 "source": before_pos.get("source"),
+                "evalDiffCp": 0 if (is_book_move or wl_res["deliveredCheckmate"]) else int(wl_res.get("evalDiffCp", final_cp_loss)),
+                "cpWinMismatch": bool(wl_res.get("cpWinMismatch", False)),
+                "prevCap": bool(prev_move_cap),
+                "prevTo": prev_move_to_sq,
+                "isRecapture": bool(prev_move_cap and is_cap_mv and prev_move_to_sq and played_to_sq_name == prev_move_to_sq),
+                "wp1": round(float(wl_res["winBefore"]), 2),
+                "wp2": round(float(wl_res["winBefore"]) - float(pv_gap_win), 2) if pv_gap_win is not None else None,
+                "nodesUsed": before_pos.get("nodes"),
+                "probeTags": ([str(before_pos.get("playedMoveEvalMethod"))] if before_pos.get("playedMoveEvalMethod") == "root_moves" else [])
+                + (["pass2"] if i in critical_pos_indices else []),
             }
             move_record["practicalErrorCost"] = compute_practical_error_cost(move_record)
             review_moves.append(move_record)
@@ -6087,6 +6168,7 @@ def run_analysis(
             "engineCalls": int(engine_call_stats.get("calls", 0)),
             "baseCalls": int(engine_call_stats.get("baseCalls", 0)),
             "probeCalls": int(engine_call_stats.get("probeCalls", 0)),
+            "probeBreakdown": dict(engine_call_stats.get("probeBreakdown") or {"sac": 0, "mate": 0, "recap": 0, "mpv": 0, "other": 0}),
             "cacheHits": int(engine_call_stats.get("cacheHits", 0)),
             "avgMsPerPly": round(duration_ms / max(1, len(review_moves)), 1),
             "maxDepth": compute_stats.get("maxDepth"),
@@ -6175,6 +6257,8 @@ def run_analysis(
             "report": full_report,
         }
     finally:
+        pos_eval_cache_p1.clear()
+        pos_eval_cache_p2.clear()
         if owns_engine:
             _safe_quit_engine(engine)
 
