@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 409
+SCRIPT_REV = 410
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -4480,12 +4480,17 @@ def _build_audit_20_checks(
     nodes_max: Optional[int] = None,
     cloud_eval_stats: Optional[Dict[str, Any]] = None,
     strict_comparison_counts: Optional[Dict[str, Any]] = None,
+    pass1_nodes_target: Optional[int] = None,
 ) -> Dict[str, Any]:
     checks: List[Dict[str, Any]] = []
     flagged: Set[int] = set()
     cfg = config or DEFAULT_CONFIG
     eng_cfg = cfg.get("engine", {})
-    p1_nodes_target = int(eng_cfg.get("pass1Nodes", 750000))
+    p1_nodes_target = (
+        int(pass1_nodes_target)
+        if (pass1_nodes_target is not None and int(pass1_nodes_target) > 0)
+        else int(eng_cfg.get("pass1Nodes", 750000))
+    )
     min_depth_sanity = int(eng_cfg.get("minAcceptableDepthSanity", 12))
 
     # 1. Schema & NaN
@@ -6021,6 +6026,7 @@ def run_analysis(
             nodes_max=nodes_max,
             cloud_eval_stats=cloud_eval_stats,
             strict_comparison_counts=strict_comparison_counts,
+            pass1_nodes_target=p1_nodes,
         )
 
         coaching_by_side = {
