@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 411).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 412).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 411, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 412, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 411, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 412, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -942,7 +942,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 411
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 412
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1141,8 +1141,89 @@ def main() -> int:
         assert ca["zero_loss_is_best"] is False
         assert ca["determinism_smoke"] is False
 
+    def test_v44_rev412_upgrade_invariants_and_zip_cap() -> None:
+        import tempfile as _tempfile
+        import zipfile as _zipfile
+        import benchmark_runner as br  # type: ignore
+
+        # 1. slower_mate must classify as "excellent", NEVER "best"
+        cls_sm, _, _, code_sm = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=12, mover_white=False,
+            played_uci="b4a5", played_san="Bb4+", best_move_uci="f3g3",
+            win_before=99.9, win_loss=0.0, cp_loss=0, mate_event="slower_mate",
+            pv_gap_win12=0.0, is_real_sacrifice=False, played_cp_mover=900,
+            config=config, win_after=99.9,
+        )
+        assert cls_sm == "excellent" and cls_sm != "best", f"slower_mate wrongly classified {cls_sm}/{code_sm}"
+
+        # 2. strict best_recapture requires prev_move_is_capture=True
+        cls_nr, _, _, code_nr = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=True,
+            played_uci="d1d4", played_san="Qxd4", best_move_uci="d1d4",
+            win_before=60.0, win_loss=0.0, cp_loss=0, mate_event=None,
+            pv_gap_win12=22.0, is_real_sacrifice=False, played_cp_mover=180,
+            config=config, win_after=60.0,
+            prev_move_to_square="d4", prev_move_captured="n", prev_move_is_capture=False,
+            piece_moved="q", is_capture=True, played_to_square="d4", pv_gap_cp=220,
+            runner_up_san="Qe2",
+        )
+        assert code_nr != "best_recapture", f"Non-capture-preceded move wrongly got best_recapture: {cls_nr}/{code_nr}"
+
+        # 3. probeBreakdown keys exist & MAX_ZIP_FILES == 10
+        assert br.MAX_ZIP_FILES == 10, f"Expected MAX_ZIP_FILES=10, got {br.MAX_ZIP_FILES}"
+        assert br.MAX_GAME_SHARDS == 8, f"Expected MAX_GAME_SHARDS=8, got {br.MAX_GAME_SHARDS}"
+        m63 = br.load_mammoth63_payload()
+        assert len(m63.get("games") or []) == 62, f"Expected 62 mammoth standard games, got {len(m63.get('games') or [])}"
+        assert len(m63.get("fenChapters") or []) == 1, f"Expected 1 mammoth FEN chapter, got {len(m63.get('fenChapters') or [])}"
+        ws = br.load_weak_synthetic_games()
+        assert len(ws) == 12, f"Expected 12 weak synthetic games, got {len(ws)}"
+
+        # 4. write_benchmark_reports on 80 synthetic games emits <= 10 files in benchmark_reports.zip
+        synth_games = []
+        for i in range(1, 81):
+            synth_games.append({
+                "id": f"synth_game_{i:02d}",
+                "titleAr": f"مباراة {i}",
+                "expectedResult": "1-0",
+                "pgnResult": "1-0",
+                "durationMs": 100,
+                "engineMeta": {
+                    "engineCallCount": 10,
+                    "probeBreakdown": {"sac": 1, "mate": 1, "recap": 2, "mpv": 4, "other": 2},
+                },
+                "expectationFlags": {"gameId": f"synth_game_{i:02d}", "allPassed": True, "flags": []},
+                "whiteSummary": {"calibratedAccuracy": 80.0},
+                "blackSummary": {"calibratedAccuracy": 75.0},
+                "keyMovesDetailed": [],
+                "fullReport": {"audit": {"checks": []}, "moves": []},
+            })
+        synth_payload = {
+            "jobId": "bench_zipcap_test",
+            "schemaVersion": "4.4",
+            "scriptRev": 412,
+            "suiteMode": "all_ready",
+            "engineName": "MockStockfish",
+            "totalDurationMs": 8200,
+            "gamesSumMs": 8000,
+            "microFensMs": 150,
+            "overheadMs": 50,
+            "gamesCount": 80,
+            "games": synth_games,
+            "microFens": br._get_all_micro_fens(),
+            "crossGameAssertions": {"allPassed": True},
+        }
+        with _tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            br.write_benchmark_reports(synth_payload, out_dir)
+            zpath = out_dir / "benchmark_reports.zip"
+            assert zpath.exists(), "benchmark_reports.zip not created"
+            with _zipfile.ZipFile(zpath, "r") as zf:
+                names = zf.namelist()
+            assert len(names) <= 10, f"ZIP exceeded 10 files: {len(names)} -> {names}"
+            assert "00_index.md" in names and "01_anomalies_and_microfens.md" in names, f"Missing core MD files: {names}"
+
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/411)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/412)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -1169,10 +1250,11 @@ def main() -> int:
         ("v4.3 flat rules: catastrophic blunder, miss, missed_mate->blunder", test_v43_flat_rules_catastrophic_blunder_and_missed_mate),
         ("v4.3 strictComparisonCounts.miss consistency & Check 24 invariants", test_v43_strict_miss_consistency_and_check_24),
         ("v4.3 Tablebase unit polarity + blunder + safe live KQK probe", test_v43_tablebase_unit_and_safe_live_kqk),
-        ("v4.4 rev 409 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
-        ("v4.4 rev 409 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
-        ("v4.4 rev 409 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
-        ("v4.4 rev 409 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
+        ("v4.4 rev 412 Benchmark Suite (8 PGNs, 5 microFens, offline flags, crossGameAssertions)", test_v43_rev404_benchmark_suite_integrity),
+        ("v4.4 rev 412 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
+        ("v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
+        ("v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
+        ("v4.4 rev 412 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
     ]
 
     for name, fn in tests:
