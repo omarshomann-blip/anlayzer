@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 409).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 410).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 409, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 410, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 409, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 410, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.MICRO_FENS) == 5, f"Expected 5 microFens, got {len(br.MICRO_FENS)}"
@@ -940,7 +940,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 409
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 410
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1140,7 +1140,7 @@ def main() -> int:
         assert ca["determinism_smoke"] is False
 
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/409)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/410)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
