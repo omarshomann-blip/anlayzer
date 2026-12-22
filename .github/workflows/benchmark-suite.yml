@@ -8,10 +8,19 @@ on:
         required: true
         type: string
       single_game_id:
-        description: 'Optional single reference game ID (empty = all 8 games in parallel)'
+        description: 'Optional single reference game ID (empty = run suite_mode)'
         required: false
         default: ''
         type: string
+      suite_mode:
+        description: 'Suite mode: core8 (01-08), expanded30 (09-38), or all38 (01-38)'
+        required: false
+        default: 'core8'
+        type: choice
+        options:
+          - core8
+          - expanded30
+          - all38
 
 permissions:
   contents: write
@@ -54,10 +63,11 @@ jobs:
             fi
           done
 
-      - name: Run single reference game + microFens offline (Schema 4.4, rev 410)
+      - name: Run single reference game + microFens offline (Schema 4.4, rev 411)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'full'
+          BENCHMARK_SUITE_MODE: ${{ github.event.inputs.suite_mode || 'core8' }}
           BENCHMARK_SINGLE_GAME: ${{ github.event.inputs.single_game_id }}
           BENCHMARK_MODE: '1'
           NO_CLOUD_EVAL: '1'
@@ -66,6 +76,17 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/benchmark_runner.py
 
+      - name: Upload single benchmark reports artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-reports-${{ github.event.inputs.job_id }}
+          path: |
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
+            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Commit and push benchmark result JSON only
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
@@ -73,12 +94,12 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 410)"
+          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 411)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
   run_games:
-    if: ${{ github.event.inputs.single_game_id == '' }}
+    if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == '' || github.event.inputs.suite_mode == 'core8') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -127,10 +148,11 @@ jobs:
             fi
           done
 
-      - name: Run matrix game offline (Schema 4.4, rev 410)
+      - name: Run matrix game offline (Schema 4.4, rev 411)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'game'
+          BENCHMARK_SUITE_MODE: 'core8'
           BENCHMARK_SINGLE_GAME: ${{ matrix.game_id }}
           BENCHMARK_OUTPUT_PATH: parts/game_${{ matrix.game_id }}.json
           BENCHMARK_MODE: '1'
@@ -147,8 +169,79 @@ jobs:
           path: parts/game_${{ matrix.game_id }}.json
           retention-days: 3
 
+  run_suite_sequential:
+    if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == 'expanded30' || github.event.inputs.suite_mode == 'all38') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install native Stockfish and python-chess
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          pip install --no-cache-dir python-chess
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+
+      - name: Cache Lichess chess-openings database
+        uses: actions/cache@v4
+        with:
+          path: vendor/chess-openings
+          key: lichess-openings-v1
+
+      - name: Download official Lichess chess-openings TSVs (best-effort)
+        run: |
+          mkdir -p vendor/chess-openings
+          for f in a b c d e; do
+            if [ ! -s "vendor/chess-openings/${f}.tsv" ]; then
+              curl -fsSL --retry 2 --max-time 15 \
+                "https://raw.githubusercontent.com/lichess-org/chess-openings/master/${f}.tsv" \
+                -o "vendor/chess-openings/${f}.tsv" || rm -f "vendor/chess-openings/${f}.tsv" || true
+            fi
+          done
+
+      - name: Run sequential expanded benchmark suite (Schema 4.4, rev 411)
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          BENCHMARK_PHASE: 'full'
+          BENCHMARK_SUITE_MODE: ${{ github.event.inputs.suite_mode }}
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: python scripts/benchmark_runner.py
+
+      - name: Upload benchmark_reports.zip and anomalies_summary.md
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-reports-${{ github.event.inputs.suite_mode }}-${{ github.event.inputs.job_id }}
+          path: |
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
+            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Commit and push suite JSON result only
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          git config user.name "chess-analyzer-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "results/${JOB_ID}.json"
+          git commit -m "Add benchmark suite result ${JOB_ID} (v4.4 rev 411)"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
   run_micro_fens:
-    if: ${{ github.event.inputs.single_game_id == '' }}
+    if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == '' || github.event.inputs.suite_mode == 'core8') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -167,7 +260,7 @@ jobs:
           pip install --no-cache-dir python-chess
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
-      - name: Run 5 isolated microFens offline (Schema 4.4, rev 410)
+      - name: Run 5 isolated microFens offline (Schema 4.4, rev 411)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'micro_fens'
@@ -188,7 +281,7 @@ jobs:
 
   aggregate:
     needs: [run_games, run_micro_fens]
-    if: ${{ github.event.inputs.single_game_id == '' && always() }}
+    if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == '' || github.event.inputs.suite_mode == 'core8') && always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -210,10 +303,11 @@ jobs:
           pattern: bench-part-*
           path: parts
 
-      - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 410)
+      - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 411)
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'aggregate'
+          BENCHMARK_SUITE_MODE: 'core8'
           BENCHMARK_PARTS_DIR: parts
           BENCHMARK_MODE: '1'
           NO_CLOUD_EVAL: '1'
@@ -222,6 +316,17 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/benchmark_runner.py
 
+      - name: Upload benchmark_reports.zip and anomalies_summary.md
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-reports-core8-${{ github.event.inputs.job_id }}
+          path: |
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
+            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Commit and push final aggregated JSON only
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
@@ -229,6 +334,6 @@ jobs:
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 410)"
+          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 411)"
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
