@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 412).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 413).
 - Runs 8 core reference games (+ optional mammoth63 / low_accuracy / all_ready / expanded30 / all38 suites) + microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports GitHub Actions execution via os.environ:
@@ -40,9 +40,10 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 412
+SCRIPT_REV = 413
 MAX_ZIP_FILES = 10
 MAX_GAME_SHARDS = MAX_ZIP_FILES - 2
+MIN_GAMES_PER_SHARD = 12
 TOTAL_WALL_BUDGET_SEC = 90 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
@@ -453,11 +454,18 @@ def select_suite_catalog(
     elif mode == "low_accuracy":
         catalog = weak_games
     elif mode == "all_ready":
+        seen_hashes = set()
         seen_ids = set()
         merged: List[Dict[str, Any]] = []
         for g in core + mammoth_games + weak_games + [e for e in expanded if e.get("status") == "ready"]:
+            pre_hash = str(g.get("canonicalHash") or "").strip()
+            hash_key = pre_hash or _canonical_san_hash_py(str(g.get("pgn") or ""))
             base_id = _strip_leading_numeric_prefix(str(g.get("id") or ""))
-            if base_id in seen_ids:
+            if hash_key:
+                if hash_key in seen_hashes:
+                    continue
+                seen_hashes.add(hash_key)
+            elif base_id in seen_ids:
                 continue
             seen_ids.add(base_id)
             merged.append(g)
@@ -485,6 +493,36 @@ def _clean_inline_md(val: Any) -> str:
 
 def _slug_game_id(game_id: str) -> str:
     return _strip_leading_numeric_prefix(game_id)
+
+
+def _canonical_san_hash_py(pgn_text: str) -> str:
+    import io as _io
+    import chess.pgn as _pgn
+    if not pgn_text or not pgn_text.strip():
+        return ""
+    try:
+        game = _pgn.read_game(_io.StringIO(pgn_text))
+        if game is None:
+            return ""
+        b = game.board()
+        sans: List[str] = []
+        for mv in game.mainline_moves():
+            san_norm = re.sub(r"[+#!?]+", "", b.san(mv)).strip()
+            if san_norm:
+                sans.append(san_norm)
+            b.push(mv)
+        if not sans:
+            return ""
+        normalized = " ".join(sans)
+        h1 = 0x811C9DC5
+        h2 = 0x811C9DC5 ^ 0x9E3779B9
+        for i, ch_s in enumerate(normalized):
+            ch = ord(ch_s)
+            h1 = ((h1 ^ ch) * 0x01000193) & 0xFFFFFFFF
+            h2 = ((h2 ^ (ch + (i & 0xFF))) * 0x01000193) & 0xFFFFFFFF
+        return f"{h1:08x}{h2:08x}"
+    except Exception:
+        return ""
 
 
 def _fmt_pct_md(val: Any) -> str:
@@ -770,7 +808,7 @@ def write_benchmark_reports(
 
     games = payload.get("games") or []
     if games:
-        games_per_shard = max(1, math.ceil(len(games) / MAX_GAME_SHARDS))
+        games_per_shard = max(MIN_GAMES_PER_SHARD, math.ceil(len(games) / MAX_GAME_SHARDS))
         shard_count = min(MAX_GAME_SHARDS, math.ceil(len(games) / games_per_shard))
         for s in range(shard_count):
             start = s * games_per_shard
