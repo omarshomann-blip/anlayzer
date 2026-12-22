@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 414
+SCRIPT_REV = 415
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -459,13 +459,27 @@ def score_to_white_dict(pov_score: chess.engine.PovScore) -> Dict[str, Optional[
     return {"cp": int(cp) if cp is not None else None, "mate": None}
 
 
+def mate_to_ordered_cp_white(mate_val: Any) -> Optional[int]:
+    """Deterministic distance-ordered numeric eval for forced mate (never flat/None)."""
+    if mate_val is None or isinstance(mate_val, bool):
+        return None
+    try:
+        m = int(mate_val)
+    except (TypeError, ValueError):
+        return None
+    if m == 0:
+        return 10000
+    d = min(999, abs(m))
+    return (10000 - d) if m > 0 else (-10000 + d)
+
+
 def score_dict_to_cp_equiv(score: Dict[str, Optional[int]]) -> Optional[int]:
     mate = score.get("mate")
     cp = score.get("cp")
     if mate is not None:
         if mate == 0:
-            return cp if cp is not None else 10000
-        return 10000 if mate > 0 else -10000
+            return int(cp) if cp is not None else 10000
+        return mate_to_ordered_cp_white(mate)
     return int(cp) if cp is not None else None
 
 
@@ -1535,6 +1549,7 @@ def build_engine_position(
         "timeMs": elapsed_ms,
         "multiPV": max(1, len(lines)),
         "legalMovesCount": legal_count,
+        "pieceCount": len(board.piece_map()),
         "isTerminal": False,
         "terminalType": None,
         "source": PROVIDER_ID,
@@ -1655,7 +1670,18 @@ def analyse_position(
     probe_tag: str = "other",
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
-    # Hard safety guard BEFORE touching Stockfish: game over, threefold repetition, or zero legal moves -> local-terminal
+    # Hard safety guard BEFORE touching Stockfish: invalid board, game over, threefold repetition, or zero legal moves -> local-terminal
+    if not board.is_valid():
+        return (
+            _make_safe_local_terminal(
+                board,
+                index,
+                played_uci,
+                terminal_type="invalid_position",
+                engine_error="board.is_valid() returned False",
+            ),
+            None,
+        )
     legal_count = int(board.legal_moves.count())
     if board.is_game_over() or board.is_repetition(3) or legal_count == 0:
         terminal = evaluate_terminal(board, index, played_uci)
@@ -1779,8 +1805,13 @@ def analyse_position(
         )
 
     pv1_depth = lines[0]["depth"] if (lines and is_sane_engine_depth(lines[0].get("depth"))) else None
+    is_low_piece_endgame = len(board.piece_map()) <= 7
     if nodes_limit is not None and nodes_limit > 0:
-        node_limited_hit = bool(nodes_val is not None and nodes_val < int(0.85 * nodes_limit))
+        node_limited_hit = bool(
+            (not is_low_piece_endgame)
+            and nodes_val is not None
+            and nodes_val < int(0.85 * nodes_limit)
+        )
         time_limited_hit = bool((not deterministic_nodes_only) and node_limited_hit and (elapsed_ms >= int(time_limit_sec * 850)))
     else:
         node_limited_hit = False
@@ -1944,6 +1975,16 @@ def attach_played_move_eval(
             pos["playedMoveScoreCpWhite"] = pos.get(sc_key)
             pos["playedMoveMateWhite"] = pos.get(m_key)
             pos["playedMovePv"] = list(pv_line)
+            return
+
+    # Avoid redundant root_moves probes on repetitions, book positions, or clearly decided non-mate positions
+    if board.is_repetition(2) or pos.get("isBook"):
+        pos["playedMoveEvalMethod"] = "skipped_repetition_or_book"
+        return
+    if pos.get("mateWhite") is None:
+        _b_cp = pos.get("bestScoreCpWhite")
+        if isinstance(_b_cp, (int, float)) and abs(float(_b_cp)) >= 800.0 and not is_sacrifice_candidate(board, played_mv):
+            pos["playedMoveEvalMethod"] = "fallback_next_pos"
             return
 
     root_res = evaluate_played_root_move(
@@ -2948,11 +2989,11 @@ def compute_move_win_and_cp_loss_v4(
     raw_win_delta = round(win_before - win_after, 2)
     win_loss = max(0.0, raw_win_delta)
 
+    norm_played_uci = str(played_uci or "").strip().lower()
     best_uci = eval_before.get("bestMove") or eval_before.get("bestMoveUci")
-    horizon_protected = False
-    if best_uci and played_uci == best_uci and win_loss > 0:
-        win_loss = 0.0
-        horizon_protected = True
+    norm_best_uci = str(best_uci or "").strip().lower()
+    is_exact_best_match = bool(norm_best_uci and norm_played_uci and norm_played_uci == norm_best_uci)
+    horizon_protected = bool(is_exact_best_match)
 
     # Clamped CP loss strictly in [-1000, +1000] to avoid mate pollution
     best_cp_w_raw = eval_before.get("bestScoreCpWhite")
@@ -2968,16 +3009,34 @@ def compute_move_win_and_cp_loss_v4(
     after_cp_w_raw = played_cp_w if (used_root_tree and played_cp_w is not None) else score_dict_to_cp_equiv(score_a)
     mate_after_w = played_mate_w if (used_root_tree and played_mate_w is not None) else after_mate_raw
 
-    # Strict alignment with opponent's next ply evalBefore (fixes 35.Kg1 missing allowed_mate before 35...Bc5+!)
-    canonical_mate_after_w = (
-        after_mate_raw
-        if _attacker_holds_forced_mate(after_mate_raw, not mover_white)
-        else mate_after_w
-    )
-    if _attacker_holds_forced_mate(after_mate_raw, not mover_white) and not _attacker_holds_forced_mate(mate_after_w, not mover_white):
-        win_after = white_score_to_win_percent({"cp": None, "mate": int(after_mate_raw)}, mover_white, cfg)
-        raw_win_delta = round(win_before - win_after, 2)
-        win_loss = max(0.0, raw_win_delta)
+    # Keep numeric white-cp ordered representation during mate sequences (never None)
+    if mate_before_w is not None:
+        best_cp_w_raw = mate_to_ordered_cp_white(mate_before_w)
+
+    # Unify eval source when exact best move matches (adopt deeper mate eval consistently for both sides)
+    depth_before = eval_before.get("depth") if is_sane_engine_depth(eval_before.get("depth")) else 0
+    depth_after = eval_after.get("depth") if is_sane_engine_depth(eval_after.get("depth")) else 0
+    if is_exact_best_match:
+        canonical_mate_after_w = mate_before_w
+        if after_mate_raw is not None and mate_before_w is not None and int(depth_after or 0) > int(depth_before or 0):
+            # Deeper mate discovery applies to both sides consistently when playedMove == bestMove
+            mate_before_w = after_mate_raw
+            canonical_mate_after_w = after_mate_raw
+            best_cp_w_raw = mate_to_ordered_cp_white(after_mate_raw)
+        elif after_mate_raw is not None and mate_before_w is None and _attacker_holds_forced_mate(after_mate_raw, mover_white):
+            mate_before_w = after_mate_raw
+            canonical_mate_after_w = after_mate_raw
+            best_cp_w_raw = mate_to_ordered_cp_white(after_mate_raw)
+        after_cp_w_raw = mate_to_ordered_cp_white(canonical_mate_after_w) if canonical_mate_after_w is not None else best_cp_w_raw
+    else:
+        # Strict alignment with opponent's next ply evalBefore (fixes 35.Kg1 missing allowed_mate before 35...Bc5+!)
+        canonical_mate_after_w = (
+            after_mate_raw
+            if _attacker_holds_forced_mate(after_mate_raw, not mover_white)
+            else mate_after_w
+        )
+        if canonical_mate_after_w is not None:
+            after_cp_w_raw = mate_to_ordered_cp_white(canonical_mate_after_w)
 
     # Canonical perspective-aligned score dicts shared between win% and evalDiffCp (fixes 0cp vs -2.4%w mismatch)
     score_before_eff = {"cp": best_cp_w_raw if mate_before_w is None else None, "mate": mate_before_w}
@@ -2986,8 +3045,6 @@ def compute_move_win_and_cp_loss_v4(
     win_after = white_score_to_win_percent(score_after_eff, mover_white, cfg)
     raw_win_delta = round(win_before - win_after, 2)
     win_loss = max(0.0, raw_win_delta)
-    if horizon_protected:
-        win_loss = 0.0
 
     best_clamped_w = clamp_cp_white(best_cp_w_raw, mate_before_w)
     after_clamped_w = clamp_cp_white(after_cp_w_raw, canonical_mate_after_w)
@@ -3002,19 +3059,36 @@ def compute_move_win_and_cp_loss_v4(
         cp_loss = int(clamp(0, 1000, best_cp_mover - played_cp_mover))
 
     if best_cp_w_raw is not None and after_cp_w_raw is not None:
-        b4 = int(clamp(-4000, 4000, float(best_cp_w_raw))) if mate_before_w is None else (4000 if mate_before_w > 0 else -4000)
-        a4 = int(clamp(-4000, 4000, float(after_cp_w_raw))) if canonical_mate_after_w is None else (4000 if canonical_mate_after_w > 0 else -4000)
-        bm4 = b4 if mover_white else -b4
-        am4 = a4 if mover_white else -a4
-        eval_diff_cp = int(max(0, bm4 - am4))
+        if mate_before_w is not None or canonical_mate_after_w is not None:
+            bm4 = int(best_cp_w_raw) if mover_white else -int(best_cp_w_raw)
+            am4 = int(after_cp_w_raw) if mover_white else -int(after_cp_w_raw)
+            eval_diff_cp = int(max(0, bm4 - am4))
+        else:
+            b4 = int(clamp(-4000, 4000, float(best_cp_w_raw)))
+            a4 = int(clamp(-4000, 4000, float(after_cp_w_raw)))
+            bm4 = b4 if mover_white else -b4
+            am4 = a4 if mover_white else -a4
+            eval_diff_cp = int(max(0, bm4 - am4))
     else:
         eval_diff_cp = cp_loss
 
-    if horizon_protected:
+    # Hard guard: if playedMove == bestMove, zero out loss unconditionally
+    if is_exact_best_match:
+        win_loss = 0.0
+        raw_win_delta = 0.0
+        win_after = win_before
         cp_loss = 0
         eval_diff_cp = 0
+    elif mate_before_w is None and canonical_mate_after_w is None:
+        # Eliminate 0cp vs non-zero win% rounding drift from same unrounded eval pair
+        if cp_loss == 0 and eval_diff_cp == 0:
+            win_loss = 0.0
+            raw_win_delta = 0.0
+            win_after = win_before
+        elif abs(win_loss) >= 0.1 and eval_diff_cp == 0:
+            eval_diff_cp = max(1, cp_loss) if cp_loss > 0 else 1
 
-    cp_win_mismatch = bool((not horizon_protected) and abs(eval_diff_cp) < 5 and abs(win_loss) >= 1.5)
+    cp_win_mismatch = bool((not is_exact_best_match) and (not horizon_protected) and abs(eval_diff_cp) < 5 and abs(win_loss) >= 1.5)
 
     mate_info = resolve_canonical_mate_info(
         mate_before_white=mate_before_w,
@@ -3024,6 +3098,17 @@ def compute_move_win_and_cp_loss_v4(
         delayed_min_delta=delayed_min_delta,
         played_cp_mover=played_cp_mover,
     )
+    # Hard guard: exact bestMove can NEVER emit allowed_mate / missed_mate / delayed_mate / slower_mate
+    if is_exact_best_match and mate_info.get("mateEvent") in ("allowed_mate", "missed_mate", "lost_mate_to_position", "delayed_mate", "slower_mate"):
+        if _attacker_holds_forced_mate(mate_before_w, mover_white) or _attacker_holds_forced_mate(canonical_mate_after_w, mover_white):
+            d_m = abs(int(canonical_mate_after_w if canonical_mate_after_w is not None else (mate_before_w or 0)))
+            mate_info["mateEvent"] = "found_mate"
+            mate_info["mateTag"] = f"found_mate(M{d_m})" if d_m > 0 else "found_mate"
+            mate_info["mateDelayPlies"] = None
+        else:
+            mate_info["mateEvent"] = None
+            mate_info["mateTag"] = None
+            mate_info["mateDelayPlies"] = None
 
     return {
         "winBefore": round(win_before, 2),
@@ -3196,6 +3281,7 @@ def classify_move_v4_with_rule(
     mate_after_white: Optional[int] = None,
     canonical_mate_tag: Optional[str] = None,
     prev_move_is_capture: Optional[bool] = None,
+    best_cp_mover: Optional[int] = None,
 ) -> Tuple[str, str, bool, str]:
     """
     v4.4 rev 409 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
@@ -3241,31 +3327,34 @@ def classify_move_v4_with_rule(
     if legal_moves_count == 1:
         return "best", "نقلة قانونية وحيدة إجبارية (Forced).", True, "forced"
 
-    # 3. Allowed forced mate from a non-mated position
-    if mate_event == "allowed_mate":
+    norm_played_uci = str(played_uci or "").strip().lower()
+    norm_best_uci = str(best_move_uci or "").strip().lower()
+    is_exact_best = bool(norm_best_uci and norm_played_uci and norm_played_uci == norm_best_uci)
+
+    # 3. Allowed forced mate from a non-mated position (NEVER fires when playedMove == bestMove)
+    if (not is_exact_best) and mate_event == "allowed_mate":
         if win_before < allowed_mate_mistake_max_win:
             return "mistake", "الوضعية كانت خاسرة لكن النقلة سمحت بمات إجباري للخصم.", False, "mate_events"
         return "blunder", "خطأ فادح: سمحت النقلة بكش مات إجباري للخصم.", False, "mate_events"
 
     # 4. Lost mate to numeric winning position -> ALWAYS miss + CAPS penalty
-    if mate_event == "lost_mate_to_position":
+    if (not is_exact_best) and mate_event == "lost_mate_to_position":
         return "miss", "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية.", False, "mate_events"
 
     # 5. Missed mate entirely -> blunder (v4.3 flat rule)
-    if mate_event == "missed_mate":
+    if (not is_exact_best) and mate_event == "missed_mate":
         return "blunder", "خطأ فادح: فُقِدَ مات إجباري كان متاحاً.", False, "mate_events"
 
     # 6. Delayed mate -> ALWAYS inaccuracy
-    if mate_event == "delayed_mate":
+    if (not is_exact_best) and mate_event == "delayed_mate":
         return "inaccuracy", "إطالة غير ضرورية لمسافة كش مات الإجباري.", False, "mate_events"
 
     # 6b. Slower mate conversion (1..delayed_min_delta-1 moves slower) -> NEVER "best" when a strictly shorter mate exists
-    if mate_event == "slower_mate":
+    if (not is_exact_best) and mate_event == "slower_mate":
         s_tag = canonical_mate_tag if (isinstance(canonical_mate_tag, str) and canonical_mate_tag.startswith("slower_mate")) else "slower_mate"
         return "excellent", "نقلة تحافظ على كش مات إجباري بمسافة أبطأ من المسار الأقصر.", False, s_tag
 
     # 7. Exact best-move / zero-loss eval tie / mate / tablebase tie check
-    is_exact_best = bool(best_move_uci and played_uci == best_move_uci)
     is_zero_loss_tie = bool(int(cp_loss) == 0 and float(win_loss) == 0.0)
     is_tb_tie = False
     if isinstance(tb_before, dict) and isinstance(tb_after, dict):
@@ -3318,19 +3407,40 @@ def classify_move_v4_with_rule(
         and mate_event is None
     )
 
-    # 8. Brilliant (genuine verified legal material sacrifice + sound + exact best, never duplicate hanging piece)
+    # 8. Brilliant (genuine verified legal material sacrifice + sound + exact best, ±500cp pre-move gate unless sole-saving/mate-cutting)
     p_sym_check = (sac_piece_symbol or (piece_moved.upper() if piece_moved else "P")).upper()
     sac_max_val = PIECE_VALUES_BY_SYM.get(p_sym_check, 0)
     sac_pts_int = int(sac_net_points) if sac_net_points is not None else 0
     sac_math_valid = bool(2 <= sac_pts_int <= sac_max_val)
+    eff_pre_cp = best_cp_mover if best_cp_mover is not None else played_cp_mover
+    is_sole_save_move = bool(
+        pv_gap_win12 is not None and float(pv_gap_win12) >= 18.0 and float(win_before) <= 60.0 and eff_win_after >= 40.0
+    )
+    cuts_mate_significantly = bool(
+        mate_after_white is not None
+        and _attacker_holds_forced_mate(mate_after_white, mover_white)
+        and (
+            mate_before_white is None
+            or not _attacker_holds_forced_mate(mate_before_white, mover_white)
+            or (abs(int(mate_before_white)) - abs(int(mate_after_white)) >= 3)
+        )
+    )
+    brilliant_eval_window_ok = (
+        eff_pre_cp is None
+        or abs(int(eff_pre_cp)) <= 500
+        or is_sole_save_move
+        or cuts_mate_significantly
+    )
     if (
         is_real_sacrifice
         and sac_math_valid
         and not already_counted_hanging_sac
         and not is_routine_recapture
+        and not is_quiet_king_shuffle
+        and brilliant_eval_window_ok
         and win_loss <= float(p.get("brilliantMaxWinLoss", 1.0))
         and cp_loss <= brilliant_max_cp
-        and (played_cp_mover is None or played_cp_mover >= -50)
+        and (played_cp_mover is None or played_cp_mover >= -50 or is_sole_save_move or cuts_mate_significantly)
         and (is_exact_best or is_mate_tie)
     ):
         sac_code = sac_tag if (isinstance(sac_tag, str) and sac_tag.startswith("sacrifice(")) else f"sacrifice({p_sym_check},{sac_pts_int}p)"
@@ -4651,7 +4761,12 @@ def _build_audit_20_checks(
     low_node_plies = [
         int(p.get("index", 0)) + 1
         for p in sf_pos
-        if p.get("nodes") is None or int(p["nodes"]) < int(0.85 * p1_nodes_target)
+        if not (
+            (int(p.get("pieceCount") or 99) <= 7 or p.get("mateWhite") is not None)
+            and is_sane_engine_depth(p.get("depth"))
+            and int(p["depth"]) >= min_depth_sanity
+        )
+        and (p.get("nodes") is None or int(p["nodes"]) < int(0.85 * p1_nodes_target))
     ]
     nodes_ok_pct = (
         (len(sf_pos) - len(low_node_plies)) / len(sf_pos) * 100.0
@@ -5310,7 +5425,15 @@ def run_analysis(
                         tb_misses += 1
                 tb_cache[idx] = pos.get("tablebase")
 
+            pos["isBook"] = idx in book_pos_indices
             if played_mv is not None and not pos.get("isTerminal") and pos.get("playedMoveEvalMethod") is None:
+                is_recap_p1 = bool(
+                    idx > 0
+                    and boards[idx].is_capture(played_mv)
+                    and boards[idx - 1].is_capture(moves[idx - 1])
+                    and played_mv.to_square == moves[idx - 1].to_square
+                )
+                p1_probe_tag = "recap" if is_recap_p1 else ("mate" if pos.get("mateWhite") is not None else "mpv")
                 attach_played_move_eval(
                     engine=engine,
                     board=b,
@@ -5321,7 +5444,7 @@ def run_analysis(
                     nodes_limit=root_n1,
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
-                    probe_tag="mpv",
+                    probe_tag=p1_probe_tag,
                 )
 
             if can_memoize and memo_key not in pos_eval_cache_p1 and not pos.get("isTerminal"):
@@ -5374,9 +5497,13 @@ def run_analysis(
             if decided_numeric or stable_mate_seq:
                 pass2_skipped_decided += 1
                 continue
+            # Trim probe_call_bloat: skip book, forced, repetitions, and non-sacrifice exact bestMove matches
+            if (i + 1) in book_pos_indices or int(before.get("legalMovesCount") or 0) == 1 or boards[i].is_repetition(2):
+                pass2_skipped_decided += 1
+                continue
 
             wl_res = compute_move_win_and_cp_loss_v4(before, after, is_white, mv.uci(), san_list[i], cfg)
-            _, pv_gap_cp, _ = _compute_pv_gaps_and_alternatives(before, is_white, cfg)
+            pv_gap_win_p1, pv_gap_cp, _ = _compute_pv_gaps_and_alternatives(before, is_white, cfg)
             sac = is_sacrifice_candidate(boards[i], mv)
             mate_trans = (
                 (before.get("mateWhite") is not None)
@@ -5385,13 +5512,18 @@ def run_analysis(
             )
             tb_risk = bool(before.get("tablebase") or after.get("tablebase"))
             volatile_hit = bool(before.get("pass1TimedOut") or after.get("pass1TimedOut"))
+            best_mv_p1 = str(before.get("bestMove") or "").strip().lower()
+            near_great_boundary = pv_gap_win_p1 is not None and 7.0 <= float(pv_gap_win_p1) <= 13.0
+            if best_mv_p1 and mv.uci().lower() == best_mv_p1 and not sac and not mate_trans and not near_great_boundary and not volatile_hit:
+                pass2_skipped_decided += 1
+                continue
 
             if (
                 wl_res["winLoss"] >= min_wl
                 or wl_res["cpLoss"] >= min_cp
                 or mate_trans
                 or sac
-                or (pv_gap_cp is not None and pv_gap_cp >= min_gap_cp)
+                or (pv_gap_cp is not None and pv_gap_cp >= min_gap_cp and near_great_boundary)
                 or tb_risk
                 or volatile_hit
             ):
@@ -5410,7 +5542,22 @@ def run_analysis(
         critical_pos_indices: Set[int] = set()
         for i in selected_critical_moves:
             critical_pos_indices.add(i)
-            critical_pos_indices.add(i + 1)
+            # Skip deepening idx+1 when terminal, book, forced, repetition, or already clearly decided without mate change
+            nxt = final_positions[i + 1]
+            nxt_sc = nxt.get("pass1ScoreCpWhite")
+            nxt_decided = (
+                nxt.get("mateWhite") is None
+                and isinstance(nxt_sc, (int, float))
+                and abs(int(nxt_sc)) >= decided_cp_thresh
+            )
+            if (
+                not nxt.get("isTerminal")
+                and (i + 1) not in book_pos_indices
+                and int(nxt.get("legalMovesCount") or 0) != 1
+                and not boards[i + 1].is_repetition(2)
+                and not nxt_decided
+            ):
+                critical_pos_indices.add(i + 1)
 
         # Pass 2: Symmetric deepening (idx & idx+1) with fixed pass2Nodes & run-scoped (fen, depth, nodes, multipv) memoization
         pos_eval_cache_p2.clear()
@@ -5438,6 +5585,7 @@ def run_analysis(
                     break
 
             played_mv = moves[idx] if idx < len(moves) else None
+            p2_probe_tag = "mpv"
             eff_p2_mpv = 1 if (p1_mate_val is not None) else p2_mpv
             p2_memo_key = (boards[idx].fen(), int(target_pass2 or 0), int(p2_nodes or 0), int(eff_p2_mpv or 1))
             if p2_memo_key in pos_eval_cache_p2:
@@ -5459,8 +5607,17 @@ def run_analysis(
                         _safe_quit_engine(engine)
                         engine = _spawn_recovery_engine(sf_path)
                         engine_name = engine.id.get("name") or engine_name
+                p2_is_recap = bool(
+                    played_mv is not None
+                    and idx > 0
+                    and boards[idx].is_capture(played_mv)
+                    and boards[idx - 1].is_capture(moves[idx - 1])
+                    and played_mv.to_square == moves[idx - 1].to_square
+                )
                 p2_probe_tag = "mate" if (p1_mate_val is not None) else (
-                    "sac" if (played_mv is not None and is_sacrifice_candidate(boards[idx], played_mv)) else "mpv"
+                    "sac" if (played_mv is not None and is_sacrifice_candidate(boards[idx], played_mv)) else (
+                        "recap" if p2_is_recap else "mpv"
+                    )
                 )
                 deep_pos, _ = analyse_position(
                     engine=engine,
@@ -5494,7 +5651,7 @@ def run_analysis(
                     nodes_limit=root_n2,
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
-                    probe_tag="mpv",
+                    probe_tag=p2_probe_tag if "p2_probe_tag" in locals() else "mpv",
                 )
             if p2_memo_key not in pos_eval_cache_p2 and not deep_pos.get("isTerminal"):
                 pos_eval_cache_p2[p2_memo_key] = dict(deep_pos)
@@ -5704,6 +5861,7 @@ def run_analysis(
                 mate_after_white=after_pos.get("mateWhite"),
                 canonical_mate_tag=wl_res.get("mateTag"),
                 prev_move_is_capture=bool(prev_move_cap),
+                best_cp_mover=wl_res.get("bestCpMover"),
             )
             if cls == "brilliant":
                 last_hanging_sac_key[color_str] = cur_hanging_key
@@ -5818,11 +5976,21 @@ def run_analysis(
                     "mate": line.get("mateWhite"),
                 })
 
+            eval_before_white_num = (
+                before_pos.get("cpWhite")
+                if before_pos.get("cpWhite") is not None
+                else mate_to_ordered_cp_white(before_pos.get("mateWhite"))
+            )
+            eval_after_white_num = (
+                after_pos.get("cpWhite")
+                if after_pos.get("cpWhite") is not None
+                else mate_to_ordered_cp_white(after_pos.get("mateWhite"))
+            )
             raw_engine_proof = {
                 "source": before_pos.get("source"),
-                "evalBeforeWhiteCp": before_pos.get("cpWhite"),
+                "evalBeforeWhiteCp": eval_before_white_num,
                 "evalBeforeMateWhite": before_pos.get("mateWhite"),
-                "evalAfterWhiteCp": after_pos.get("cpWhite"),
+                "evalAfterWhiteCp": eval_after_white_num,
                 "evalAfterMateWhite": after_pos.get("mateWhite"),
                 "bestMoveUci": best_move_uci,
                 "bestMoveSan": best_move_san,
@@ -5921,8 +6089,21 @@ def run_analysis(
                 "wp1": round(float(wl_res["winBefore"]), 2),
                 "wp2": round(float(wl_res["winBefore"]) - float(pv_gap_win), 2) if pv_gap_win is not None else None,
                 "nodesUsed": before_pos.get("nodes"),
-                "probeTags": ([str(before_pos.get("playedMoveEvalMethod"))] if before_pos.get("playedMoveEvalMethod") == "root_moves" else [])
-                + (["pass2"] if i in critical_pos_indices else []),
+                "probeTags": (
+                    ([str(before_pos.get("playedMoveEvalMethod"))] if before_pos.get("playedMoveEvalMethod") == "root_moves" else [])
+                    + (["pass2"] if i in critical_pos_indices else [])
+                    + (
+                        ["recap"]
+                        if (
+                            prev_move_cap
+                            and is_cap_mv
+                            and prev_move_to_sq
+                            and played_to_sq_name == prev_move_to_sq
+                            and (before_pos.get("playedMoveEvalMethod") == "root_moves" or i in critical_pos_indices)
+                        )
+                        else []
+                    )
+                ),
             }
             move_record["practicalErrorCost"] = compute_practical_error_cost(move_record)
             review_moves.append(move_record)
