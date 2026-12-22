@@ -53,7 +53,7 @@ jobs:
 
           sf = ap.find_stockfish()
           mid_fen = "r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 4 8"
-          end_fen = "8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1"
+          end_fen = "8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1"
           mid_board = chess.Board(mid_fen)
           end_board = chess.Board(end_fen)
 
