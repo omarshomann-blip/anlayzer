@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 410
+SCRIPT_REV = 411
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -4820,11 +4820,13 @@ def _build_audit_20_checks(
     })
     flagged.update(hyg_bad_plies)
 
-    # 21. Runtime budget & elapsed-only throttle + cloudEvalStats
+    # 21. Runtime budget & elapsed-only throttle + cloudEvalStats (proportional for marathon games like 136-move WCC)
+    scaled_max_budget = max(180.0, float(math.ceil((len(moves) / 2.0) * 1.8)))
     rb_status, rb_metric, rb_reason = check_runtime_budget_sanity(
         duration_ms=duration_ms,
         adaptive_throttle_used=adaptive_throttle_used,
         adaptive_throttle_reason=adaptive_throttle_reason,
+        max_budget_sec=scaled_max_budget,
         cloud_eval_stats=cloud_eval_stats,
     )
     checks.append({
