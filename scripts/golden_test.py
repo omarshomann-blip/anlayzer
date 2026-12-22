@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 414).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 415).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 414, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 415, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -738,7 +738,7 @@ def main() -> int:
         assert ap.flip_tb_category("loss") == "win"
         assert ap.flip_tb_category("draw") == "draw"
         # Unit check: tablebase blunder detection on KQK position losing forced win
-        b_kqk = chess.Board("8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1")
+        b_kqk = chess.Board("8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1")
         tb_win = {"category": "win", "categoryWhite": "win", "dtm": 19, "dtmWhite": 19, "bestMove": "e2e6"}
         tb_draw = {"category": "draw", "categoryWhite": "draw", "dtm": 0, "dtmWhite": 0, "bestMove": None}
         m_tags, _, _ = ap.detect_move_and_refutation_tactics(
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 414, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 415, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -942,7 +942,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 414
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 415
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1244,6 +1244,152 @@ def main() -> int:
             assert len(names) <= 10, f"ZIP exceeded 10 files: {len(names)} -> {names}"
             assert "00_index.md" in names and "01_anomalies_and_microfens.md" in names, f"Missing core MD files: {names}"
 
+    def test_v44_rev415_mandatory_acceptance_checks() -> None:
+        import tempfile as _tempfile
+        import zipfile as _zipfile
+        import benchmark_runner as br  # type: ignore
+
+        # 1. kqk_win legality check across MICRO_FENS
+        kqk = next(m for m in br.MICRO_FENS if m["id"] == "kqk_win")
+        assert kqk["fen"] == "8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1"
+        assert chess.Board(kqk["fen"]).is_valid(), "kqk_win FEN must be legal"
+        # Illegal FEN guard returns invalid_position cleanly without crashing
+        bad_b = chess.Board("8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1")
+        assert not bad_b.is_valid()
+        safe_pos, _ = ap.analyse_position(None, bad_b, 0, None, 1, 1.0, "stub", config)
+        assert safe_pos.get("terminalType") == "invalid_position"
+
+        # 2. playedMove == bestMove guard suppresses allowed_mate and forces 0cp / 0.0%w / best
+        wl_bm = ap.compute_move_win_and_cp_loss_v4(
+            {"bestMove": "g2g2", "score": {"cp": None, "mate": -14}, "mateWhite": -14, "depth": 16},
+            {"score": {"cp": None, "mate": -13}, "mateWhite": -13, "depth": 18, "isTerminal": False},
+            mover_white=True, played_uci="g2g2", played_san="Qg2", config=config,
+        )
+        assert wl_bm["cpLoss"] == 0 and wl_bm["winLoss"] == 0.0 and wl_bm["evalDiffCp"] == 0, wl_bm
+        assert wl_bm["mateEvent"] != "allowed_mate", wl_bm
+        cls_bm, _, _, code_bm = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=15, mover_white=True,
+            played_uci="g2g2", played_san="Qg2", best_move_uci="g2g2",
+            win_before=0.0, win_loss=0.0, cp_loss=0, mate_event="allowed_mate",
+            pv_gap_win12=0.0, is_real_sacrifice=False, played_cp_mover=-900,
+            config=config, win_after=0.0,
+        )
+        assert cls_bm == "best" and code_bm != "mate_events", f"Got {cls_bm}/{code_bm}"
+
+        # 3. allowed_mate exemption in shared is_zero_loss_violation()
+        assert br.is_zero_loss_violation({
+            "classification": "mistake",
+            "mateEvent": "allowed_mate",
+            "mateDetailTag": "allowed_mate(M14->M13)",
+            "cpLoss": 0,
+            "winLoss": 0.0,
+            "isBook": False,
+        }) is False
+        assert br.is_zero_loss_violation({
+            "classification": "excellent",
+            "mateEvent": None,
+            "cpLoss": 0,
+            "winLoss": 0.0,
+            "isBook": False,
+        }) is True
+
+        # 4. 0cp / 0.0%w consistency and ordered mate numeric evals (never None)
+        assert ap.mate_to_ordered_cp_white(3) == 9997
+        assert ap.mate_to_ordered_cp_white(1) == 9999
+        assert ap.mate_to_ordered_cp_white(-3) == -9997
+        assert ap.mate_to_ordered_cp_white(1) > ap.mate_to_ordered_cp_white(3)
+        assert br._format_eval_token(9997, 3) == "M3"
+        assert br._format_eval_token(-9997, -3) == "-M3"
+        wl_zero = ap.compute_move_win_and_cp_loss_v4(
+            {"bestMove": "e2e4", "bestScoreCpWhite": 320, "score": {"cp": 320, "mate": None}, "mateWhite": None},
+            {"score": {"cp": 320, "mate": None}, "mateWhite": None, "isTerminal": False},
+            mover_white=True, played_uci="d2d4", played_san="d4", config=config,
+        )
+        assert wl_zero["cpLoss"] == 0 and wl_zero["evalDiffCp"] == 0 and wl_zero["winLoss"] == 0.0, wl_zero
+
+        # 5. Brilliant ±500cp pre-move cap (blocks decided positions unless sole-saving/mate-cutting)
+        cls_br_hi, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=True,
+            played_uci="d1d4", played_san="Rxd4", best_move_uci="d1d4",
+            win_before=93.0, win_loss=0.0, cp_loss=0, mate_event=None,
+            pv_gap_win12=8.0, is_real_sacrifice=True, played_cp_mover=505,
+            best_cp_mover=505, config=config, win_after=93.0,
+            piece_moved="r", is_capture=True, played_to_square="d4",
+            sac_piece_symbol="R", sac_net_points=5,
+        )
+        assert cls_br_hi == "best", f"+505cp sacrifice must NOT be brilliant, got {cls_br_hi}"
+        cls_br_lo, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=20, mover_white=False,
+            played_uci="e8d7", played_san="Kd7", best_move_uci="e8d7",
+            win_before=10.0, win_loss=0.0, cp_loss=0, mate_event=None,
+            pv_gap_win12=3.0, is_real_sacrifice=True, played_cp_mover=-658,
+            best_cp_mover=-754, config=config, win_after=10.0,
+            piece_moved="k", is_capture=False, played_to_square="d7",
+            sac_piece_symbol="K", sac_net_points=2,
+        )
+        assert cls_br_lo != "brilliant", f"-754cp quiet king move must NOT be brilliant, got {cls_br_lo}"
+
+        # 6. _extract_key_moves_detailed forwards recapture & probe diagnostics (7.Qxc4 / 13.bxc3)
+        kmd = br._extract_key_moves_detailed([
+            {
+                "ply": 13, "moveNumber": 7, "color": "w", "san": "Qxc4", "uci": "b3c4",
+                "classification": "best", "classificationRuleCode": "best_recapture",
+                "prevCap": True, "prevTo": "c4", "isRecapture": True,
+                "wp1": 52.3, "wp2": 48.1, "nodesUsed": 120000, "probeTags": ["root_moves", "recap"],
+                "rawEngineProof": {"evalBeforeWhiteCp": 20, "evalAfterWhiteCp": 20, "nodesUsed": 120000, "depthReached": 17},
+            },
+            {
+                "ply": 25, "moveNumber": 13, "color": "w", "san": "bxc3", "uci": "b2c3",
+                "classification": "best", "classificationRuleCode": "best_recapture",
+                "prevCap": True, "prevTo": "c3", "isRecapture": True,
+                "wp1": 49.0, "wp2": 41.2, "nodesUsed": 120000, "probeTags": ["pass2", "recap"],
+                "rawEngineProof": {"evalBeforeWhiteCp": -10, "evalAfterWhiteCp": -10, "nodesUsed": 120000, "depthReached": 18},
+            },
+        ])
+        assert len(kmd) == 2
+        assert kmd[0]["isRecapture"] is True and kmd[0]["prevTo"] == "c4" and kmd[0]["prevCap"] is True
+        assert kmd[0]["wp1"] == 52.3 and kmd[0]["wp2"] == 48.1 and "recap" in kmd[0]["probeTags"]
+        assert kmd[1]["isRecapture"] is True and kmd[1]["prevTo"] == "c3" and "pass2" in kmd[1]["probeTags"]
+
+        # 7. Byte-balanced game-boundary shard export: unique filenames, <= 10 entries, zero mid-game truncation
+        many_games = [
+            {
+                "id": f"mammoth_g{i + 60}_sample",
+                "pgnResult": "1-0",
+                "pliesCount": 40,
+                "durationMs": 500,
+                "whiteSummary": {"calibratedAccuracy": 88.0},
+                "blackSummary": {"calibratedAccuracy": 84.0},
+                "auditSummary": {"passCount": 24, "warnCount": 0, "failCount": 0, "verdict": "VALID_TRUSTWORTHY"},
+                "expectationFlags": {"allPassed": True, "flags": []},
+                "keyMovesDetailed": [
+                    {"ply": p, "moveNumber": (p + 1) // 2, "color": "w" if p % 2 else "b", "san": "Nf3", "classification": "best", "cpLoss": 0, "winLoss": 0.0}
+                    for p in range(1, 20 + (i % 45))
+                ],
+                "fullReport": {"audit": {"checks": []}},
+            }
+            for i in range(83)
+        ]
+        p_many = {
+            "schemaVersion": "4.4", "scriptRev": 415, "suiteMode": "all_ready", "engineName": "Stub",
+            "totalDurationMs": 83 * 500, "gamesSumMs": 83 * 500, "microFensMs": 0, "overheadMs": 0,
+            "games": many_games, "microFens": [], "crossGameAssertions": {"allPassed": True},
+        }
+        with _tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            # Pre-plant a stale markdown file to verify cleanup
+            (out_dir / "01_anomalies_and_microfens(1).md").write_text("stale", encoding="utf-8")
+            zpath = br.write_benchmark_reports(p_many, out_dir)
+            with _zipfile.ZipFile(zpath, "r") as zf:
+                names = zf.namelist()
+                assert len(names) <= 10, f"Exceeded 10: {names}"
+                assert len(set(names)) == len(names), f"Duplicate filenames: {names}"
+                assert not any("(1)" in n for n in names), f"Browser duplicate leaked: {names}"
+                all_md = "\n".join(zf.read(n).decode("utf-8") for n in names if n.startswith("0") and "games_bundle" in n)
+                for g in many_games:
+                    assert f"# {g['id']}" in all_md, f"Missing game {g['id']}"
+                assert all_md.count("# mammoth_g") == 83
+
     tests = [
         ("review_config.json integrity & Arabic translations (4.4/412)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
@@ -1276,7 +1422,8 @@ def main() -> int:
         ("v4.4 rev 412 crash guards (stalemate, multipv=1) & partial aggregate", test_v44_rev405_crash_guards_and_parallel_aggregate),
         ("v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
         ("v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
-        ("v4.4 rev 412 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
+        ("v4.4 rev 415 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
+        ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, ±500cp, recap diag, shards", test_v44_rev415_mandatory_acceptance_checks),
     ]
 
     for name, fn in tests:
