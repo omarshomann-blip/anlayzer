@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 413).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 414).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 413, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 414, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 413, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 414, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -942,7 +942,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 413
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 414
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1167,16 +1167,38 @@ def main() -> int:
             piece_moved="q", is_capture=True, played_to_square="d4", pv_gap_cp=220,
             runner_up_san="Qe2",
         )
-        assert code_nr != "best_recapture", f"Non-capture-preceded move wrongly got best_recapture: {cls_nr}/{code_nr}"
+        assert cls_nr == "best" and code_nr == "best_engine", (
+            f"Non-sacrifice capture of last-moved piece should be best/best_engine (not great/best_recapture): {cls_nr}/{code_nr}"
+        )
 
-        # 3. probeBreakdown keys exist & MAX_ZIP_FILES == 10
+        # 2b. slower_mate classified as excellent with 0/0 loss must pass zero_loss_is_best cross-game assertion
+        slower_mate_ca = br.compute_cross_game_assertions([{
+            "id": "byrne_fischer_1956",
+            "expectedResult": "0-1",
+            "pgnResult": "0-1",
+            "engineMeta": {},
+            "fullReport": {
+                "audit": {"checks": []},
+                "moves": [{
+                    "ply": 74, "color": "b", "san": "Bb4+",
+                    "classification": "excellent", "classificationRuleCode": "slower_mate(M4->M5)",
+                    "mateEvent": "slower_mate", "mateDetailTag": "slower_mate(M4->M5)",
+                    "cpLoss": 0, "winLoss": 0.0, "isBook": False,
+                }],
+            },
+        }])
+        assert slower_mate_ca["zero_loss_is_best"] is True, f"slower_mate failed zero_loss_is_best: {slower_mate_ca['details']}"
+
+        # 3. probeBreakdown keys exist & MAX_ZIP_FILES == 10 & all_ready == 83
         assert br.MAX_ZIP_FILES == 10, f"Expected MAX_ZIP_FILES=10, got {br.MAX_ZIP_FILES}"
         assert br.MAX_GAME_SHARDS == 8, f"Expected MAX_GAME_SHARDS=8, got {br.MAX_GAME_SHARDS}"
-        m63 = br.load_mammoth63_payload()
-        assert len(m63.get("games") or []) == 62, f"Expected 62 mammoth standard games, got {len(m63.get('games') or [])}"
-        assert len(m63.get("fenChapters") or []) == 1, f"Expected 1 mammoth FEN chapter, got {len(m63.get('fenChapters') or [])}"
+        m63_games, m63_fens, _ = br.load_mammoth63_payload()
+        assert len(m63_games) == 62, f"Expected 62 mammoth standard games, got {len(m63_games)}"
+        assert len(m63_fens) == 1, f"Expected 1 mammoth FEN chapter, got {len(m63_fens)}"
         ws = br.load_weak_synthetic_games()
         assert len(ws) == 12, f"Expected 12 weak synthetic games, got {len(ws)}"
+        all_ready_cat = br.select_suite_catalog("all_ready")
+        assert len(all_ready_cat) == 83, f"Expected 83 unique all_ready games, got {len(all_ready_cat)}"
 
         # 4. write_benchmark_reports on 80 synthetic games emits <= 10 files in benchmark_reports.zip
         synth_games = []
@@ -1200,7 +1222,7 @@ def main() -> int:
         synth_payload = {
             "jobId": "bench_zipcap_test",
             "schemaVersion": "4.4",
-            "scriptRev": 413,
+            "scriptRev": 414,
             "suiteMode": "all_ready",
             "engineName": "MockStockfish",
             "totalDurationMs": 8200,
