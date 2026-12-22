@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 414).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 415).
 - Runs 8 core reference games (+ optional mammoth63 / low_accuracy / all_ready / expanded30 / all38 suites) + microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports GitHub Actions execution via os.environ:
@@ -42,7 +42,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 414
+SCRIPT_REV = 415
 MAX_ZIP_FILES = 10
 MAX_GAME_SHARDS = MAX_ZIP_FILES - 2
 MIN_GAMES_PER_SHARD = 12
@@ -368,6 +368,67 @@ def _decode_embedded_zlib_json(b64_payload: str) -> Any:
         return json.loads(raw_bytes.decode("utf-8"))
     except Exception:
         return None
+
+
+def _mate_to_ordered_cp_white(mate_val: Any) -> Optional[int]:
+    if mate_val is None or isinstance(mate_val, bool):
+        return None
+    try:
+        m = int(mate_val)
+    except (TypeError, ValueError):
+        return None
+    if m == 0:
+        return 10000
+    d = min(999, abs(m))
+    return (10000 - d) if m > 0 else (-10000 + d)
+
+
+def _format_eval_token(cp_val: Any, mate_val: Any = None) -> str:
+    if mate_val is not None and not isinstance(mate_val, bool):
+        try:
+            m = int(mate_val)
+            if m == 0:
+                return "#"
+            return f"M{abs(m)}" if m > 0 else f"-M{abs(m)}"
+        except (TypeError, ValueError):
+            pass
+    if isinstance(cp_val, (int, float)) and not isinstance(cp_val, bool) and math.isfinite(float(cp_val)):
+        iv = int(round(float(cp_val)))
+        if abs(iv) >= 9001 and abs(iv) < 10000:
+            dist = 10000 - abs(iv)
+            return f"M{dist}" if iv > 0 else f"-M{dist}"
+        return f"{iv}cp"
+    return "-"
+
+
+def is_zero_loss_violation(mv: Dict[str, Any]) -> bool:
+    """Single canonical check shared by cross-game assertions and anomaly summaries.
+    Exempts book moves, slower_mate, and allowed_mate (Mx->My where y<x or forced mate)."""
+    is_book = bool(mv.get("isBook") or str(mv.get("classification") or "").lower() == "book")
+    if is_book:
+        return False
+    mate_event = str(mv.get("mateEvent") or "").strip()
+    mate_tag = str(mv.get("mateDetailTag") or "").strip()
+    rule_code = str(mv.get("classificationRuleCode") or "").strip()
+    cls = str(mv.get("classification") or "").strip().lower()
+    is_exempt_mate = (
+        mate_event in ("slower_mate", "allowed_mate")
+        or "slower_mate" in mate_tag
+        or "slower_mate" in rule_code
+        or "allowed_mate" in mate_tag
+        or "allowed_mate" in rule_code
+    )
+    if is_exempt_mate:
+        return False
+    cp_l = mv.get("cpLoss")
+    wl_l = mv.get("winLoss")
+    return bool(
+        isinstance(cp_l, (int, float))
+        and isinstance(wl_l, (int, float))
+        and int(cp_l) == 0
+        and abs(float(wl_l)) == 0.0
+        and cls in _BELOW_BEST_CLASSES
+    )
 
 
 def _is_mate_transition_move(mv: Dict[str, Any]) -> bool:
@@ -714,7 +775,8 @@ def _build_game_md_py(g: Dict[str, Any]) -> str:
             diag_lines.append(
                 f"{mno}{side} | {san} | {cls} | prevCap:{mv.get('prevCap', False)} | prevTo:{_clean_inline_md(mv.get('prevTo'))} "
                 f"| isRecapture:{mv.get('isRecapture', False)} | wp1:{mv.get('wp1', '-')} | wp2:{mv.get('wp2', '-')} "
-                f"| evalBefore:{mv.get('evalBeforeWhiteCp', '-')} | evalAfter:{mv.get('evalAfterWhiteCp', '-')} "
+                f"| evalBefore:{_format_eval_token(mv.get('evalBeforeWhiteCp'), mv.get('mateBeforeWhite'))} "
+                f"| evalAfter:{_format_eval_token(mv.get('evalAfterWhiteCp'), mv.get('mateAfterWhite'))} "
                 f"| nodes:{mv.get('nodesUsed', '-')} | probes:{','.join(mv.get('probeTags') or []) or '-'}"
             )
     if diag_lines:
@@ -822,6 +884,8 @@ def _build_anomalies_and_microfens_md_py(
                 rec("best_with_slower_mate", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
             if "best_recapture" in reason and not mv.get("isRecapture"):
                 rec("invalid_recapture_tag", gid, f"{gid}:{ply}:{san}:prevCap={mv.get('prevCap', False)}")
+            if is_zero_loss_violation(mv):
+                rec("zero_loss_not_best", gid, f"{gid}:{ply}:{san}:{cls}:{cp}cp({wl}%w):{reason}")
         if (g.get("expectationFlags") or {}).get("allPassed") is False:
             overall = "FAIL"
 
@@ -859,15 +923,80 @@ def _build_anomalies_summary_md_py(
     return _build_anomalies_and_microfens_md_py(payload, suite_mode, catalog)
 
 
+def _partition_games_by_utf8_bytes(games: List[Dict[str, Any]], max_shards: int = MAX_GAME_SHARDS) -> List[List[str]]:
+    """Partitions rendered game markdown texts by UTF-8 byte size strictly at game boundaries."""
+    if not games:
+        return []
+    rendered = [_build_game_md_py(g).rstrip() for g in games]
+    sizes = [len(txt.encode("utf-8")) for txt in rendered]
+    total_bytes = sum(sizes)
+    target_shards = min(max_shards, len(rendered))
+    if len(rendered) <= MIN_GAMES_PER_SHARD and total_bytes <= 96 * 1024:
+        return [rendered]
+    target_bytes = max(1, math.ceil(total_bytes / max(1, target_shards)))
+    shards: List[List[str]] = []
+    current: List[str] = []
+    current_bytes = 0
+    remaining_bytes = total_bytes
+    for idx, (txt, sz) in enumerate(zip(rendered, sizes)):
+        remaining_games = len(rendered) - idx
+        remaining_shards_allowed = max_shards - len(shards)
+        sep_cost = 7 if current else 0  # len("\n\n---\n\n")
+        should_split = (
+            bool(current)
+            and remaining_shards_allowed > 1
+            and (current_bytes + sep_cost + sz > target_bytes)
+            and (remaining_games >= 1)
+        )
+        if should_split:
+            shards.append(current)
+            current = []
+            current_bytes = 0
+            rem_shards_now = max(1, max_shards - len(shards))
+            target_bytes = max(1, math.ceil(remaining_bytes / rem_shards_now))
+        current.append(txt)
+        current_bytes += (7 if len(current) > 1 else 0) + sz
+        remaining_bytes -= sz
+    if current:
+        shards.append(current)
+    while len(shards) > max_shards:
+        tail = shards.pop()
+        shards[-1].extend(tail)
+    return shards
+
+
+def _dedupe_zip_names(paths: List[Path]) -> List[Tuple[Path, str]]:
+    """Ensures every ZIP arcname is strictly unique without browser-style (1) collisions."""
+    out: List[Tuple[Path, str]] = []
+    seen = set()
+    for p in paths:
+        arc = p.name
+        if arc in seen:
+            stem, suf = p.stem, p.suffix
+            k = 2
+            while f"{stem}_v{k}{suf}" in seen:
+                k += 1
+            arc = f"{stem}_v{k}{suf}"
+        seen.add(arc)
+        out.append((p, arc))
+    return out
+
+
 def write_benchmark_reports(
     payload: Dict[str, Any],
     reports_dir: Path,
     suite_mode: str = "core8",
     catalog_games: Optional[List[Dict[str, Any]]] = None,
 ) -> Path:
-    """Writes <= 10 files strictly: 00_index.md, 01_anomalies_and_microfens.md, 02..09_games_bundle_partN.md, and benchmark_reports.zip."""
+    """Writes <= 10 unique files strictly: 00_index.md, 01_anomalies_and_microfens.md, 02..09_games_bundle_partN.md, and benchmark_reports.zip."""
     catalog = catalog_games if catalog_games is not None else select_suite_catalog(suite_mode)
     reports_dir.mkdir(parents=True, exist_ok=True)
+    # Remove any stale markdown or zip artifacts before writing fresh shards
+    for stale in list(reports_dir.glob("*.md")):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
     written: List[Path] = []
 
     index_path = reports_dir / "00_index.md"
@@ -880,15 +1009,11 @@ def write_benchmark_reports(
 
     games = payload.get("games") or []
     if games:
-        games_per_shard = max(MIN_GAMES_PER_SHARD, math.ceil(len(games) / MAX_GAME_SHARDS))
-        shard_count = min(MAX_GAME_SHARDS, math.ceil(len(games) / games_per_shard))
-        for s in range(shard_count):
-            start = s * games_per_shard
-            end = len(games) if s == shard_count - 1 else min(len(games), start + games_per_shard)
-            slice_games = games[start:end]
-            if not slice_games:
+        shards = _partition_games_by_utf8_bytes(games, MAX_GAME_SHARDS)
+        for s, shard_texts in enumerate(shards):
+            if not shard_texts:
                 continue
-            body = "\n\n---\n\n".join(_build_game_md_py(g).rstrip() for g in slice_games) + "\n"
+            body = "\n\n---\n\n".join(shard_texts) + "\n"
             shard_path = reports_dir / f"{str(s + 2).zfill(2)}_games_bundle_part{s + 1}.md"
             shard_path.write_text(body, encoding="utf-8")
             written.append(shard_path)
@@ -902,11 +1027,13 @@ def write_benchmark_reports(
         written = keep + [overflow[0]]
 
     assert len(written) <= MAX_ZIP_FILES, f"ZIP cap exceeded: {len(written)} > {MAX_ZIP_FILES}"
+    arc_entries = _dedupe_zip_names(written)
+    assert len({arc for _, arc in arc_entries}) == len(arc_entries), "Duplicate ZIP filenames detected"
 
     zip_path = reports_dir / "benchmark_reports.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
-        for p in written:
-            zf.write(p, arcname=p.name)
+        for p, arc in arc_entries:
+            zf.write(p, arcname=arc)
     return zip_path
 
 MICRO_FENS: List[Dict[str, Any]] = [
@@ -919,7 +1046,7 @@ MICRO_FENS: List[Dict[str, Any]] = [
     {
         "id": "kqk_win",
         "titleAr": "نهاية ملك ووزير ضد ملك (KQK فوز)",
-        "fen": "8/8/8/8/4k3/8/4Q3/4K3 w - - 0 1",
+        "fen": "8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1",
         "expectedOutcome": "white_winning",
     },
     {
@@ -1025,8 +1152,18 @@ def evaluate_micro_fens(
             pos: Dict[str, Any]
 
             try:
+                # Hard position legality guard BEFORE touching Stockfish (prevents SIGSEGV -11 on illegal FENs)
+                if not board.is_valid():
+                    error_text = "Invalid FEN: board.is_valid() returned False"
+                    pos = ap._make_safe_local_terminal(
+                        board,
+                        0,
+                        None,
+                        "invalid_position",
+                        engine_error=error_text,
+                    )
                 # Handle terminal / stalemate / insufficient material locally via python-chess BEFORE Stockfish
-                if board.is_game_over() or board.is_stalemate() or board.is_insufficient_material() or legal_count == 0:
+                elif board.is_game_over() or board.is_stalemate() or board.is_insufficient_material() or legal_count == 0:
                     terminal = ap.evaluate_terminal(board, 0, None)
                     if terminal is not None:
                         pos = terminal
@@ -1208,6 +1345,17 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 6
 
     out: List[Dict[str, Any]] = []
     for m in selected:
+        proof = m.get("rawEngineProof") or {}
+        mate_b = m.get("mateBeforeWhite")
+        mate_a = m.get("mateAfterWhite")
+        eb_cp = proof.get("evalBeforeWhiteCp")
+        if eb_cp is None and mate_b is not None:
+            eb_cp = _mate_to_ordered_cp_white(mate_b)
+        ea_cp = proof.get("evalAfterWhiteCp")
+        if ea_cp is None and mate_a is not None:
+            ea_cp = _mate_to_ordered_cp_white(mate_a)
+        probe_tags_raw = m.get("probeTags")
+        probe_tags = [str(t) for t in probe_tags_raw] if isinstance(probe_tags_raw, list) else []
         out.append(
             {
                 "ply": m.get("ply"),
@@ -1222,11 +1370,19 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 6
                 "rawWinLoss": m.get("rawWinLoss"),
                 "cpLoss": m.get("cpLoss"),
                 "rawCpLoss": m.get("rawCpLoss"),
+                "evalDiffCp": m.get("evalDiffCp"),
+                "cpWinMismatch": bool(m.get("cpWinMismatch", False)),
                 "isBook": bool(m.get("isBook")),
                 "pvGapWin": m.get("pvGapWin12"),
                 "pvGapCp": m.get("pvGapCp12"),
                 "captured": m.get("captured"),
                 "piece": m.get("piece"),
+                "prevCap": bool(m.get("prevCap", False)),
+                "prevTo": m.get("prevTo"),
+                "isRecapture": bool(m.get("isRecapture", False)),
+                "wp1": m.get("wp1"),
+                "wp2": m.get("wp2"),
+                "probeTags": probe_tags,
                 "mateEvent": m.get("mateEvent"),
                 "forced": bool(m.get("forced")),
                 "tacticTags": [
@@ -1234,13 +1390,13 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 6
                     for t in (m.get("tacticTags") or [])
                 ],
                 "runnerUpSan": (m.get("pv2San") or [None])[0] if isinstance(m.get("pv2San"), list) and m.get("pv2San") else None,
-                "mateBeforeWhite": m.get("mateBeforeWhite"),
-                "mateAfterWhite": m.get("mateAfterWhite"),
+                "mateBeforeWhite": mate_b,
+                "mateAfterWhite": mate_a,
                 "mateDetailTag": m.get("mateDetailTag"),
-                "evalBeforeWhiteCp": (m.get("rawEngineProof") or {}).get("evalBeforeWhiteCp"),
-                "evalAfterWhiteCp": (m.get("rawEngineProof") or {}).get("evalAfterWhiteCp"),
-                "nodesUsed": (m.get("rawEngineProof") or {}).get("nodesUsed"),
-                "depthReached": (m.get("rawEngineProof") or {}).get("depthReached"),
+                "evalBeforeWhiteCp": eb_cp,
+                "evalAfterWhiteCp": ea_cp,
+                "nodesUsed": m.get("nodesUsed") if m.get("nodesUsed") is not None else proof.get("nodesUsed"),
+                "depthReached": proof.get("depthReached"),
             }
         )
     return out
@@ -1637,26 +1793,12 @@ def compute_cross_game_assertions(
                             f"{gid} ply {prev_m.get('ply')} {prev_m.get('san')}: missing allowed_mate before mate ply {ply} (M{abs(int(cur_mb))})"
                         )
 
-            # 9. Anti-regression: zero_loss_is_best (exempt slower_mate which intentionally classifies as excellent)
-            is_slower_mate = (
-                mate_event == "slower_mate"
-                or "slower_mate" in mate_tag
-                or "slower_mate" in rule_code
-            )
-            if not is_book and not is_slower_mate:
-                cp_l = m.get("cpLoss")
-                wl_l = m.get("winLoss")
-                if (
-                    isinstance(cp_l, (int, float))
-                    and isinstance(wl_l, (int, float))
-                    and int(cp_l) == 0
-                    and abs(float(wl_l)) == 0.0
-                    and cls in _BELOW_BEST_CLASSES
-                ):
-                    zero_loss_is_best_ok = False
-                    details["zero_loss_is_best"].append(
-                        f"{gid} ply {ply} {san}: cpLoss=0 winLoss=0 classified as {cls}"
-                    )
+            # 9. Anti-regression: zero_loss_is_best (shared canonical helper exempting book, slower_mate, allowed_mate)
+            if is_zero_loss_violation(m):
+                zero_loss_is_best_ok = False
+                details["zero_loss_is_best"].append(
+                    f"{gid} ply {ply} {san}: cpLoss=0 winLoss=0 classified as {cls}"
+                )
 
     all_passed = (
         result_ok
