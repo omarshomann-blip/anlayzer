@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 413
+SCRIPT_REV = 414
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -3289,6 +3289,14 @@ def classify_move_v4_with_rule(
         and eff_to_sq == prev_move_to_square
         and not is_real_sacrifice
     )
+    # Exclude great on any non-sacrifice capture of the opponent's immediately moved piece (e.g., 22...Nbxd5 after 22.Nd5),
+    # while keeping best_recapture strictly gated on eff_prev_is_capture=True above.
+    is_capture_of_last_moved = bool(
+        is_capture
+        and prev_move_to_square
+        and eff_to_sq == prev_move_to_square
+        and not is_real_sacrifice
+    )
     # Exclude simple captures of an opponent's immediately hung piece after a blunder/mistake (e.g., 55...Rxf2 after 55.Rf2)
     is_blunder_punish_capture = bool(
         is_capture
@@ -3344,6 +3352,7 @@ def classify_move_v4_with_rule(
     king_gap_ok = (not is_quiet_king_shuffle) or (pv_gap_win12 is not None and pv_gap_win12 >= 18.0)
     if (
         not is_routine_recapture
+        and not is_capture_of_last_moved
         and not is_blunder_punish_capture
         and not is_already_won_both
         and not is_quiet_king_in_decided
