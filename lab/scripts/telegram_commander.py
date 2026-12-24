@@ -29,6 +29,7 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from ai_analyst import answer_free_question, generate_analyst_summary
 from api_quota_tracker import format_quota_report_ar, get_quota_snapshot
 from hourly_reporter import collect_today_summary, detect_studio_update_needed, format_today_summary_ar
 from telegram_notify import (
@@ -78,6 +79,9 @@ MENU_KEYBOARD: List[List[Dict[str, str]]] = [
     [
         {"text": "⏸ إيقاف مؤقت", "callback_data": "/pause"},
         {"text": "▶ استئناف", "callback_data": "/resume"},
+    ],
+    [
+        {"text": "🧠 ملخص ذكي الآن", "callback_data": "/smart_summary"},
     ],
     [
         {"text": "🔀 أحدث PR / دمج", "callback_data": "/approve_pr"},
@@ -288,19 +292,63 @@ def handle_command(
     raw_command: str,
     remote_path: Optional[Path] = None,
     pending_path: Optional[Path] = None,
+    analyst_state_path: Optional[Path] = None,
+    analyst_ledger_path: Optional[Path] = None,
+    analyst_call_fn: Optional[Any] = None,
+    analyst_notify_fn: Optional[Any] = None,
 ) -> Tuple[str, Optional[List[List[Dict[str, str]]]], Optional[str]]:
     """
-    Executes a single authorized command.
+    Executes a single authorized command or free-text developer question.
     Returns (reply_text, inline_keyboard_or_none, same_run_action_or_none).
     """
-    cmd = _normalize_command(raw_command)
+    raw_text = str(raw_command or "").strip()
+    cmd = _normalize_command(raw_text)
 
     if cmd in ("/start", "/menu", "/help"):
         return (
-            f"🎛 مركز قيادة المختبر المرجعي v{SCHEMA_VERSION} (rev {SCRIPT_REV})\nاختر أمراً من الأزرار أو اكتب الأمر مباشرة:",
+            f"🎛 مركز قيادة المختبر المرجعي v{SCHEMA_VERSION} (rev {SCRIPT_REV})\nاختر أمراً من الأزرار أو اكتب سؤالك مباشرة أو استخدم /ask <سؤال>:",
             MENU_KEYBOARD,
             None,
         )
+
+    if cmd == "/smart_summary":
+        ai_res = generate_analyst_summary(
+            today_summary=collect_today_summary(),
+            force=True,
+            state_path=analyst_state_path,
+            ledger_path=analyst_ledger_path,
+            call_fn=analyst_call_fn,
+            notify_fn=analyst_notify_fn,
+        )
+        if ai_res.get("ok") and ai_res.get("summary"):
+            return f"🧠 ملخص ذكي الآن ({ai_res.get('provider')}):\n{ai_res['summary']}", MENU_KEYBOARD, None
+        return str(ai_res.get("notice") or "⚠️ تعذر توليد الملخص الذكي الآن. استخدم /status لعرض الأرقام الخام."), MENU_KEYBOARD, None
+
+    if cmd == "/ask":
+        parts = raw_text.split(None, 1)
+        question = parts[1].strip() if len(parts) > 1 else ""
+        ans = answer_free_question(
+            question,
+            today_summary=collect_today_summary(),
+            state_path=analyst_state_path,
+            ledger_path=analyst_ledger_path,
+            call_fn=analyst_call_fn,
+            notify_fn=analyst_notify_fn,
+        )
+        prefix = f"🧠 إجابة ذكية ({ans['provider']}):\n" if ans.get("ok") and ans.get("provider") else ""
+        return f"{prefix}{ans['answer']}", MENU_KEYBOARD, None
+
+    if raw_text and not raw_text.startswith("/"):
+        ans = answer_free_question(
+            raw_text,
+            today_summary=collect_today_summary(),
+            state_path=analyst_state_path,
+            ledger_path=analyst_ledger_path,
+            call_fn=analyst_call_fn,
+            notify_fn=analyst_notify_fn,
+        )
+        prefix = f"🧠 إجابة ذكية ({ans['provider']}):\n" if ans.get("ok") and ans.get("provider") else ""
+        return f"{prefix}{ans['answer']}", MENU_KEYBOARD, None
 
     if cmd == "/status":
         return _build_status_text(), MENU_KEYBOARD, None
