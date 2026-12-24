@@ -19,7 +19,9 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from audit_checks import verify_anchor_sha
+from judges import check_subset_regression_guard
 from manifest_builder import build_status_manifest
+from state_guard import archive_old_logs, record_defect_attempt, safe_write_json
 from telegram_notify import send_event_alert
 
 CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
@@ -69,6 +71,7 @@ def evaluate_gate(
             reasons.append("allowed_mate_regression")
         if str(challenger_digest.get("schemaVersion")) != "5.0":
             reasons.append("schema_version_mismatch")
+        reasons.extend(check_subset_regression_guard(champion_digest, challenger_digest))
 
     accepted = len(reasons) == 0
     return {
@@ -163,9 +166,15 @@ def main() -> int:
         "anchorSha256": anchor_sha,
     }
     LATEST_CVC_FILE.parent.mkdir(parents=True, exist_ok=True)
-    LATEST_CVC_FILE.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    safe_write_json(LATEST_CVC_FILE, record)
     with LEARNING_LOG_FILE.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    archive_old_logs(LEARNING_LOG_FILE)
+    record_defect_attempt(
+        defect_id=hyp_id,
+        improved=bool(res["accepted"]),
+        reason=str(res["failedGate"] or "accepted"),
+    )
 
     build_status_manifest(extra_note=f"الجولة {round_num}: {final_status} (فارق {res['delta']:+.2f})")
     if final_status == "PR_OPENED":
