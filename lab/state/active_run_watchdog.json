@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 520,
+  "active": false,
+  "runId": "",
+  "mode": "",
+  "startedUtc": null,
+  "lastHeartbeatUtc": null,
+  "maxMinutes": 25,
+  "alertSentForRunId": ""
+}
