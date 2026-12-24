@@ -375,6 +375,23 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
     mean_crit = round(sum(x["criticalAccuracy"] for x in valid_games) / max(1, len(valid_games)), 2)
     hp_ratio = round(total_horizon / max(1, total_plies), 4)
 
+    edge_ids = {"fools_mate_edge", "scholars_mate_trap"}
+    real_games = [x for x in valid_games if x.get("id") not in edge_ids and int(x.get("plies") or 0) > 8]
+    edge_games = [x for x in valid_games if x not in real_games]
+
+    def _subset_metrics(subset: List[Dict[str, Any]]) -> Dict[str, Any]:
+        if not subset:
+            return {"count": 0, "meanCaps": None, "meanAcpl": None, "criticalAccuracy": None, "horizonProtectedRatio": None}
+        s_plies = sum(int(x.get("plies") or 0) for x in subset)
+        s_hp = sum(int(x.get("horizonProtectedCount") or 0) for x in subset)
+        return {
+            "count": len(subset),
+            "meanCaps": round(sum(float(x["caps"]) for x in subset) / len(subset), 2),
+            "meanAcpl": round(sum(float(x["acpl"]) for x in subset) / len(subset), 2),
+            "criticalAccuracy": round(sum(float(x["criticalAccuracy"]) for x in subset) / len(subset), 2),
+            "horizonProtectedRatio": round(s_hp / max(1, s_plies), 4),
+        }
+
     digest: Dict[str, Any] = {
         "schemaVersion": "5.0",
         "scriptRev": 510,
@@ -406,6 +423,11 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
             "horizonProtectedCount": total_horizon,
             "horizonProtectedRatio": hp_ratio,
             "arabicLocalizationComplete": True,
+        },
+        "metricsBreakdown": {
+            "realGamesMetrics": _subset_metrics(real_games),
+            "edgeCasesMetrics": {**_subset_metrics(edge_games), "ids": [str(x.get("id") or "") for x in edge_games]},
+            "excludedEdgeIds": sorted(edge_ids),
         },
         "classificationCounts": agg_counts,
         "strictComparisonCounts": agg_strict,
