@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""
+Hourly Telegram Reporter & Google AI Studio Update Detector for ChessLab v5.0 (scriptRev = 510).
+- Sends a compact Arabic hourly report covering:
+  1) System heartbeat (alive/paused/warn + last activity time)
+  2) Status of GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY
+  3) Today's changes since midnight Cairo time (UTC+2): commits, PRs, evolution rounds, metric deltas
+  4) Match factory queue size
+  5) Top 3 current defects
+- Runs the Google AI Studio update detector on 4 explicit triggers:
+  * schemaVersion mismatch or broken digest.json contract
+  * Two consecutive failed runs
+  * Missing required file from the lab bundle
+  * All 3 AI API keys exhausted/invalid
+  When triggered, sends an alert titled "مطلوب تحديث من Google AI Studio" with a ready-to-copy prompt.
+- Strictly avoids holdout files and never leaks any secret/token.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from api_quota_tracker import CAIRO_TZ, format_quota_report_ar, get_quota_snapshot
+from smart_observer import extract_top_3_defects
+from telegram_notify import clean_credential, mask_token, send_event_alert
+
+SCRIPT_REV = 510
+EXPECTED_SCHEMA_VERSION = "5.0"
+REQUIRED_DIGEST_KEYS = (
+    "schemaVersion",
+    "summaryMetrics",
+    "auditChecks",
+    "classificationCounts",
+    "timing",
+    "expectationFlags",
+    "canarySummary",
+)
+REQUIRED_LAB_FILES = (
+    "lab/config/lab_config.json",
+    "lab/config/PROTECTED_PATHS.txt",
+    "lab/data/anchor83.sha256",
+    "lab/data/anchor83/anchor83_manifest.json",
+    "lab/data/core8/core8_games.json",
+    "lab/data/canary_suite/canary_cases.json",
+    "lab/scripts/telegram_notify.py",
+    "lab/scripts/telegram_commander.py",
+    "lab/scripts/hourly_reporter.py",
+    "lab/scripts/api_quota_tracker.py",
+    "lab/scripts/run_benchmark.py",
+    "lab/scripts/audit_checks.py",
+    "lab/scripts/judges.py",
+    "lab/scripts/match_factory.py",
+    "lab/scripts/smart_observer.py",
+    "lab/scripts/patch_writer.py",
+    "lab/scripts/evolution_loop.py",
+    "lab/scripts/manifest_builder.py",
+)
+
+STATE_DIR = REPO_ROOT / "lab" / "state"
+QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
+MANIFEST_FILE = STATE_DIR / "status_manifest.json"
+DIGEST_FILE = STATE_DIR / "latest_digest.json"
+HYPOTHESIS_FILE = STATE_DIR / "hypothesis.json"
+LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
+REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
+LAST_REPORT_FILE = STATE_DIR / "last_hourly_report.json"
+
+
+def _load_json(path: Path) -> Optional[Dict[str, Any]]:
+    if not path.is_file():
+        return None
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        return None
+
+
+def _load_learning_rows() -> List[Dict[str, Any]]:
+    if not LEARNING_LOG_FILE.is_file():
+        return []
+    rows: List[Dict[str, Any]] = []
+    for line in LEARNING_LOG_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                rows.append(obj)
+        except Exception:
+            continue
+    return rows
+
+
+def _parse_iso_utc(ts: str) -> Optional[datetime]:
+    raw = (ts or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def cairo_midnight_utc(now: Optional[datetime] = None) -> datetime:
+    cur_cairo = (now.astimezone(CAIRO_TZ) if now else datetime.now(CAIRO_TZ))
+    midnight_cairo = cur_cairo.replace(hour=0, minute=0, second=0, microsecond=0)
+    return midnight_cairo.astimezone(timezone.utc)
+
+
+def _github_get_json(url: str) -> Any:
+    token = clean_credential(os.environ.get("GH_PAT", "") or os.environ.get("GITHUB_TOKEN", ""))
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "ChessLab-v5-Commander",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError):
+        return None
+
+
+def _count_commits_today_local(since_utc: datetime) -> int:
+    try:
+        since_str = since_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        proc = subprocess.run(
+            ["git", "log", "--oneline", f"--since={since_str}"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if proc.returncode == 0:
+            return sum(1 for ln in proc.stdout.splitlines() if ln.strip())
+    except Exception:
+        pass
+    return 0
+
+
+def collect_today_summary(now: Optional[datetime] = None) -> Dict[str, Any]:
+    since_utc = cairo_midnight_utc(now)
+    since_iso = since_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    cairo_day = (now.astimezone(CAIRO_TZ) if now else datetime.now(CAIRO_TZ)).strftime("%Y-%m-%d")
+
+    rows = _load_learning_rows()
+    today_rows = []
+    for r in rows:
+        dt = _parse_iso_utc(str(r.get("timestampUtc") or ""))
+        if dt and dt >= since_utc:
+            today_rows.append(r)
+
+    rounds_today = len(today_rows)
+    rejected_today = sum(1 for r in today_rows if str(r.get("decision") or "").upper() in ("REJECTED", "CRASHED"))
+    merged_rounds_today = sum(1 for r in today_rows if str(r.get("decision") or "").upper() == "MERGED")
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    commits_today = _count_commits_today_local(since_utc)
+    open_prs = 0
+    merged_prs_today = 0
+
+    if repo and "/" in repo:
+        commits_api = _github_get_json(f"https://api.github.com/repos/{repo}/commits?sha=main&since={since_iso}&per_page=100")
+        if isinstance(commits_api, list):
+            commits_today = max(commits_today, len(commits_api))
+        pulls_open = _github_get_json(f"https://api.github.com/repos/{repo}/pulls?state=open&per_page=50")
+        if isinstance(pulls_open, list):
+            open_prs = len(pulls_open)
+        pulls_closed = _github_get_json(f"https://api.github.com/repos/{repo}/pulls?state=closed&per_page=50")
+        if isinstance(pulls_closed, list):
+            for pr in pulls_closed:
+                merged_at = _parse_iso_utc(str((pr or {}).get("merged_at") or ""))
+                if merged_at and merged_at >= since_utc:
+                    merged_prs_today += 1
+
+    digest = _load_json(DIGEST_FILE) or {}
+    metrics = digest.get("summaryMetrics") or {}
+    canary = digest.get("canarySummary") or {}
+
+    return {
+        "cairoDay": cairo_day,
+        "sinceUtc": since_iso,
+        "roundsToday": rounds_today,
+        "commitsToday": commits_today,
+        "openPrs": open_prs,
+        "mergedPrsToday": max(merged_prs_today, merged_rounds_today),
+        "rejectedHypothesesToday": rejected_today,
+        "metrics": {
+            "caps": metrics.get("meanCaps", "-"),
+            "acpl": metrics.get("meanAcpl", "-"),
+            "criticalAccuracy": metrics.get("criticalAccuracy", "-"),
+            "horizonProtected": metrics.get("horizonProtectedRatio", "-"),
+            "canary": f"{canary.get('passed', '-')}/{canary.get('total', '-')}" if canary else "-",
+        },
+    }
+
+
+def format_today_summary_ar(summary: Dict[str, Any]) -> str:
+    m = summary["metrics"]
+    return "\n".join([
+        f"📅 ملخص تعديلات اليوم (القاهرة {summary['cairoDay']})",
+        f"• الجولات: {summary['roundsToday']} | Commits على main: {summary['commitsToday']}",
+        f"• PRs مفتوحة: {summary['openPrs']} | PRs مدمجة اليوم: {summary['mergedPrsToday']}",
+        f"• فرضيات مرفوضة اليوم: {summary['rejectedHypothesesToday']}",
+        f"• الأرقام الحالية: CAPS={m['caps']} | ACPL={m['acpl']} | crit={m['criticalAccuracy']} | HP={m['horizonProtected']} | Canary={m['canary']}",
+    ])
+
+
+def detect_studio_update_needed(
+    repo_root: Optional[Path] = None,
+    digest: Optional[Dict[str, Any]] = None,
+    quota_snapshot: Optional[Dict[str, Any]] = None,
+    learning_rows: Optional[List[Dict[str, Any]]] = None,
+    required_files: Tuple[str, ...] = REQUIRED_LAB_FILES,
+) -> Dict[str, Any]:
+    root = repo_root or REPO_ROOT
+    d = digest if digest is not None else _load_json(root / "lab" / "state" / "latest_digest.json")
+    q = quota_snapshot if quota_snapshot is not None else get_quota_snapshot(root / "lab" / "state" / "api_quota_ledger.json")
+    rows = learning_rows if learning_rows is not None else _load_learning_rows()
+
+    reasons: List[str] = []
+
+    # Trigger 1: schemaVersion mismatch or broken digest contract
+    if isinstance(d, dict) and d:
+        sv = str(d.get("schemaVersion") or "")
+        if sv and sv != EXPECTED_SCHEMA_VERSION:
+            reasons.append(f"تغيّر schemaVersion في digest.json ({sv} بدلاً من {EXPECTED_SCHEMA_VERSION})")
+        missing_keys = [k for k in REQUIRED_DIGEST_KEYS if k not in d]
+        if missing_keys:
+            reasons.append(f"بنية digest.json ناقصة الحقول: {', '.join(missing_keys)}")
+
+    # Trigger 2: Two consecutive failed runs
+    if len(rows) >= 2:
+        last_two = rows[-2:]
+        failed_states = {"FAILED", "CRASHED", "ERROR", "REJECTED_CRITICAL"}
+        if all(str(r.get("decision") or "").upper() in failed_states for r in last_two):
+            reasons.append("تكرار الفشل مرتين متتاليتين في سجل الجولات")
+    if isinstance(d, dict) and int(d.get("crashCount") or 0) > 0:
+        prev_fail = _load_json(root / "lab" / "state" / "last_hourly_report.json") or {}
+        if int(prev_fail.get("lastCrashCount") or 0) > 0:
+            reasons.append("تكرار انهيار المحرك (crashCount > 0) في جولتين متتاليتين")
+
+    # Trigger 3: Missing required file from lab bundle
+    missing_files = [rel for rel in required_files if not (root / rel).is_file()]
+    if missing_files:
+        preview = ", ".join(missing_files[:4])
+        extra = f" (+{len(missing_files) - 4})" if len(missing_files) > 4 else ""
+        reasons.append(f"ملفات مفقودة من حزمة المختبر: {preview}{extra}")
+
+    # Trigger 4: All 3 AI API keys exhausted/unavailable
+    if isinstance(q, dict) and q.get("allExhausted") is True:
+        # Only raise if at least one key was configured or explicitly marked exhausted/invalid
+        p_map = q.get("providers") or {}
+        if any((p_map.get(k) or {}).get("status") in ("exhausted_402", "invalid_401", "rate_limited_429") for k in ("gemini", "groq", "openrouter")):
+            reasons.append("نفاد أو تعطل جميع مفاتيح الذكاء الاصطناعي الثلاثة (Gemini / Groq / OpenRouter)")
+
+    needed = len(reasons) > 0
+    ready_prompt = ""
+    if needed:
+        joined = "؛ ".join(reasons)
+        ready_prompt = (
+            f"مطلوب إصلاح جذري في مشروع ChessLab v{EXPECTED_SCHEMA_VERSION} (scriptRev {SCRIPT_REV}) "
+            f"على المستودع omarshomann-blip/anlayzer:\n"
+            f"الأسباب المرصودة: {joined}.\n"
+            f"افحص ملفات lab/scripts/ وlab/state/ وعقد الواجهة src/components/lab/، "
+            f"وأصلح السبب الجذري ثم حدّث labBundle.ts وتحقق بالاختبارات والبناء دون كسر أي ميزة قائمة."
+        )
+
+    return {
+        "needed": needed,
+        "title": "مطلوب تحديث من Google AI Studio" if needed else "لا حاجة لتحديث من Google AI Studio",
+        "reasons": reasons,
+        "readyPrompt": ready_prompt,
+        "missingFiles": missing_files,
+    }
+
+
+def _collect_top3_defects() -> List[Dict[str, Any]]:
+    hyp = _load_json(HYPOTHESIS_FILE)
+    if hyp and isinstance(hyp.get("topDefects"), list) and hyp["topDefects"]:
+        return list(hyp["topDefects"])[:3]
+    digest = _load_json(DIGEST_FILE)
+    if digest:
+        return extract_top_3_defects(digest)[:3]
+    return []
+
+
+def build_hourly_report(now: Optional[datetime] = None) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+    dt = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    manifest = _load_json(MANIFEST_FILE) or {}
+    remote = _load_json(REMOTE_CONTROL_FILE) or {}
+    queue = _load_json(QUEUE_FILE) or {}
+    digest = _load_json(DIGEST_FILE) or {}
+    quota = get_quota_snapshot(check_openrouter_api=True, now=dt)
+    today = collect_today_summary(now=dt)
+    studio = detect_studio_update_needed(digest=digest, quota_snapshot=quota)
+    top3 = _collect_top3_defects()
+
+    paused = bool(remote.get("paused"))
+    last_activity = str(manifest.get("updatedUtc") or digest.get("timestampUtc") or "غير متاح")
+    if paused:
+        pulse = "⏸ متوقف مؤقتاً (/pause)"
+    elif int(digest.get("crashCount") or 0) > 0:
+        pulse = "⚠️ يحتاج فحصاً (انهيار مسجل)"
+    else:
+        pulse = "🟢 شغال"
+
+    lines = [
+        f"🕐 التقرير الساعي — المختبر v{EXPECTED_SCHEMA_VERSION} rev{SCRIPT_REV}",
+        f"• النبض: {pulse} | آخر نشاط: {last_activity}",
+        f"• طابور المصنع: {int(queue.get('count') or 0)} مباراة",
+        "",
+        format_quota_report_ar(quota),
+        "",
+        format_today_summary_ar(today),
+        "",
+        "🐞 أعلى 3 عيوب قائمة:",
+    ]
+    if top3:
+        for i, d in enumerate(top3, 1):
+            lines.append(f"{i}. {d.get('signature') or d.get('id')}: {str(d.get('proposedChange') or '')[:110]}")
+    else:
+        lines.append("• لا توجد عيوب حرجة مرصودة حالياً.")
+
+    if studio["needed"]:
+        lines.extend([
+            "",
+            "⚠️ مطلوب تحديث من Google AI Studio — استخدم /studio_check للحصول على البرومبت الجاهز.",
+        ])
+
+    meta = {
+        "schemaVersion": EXPECTED_SCHEMA_VERSION,
+        "scriptRev": SCRIPT_REV,
+        "sentUtc": dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "paused": paused,
+        "lastCrashCount": int(digest.get("crashCount") or 0),
+        "studioUpdateNeeded": studio["needed"],
+        "studioReasons": studio["reasons"],
+    }
+    return "\n".join(lines), studio, meta
+
+
+def main() -> int:
+    text, studio, meta = build_hourly_report()
+    dry_run = os.environ.get("HOURLY_DRY_RUN", "").strip() == "1"
+    if dry_run:
+        print(mask_token(text))
+        if studio["needed"]:
+            print("\n" + mask_token(studio["readyPrompt"]))
+        return 0
+
+    send_event_alert("hourly_report", text)
+
+    if studio["needed"]:
+        alert_body = (
+            "الأسباب:\n"
+            + "\n".join(f"• {r}" for r in studio["reasons"])
+            + "\n\nبرومبت جاهز للنسخ:\n"
+            + studio["readyPrompt"]
+        )
+        send_event_alert("studio_update_required", alert_body)
+
+    LAST_REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LAST_REPORT_FILE.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"HOURLY_REPORT_DONE: studioUpdateNeeded={studio['needed']} reasons={len(studio['reasons'])}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
