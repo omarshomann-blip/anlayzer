@@ -184,8 +184,16 @@ jobs:
             lab/state/hypothesis.json
             lab/state/latest_cvc.json
             lab/state/api_quota_ledger.json
+            lab/state/defect_cooldown.json
+            lab/state/rollback_state.json
           if-no-files-found: ignore
           retention-days: 5
+
+      - name: Rotate old logs into lab/state/archive/
+        if: always() && steps.pause_guard.outputs.paused != 'true'
+        env:
+          STATE_GUARD_ACTION: 'rotate'
+        run: python lab/scripts/state_guard.py || true
 
       - name: Commit updated lab/state and queue files [skip ci]
         if: always() && steps.pause_guard.outputs.paused != 'true'
@@ -194,12 +202,43 @@ jobs:
         run: |
           git config user.name "chesslab-v5-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add lab/state/status_manifest.json lab/state/latest_digest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json || true
+          git add lab/state/status_manifest.json lab/state/latest_digest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/archive/ lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json || true
           if ! git diff --cached --quiet; then
             git commit -m "chore(lab-v5): update state for ${{ github.event.inputs.suite_mode }} (${{ github.event.inputs.job_id }}) rev 510 [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+
+      - name: Post-merge health check & Auto-Rollback (main smoke/core8)
+        if: ${{ always() && steps.pause_guard.outputs.paused != 'true' && (github.event.inputs.suite_mode == 'smoke' || github.event.inputs.suite_mode == 'core8') }}
+        env:
+          STATE_GUARD_ACTION: 'post_merge_check'
+          GITHUB_SHA: ${{ github.sha }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          git config user.name "chesslab-v5-bot"
+          git config user.email "actions@users.noreply.github.com"
+          APPLY="0"
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            APPLY="1"
+          fi
+          AUTO_ROLLBACK_APPLY="${APPLY}" python lab/scripts/state_guard.py || true
+          git add lab/state/rollback_state.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(lab-v5): record post-merge guard state rev 510 [skip ci]"
+          fi
+          if [ "$(git rev-list --count "origin/${GITHUB_REF_NAME}..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Update lkg-verified checkpoint tag
+        if: ${{ steps.pause_guard.outputs.paused != 'true' && steps.exec.outcome == 'success' && steps.anchor.outcome == 'success' && github.ref_name == 'main' && (github.event.inputs.suite_mode == 'smoke' || github.event.inputs.suite_mode == 'core8' || github.event.inputs.suite_mode == 'anchor83') }}
+        env:
+          STATE_GUARD_ACTION: 'update_lkg'
+          PUSH_LKG_TAG: '1'
+        run: python lab/scripts/state_guard.py || true
 
       - name: Send Telegram alert
         if: always() && steps.pause_guard.outputs.paused != 'true'
