@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 520,
+  "batchId": "",
+  "status": "idle",
+  "batchSize": 10,
+  "completedInBatch": 0,
+  "totalSessionGames": 0,
+  "startedUtc": null,
+  "updatedUtc": null,
+  "games": [],
+  "defects": {},
+  "lastReportPath": null
+}
