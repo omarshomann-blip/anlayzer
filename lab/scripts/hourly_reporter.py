@@ -34,10 +34,12 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from ai_analyst import generate_analyst_summary
 from api_quota_tracker import CAIRO_TZ, format_quota_report_ar, get_quota_snapshot
+from match_factory import count_unified_pool
 from smart_observer import extract_top_3_defects
+from state_guard import safe_write_json
 from telegram_notify import clean_credential, mask_token, send_event_alert
 
-SCRIPT_REV = 510
+SCRIPT_REV = 520
 EXPECTED_SCHEMA_VERSION = "5.0"
 REQUIRED_DIGEST_KEYS = (
     "schemaVersion",
@@ -55,6 +57,7 @@ REQUIRED_LAB_FILES = (
     "lab/data/anchor83/anchor83_manifest.json",
     "lab/data/core8/core8_games.json",
     "lab/data/canary_suite/canary_cases.json",
+    "lab/pool/unified_games.jsonl",
     "lab/scripts/telegram_notify.py",
     "lab/scripts/telegram_commander.py",
     "lab/scripts/hourly_reporter.py",
@@ -62,6 +65,7 @@ REQUIRED_LAB_FILES = (
     "lab/scripts/ai_analyst.py",
     "lab/scripts/state_guard.py",
     "lab/scripts/run_benchmark.py",
+    "lab/scripts/continuous_batch_runner.py",
     "lab/scripts/audit_checks.py",
     "lab/scripts/judges.py",
     "lab/scripts/match_factory.py",
@@ -79,6 +83,43 @@ HYPOTHESIS_FILE = STATE_DIR / "hypothesis.json"
 LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
 REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
 LAST_REPORT_FILE = STATE_DIR / "last_hourly_report.json"
+WATCHDOG_FILE = STATE_DIR / "active_run_watchdog.json"
+
+
+def check_active_run_watchdog(
+    watchdog_path: Optional[Path] = None,
+    now: Optional[datetime] = None,
+    max_minutes_default: int = 25,
+) -> Dict[str, Any]:
+    """
+    Alerts immediately if an active run exceeds maxMinutes without completion/heartbeat.
+    """
+    p = watchdog_path or WATCHDOG_FILE
+    data = _load_json(p) or {}
+    if not data.get("active"):
+        return {"alert": False, "reason": "no_active_run"}
+    run_id = str(data.get("runId") or "unknown")
+    if str(data.get("alertSentForRunId") or "") == run_id:
+        return {"alert": False, "reason": "already_alerted", "runId": run_id}
+    ts_str = str(data.get("lastHeartbeatUtc") or data.get("startedUtc") or "")
+    dt_last = _parse_iso_utc(ts_str)
+    if not dt_last:
+        return {"alert": False, "reason": "invalid_timestamp"}
+    dt_now = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    max_mins = int(data.get("maxMinutes") or max_minutes_default)
+    elapsed_mins = (dt_now - dt_last).total_seconds() / 60.0
+    if elapsed_mins < max_mins:
+        return {"alert": False, "reason": "within_window", "elapsedMinutes": round(elapsed_mins, 1)}
+    data["alertSentForRunId"] = run_id
+    safe_write_json(p, data)
+    mode = str(data.get("mode") or "unknown")
+    msg = (
+        f"تشغيل معلّق/صامت تجاوز {max_mins} دقيقة بدون رسالة إكمال!\n"
+        f"• رقم التشغيل: {run_id}\n"
+        f"• الوضع: {mode}\n"
+        f"• منذ آخر نبضة: {elapsed_mins:.1f} دقيقة"
+    )
+    return {"alert": True, "runId": run_id, "mode": mode, "elapsedMinutes": round(elapsed_mins, 1), "message": msg}
 
 
 def _load_json(path: Path) -> Optional[Dict[str, Any]]:
@@ -340,7 +381,7 @@ def build_hourly_report(
     lines = [
         f"🕐 التقرير الساعي — المختبر v{EXPECTED_SCHEMA_VERSION} rev{SCRIPT_REV}",
         f"• النبض: {pulse} | آخر نشاط: {last_activity}",
-        f"• طابور المصنع: {int(queue.get('count') or 0)} مباراة",
+        f"• مخزن المباريات الموحّد: {count_unified_pool()} مباراة",
         "",
         format_quota_report_ar(quota),
         "",
@@ -401,8 +442,15 @@ def build_hourly_report(
 
 
 def main() -> int:
-    text, studio, meta = build_hourly_report()
     dry_run = os.environ.get("HOURLY_DRY_RUN", "").strip() == "1"
+    wd = check_active_run_watchdog()
+    if wd.get("alert"):
+        if dry_run:
+            print(mask_token(str(wd.get("message") or "")))
+        else:
+            send_event_alert("watchdog_alert", str(wd.get("message") or ""))
+
+    text, studio, meta = build_hourly_report()
     if dry_run:
         print(mask_token(text))
         if studio["needed"]:
@@ -422,7 +470,7 @@ def main() -> int:
 
     LAST_REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
     LAST_REPORT_FILE.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"HOURLY_REPORT_DONE: studioUpdateNeeded={studio['needed']} reasons={len(studio['reasons'])}")
+    print(f"HOURLY_REPORT_DONE: studioUpdateNeeded={studio['needed']} reasons={len(studio['reasons'])} watchdogAlert={wd.get('alert')}")
     return 0
 
 
