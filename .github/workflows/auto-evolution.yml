@@ -1,0 +1,121 @@
+name: ChessLab v5.0 Auto-Evolution Loop (Phase 5)
+
+on:
+  schedule:
+    - cron: '45 4 * * *'
+  workflow_dispatch:
+    inputs:
+      noise_margin:
+        description: 'Minimum Fitness Score improvement required over champion'
+        required: false
+        default: '12.0'
+        type: string
+
+concurrency:
+  group: auto-evolution
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  auto_evolution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify Anchor 83 SHA-256 lock
+        if: steps.gate.outputs.enabled == 'true'
+        id: anchor
+        run: sha256sum -c lab/data/anchor83.sha256
+
+      - name: Install python-chess and Stockfish
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          pip install --no-cache-dir python-chess
+
+      - name: Run Champion baseline on core8
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          SUITE_MODE: 'core8'
+          JOB_ID: 'champ_${{ github.run_id }}'
+          LAB_OUTPUT_DIR: results/champ_${{ github.run_id }}
+        run: |
+          python lab/scripts/run_benchmark.py
+          JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/judges.json" python lab/scripts/judges.py
+
+      - name: Run Smart Observer & Patch Writer
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          OBSERVER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+          OBSERVER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python lab/scripts/smart_observer.py
+          python lab/scripts/patch_writer.py
+
+      - name: Syntax check & Evolution decision gate
+        if: steps.gate.outputs.enabled == 'true'
+        id: evolve
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+          AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
+          NOISE_MARGIN: ${{ github.event.inputs.noise_margin || '12.0' }}
+          CHAMPION_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
+          CHALLENGER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
+          CHAMPION_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+          CHALLENGER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+        run: |
+          python -m py_compile lab/scripts/*.py
+          python lab/scripts/evolution_loop.py
+
+      - name: Commit updated evolution state
+        if: always() && steps.gate.outputs.enabled == 'true'
+        run: |
+          git config user.name "chesslab-v5-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add lab/state/status_manifest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 500)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Send Telegram round alert
+        if: always() && steps.gate.outputs.enabled == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTIFY_EVENT: 'auto_evolution'
+          NOTIFY_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+          NOTIFY_MESSAGE: 'anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}'
+        run: python lab/scripts/telegram_notify.py
