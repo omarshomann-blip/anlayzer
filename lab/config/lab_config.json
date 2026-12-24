@@ -81,6 +81,10 @@
     "learningLog": "lab/state/learning_log.jsonl",
     "lockState": "lab/state/lock_state.json",
     "apiQuotaLedger": "lab/state/api_quota_ledger.json",
+    "aiAnalystState": "lab/state/ai_analyst_state.json",
+    "defectCooldown": "lab/state/defect_cooldown.json",
+    "rollbackState": "lab/state/rollback_state.json",
+    "archiveDir": "lab/state/archive",
     "remoteControl": "lab/state/remote_control.json",
     "telegramOffset": "lab/state/telegram_offset.json"
   }
