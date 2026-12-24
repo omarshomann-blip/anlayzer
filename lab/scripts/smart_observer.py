@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 510).
+Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 520).
 - Strictly BLOCKED from reading lab/data/holdout/ (raises SecurityError).
 - Reads only latest_digest.json, judge summary scores (no holdout game details), and learning_log.jsonl.
 - Ranks top 3 defects by (frequency * severity), respects cooldown for rejected hypotheses,
@@ -206,7 +206,7 @@ def build_hypothesis(
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 510,
+        "scriptRev": 520,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fitnessBaseline": judges_report.get("fitnessScore") if isinstance(judges_report, dict) else None,
         "topDefects": top3,
