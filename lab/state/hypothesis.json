@@ -1,0 +1,52 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "timestampUtc": "2026-12-24T03:03:45Z",
+  "fitnessBaseline": null,
+  "topDefects": [
+    {
+      "id": "hyp_horizon_protected_tighten",
+      "signature": "horizon_protected_bloat",
+      "frequency": 145,
+      "severity": 7,
+      "score": 1015,
+      "allowedFiles": [
+        "lab/scripts/run_benchmark.py",
+        "lab/config/lab_config.json"
+      ],
+      "proposedChange": "تضييق شرط is_horizon_protected لاستبعاد الافتتاح والنقلات الإجبارية ومطابقة أفضل نقلة.",
+      "expectedGain": "خفض horizonProtectedRatio تحت السقف 0.12.",
+      "rollbackCriterion": "تراجع meanCaps بأكثر من 0.5 أو فشل الفحوصات الـ 24."
+    },
+    {
+      "id": "hyp_audit_c15_horizon_ratio_safe",
+      "signature": "C15_HORIZON_RATIO_SAFE",
+      "frequency": 2,
+      "severity": 8,
+      "score": 16,
+      "allowedFiles": [
+        "lab/scripts/run_benchmark.py",
+        "lab/config/lab_config.json"
+      ],
+      "proposedChange": "معالجة سبب فشل الفحص C15_HORIZON_RATIO_SAFE: نسبة horizonProtected ضمن السقف الصحي.",
+      "expectedGain": "رفع passedCount إلى 24/24.",
+      "rollbackCriterion": "عدم اجتياز القاضي 1 أو القاضي 3."
+    }
+  ],
+  "cooldownSkippedIds": [],
+  "selectedHypothesis": {
+    "id": "hyp_horizon_protected_tighten",
+    "signature": "horizon_protected_bloat",
+    "frequency": 145,
+    "severity": 7,
+    "score": 1015,
+    "allowedFiles": [
+      "lab/scripts/run_benchmark.py",
+      "lab/config/lab_config.json"
+    ],
+    "proposedChange": "تضييق شرط is_horizon_protected لاستبعاد الافتتاح والنقلات الإجبارية ومطابقة أفضل نقلة.",
+    "expectedGain": "خفض horizonProtectedRatio تحت السقف 0.12.",
+    "rollbackCriterion": "تراجع meanCaps بأكثر من 0.5 أو فشل الفحوصات الـ 24."
+  },
+  "requiresIntervention": true
+}

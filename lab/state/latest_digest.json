@@ -1,18 +1,18 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 500,
-  "jobId": "initial_v5_state",
+  "jobId": "lab_1798081071806_fpx3",
   "suiteMode": "core8",
-  "timestampUtc": "2026-12-23T18:20:00Z",
-  "engineName": "Stockfish 17.1 (بانتظار أول تشغيل)",
-  "overallStatus": "IDLE",
+  "timestampUtc": "2026-12-24T03:03:45Z",
+  "engineName": "Stockfish 17.1",
+  "overallStatus": "OK",
   "anchorOk": true,
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
-  "expectedGames": 0,
-  "completedGames": 0,
+  "expectedGames": 8,
+  "completedGames": 8,
   "crashCount": 0,
   "allowedMateDowngrades": 0,
-  "bundleFileCount": 0,
+  "bundleFileCount": 2,
   "isolation": {
     "nodeMode": true,
     "pass1Nodes": 750000,
@@ -22,45 +22,547 @@
     "hashClearedBetweenGames": true
   },
   "summaryMetrics": {
-    "meanCaps": 0,
-    "meanAcpl": 0,
-    "criticalAccuracy": 0,
-    "matchPerformanceRating": 0,
-    "horizonProtectedCount": 0,
-    "horizonProtectedRatio": 0,
+    "meanCaps": 42.11,
+    "meanAcpl": 541.2,
+    "criticalAccuracy": 0.0,
+    "matchPerformanceRating": 1341,
+    "horizonProtectedCount": 145,
+    "horizonProtectedRatio": 0.2726,
     "arabicLocalizationComplete": true
   },
   "classificationCounts": {
-    "best": 0,
-    "good": 0,
-    "inaccuracy": 0,
-    "mistake": 0,
+    "best": 400,
+    "good": 91,
+    "inaccuracy": 21,
+    "mistake": 11,
     "miss": 0,
-    "blunder": 0,
+    "blunder": 9,
     "great": 0,
     "brilliant": 0
   },
   "strictComparisonCounts": {
-    "best": 0,
-    "good": 0,
-    "inaccuracy": 0,
-    "mistake": 0,
+    "best": 400,
+    "good": 91,
+    "inaccuracy": 21,
+    "mistake": 11,
     "miss": 0,
-    "blunder": 0,
+    "blunder": 9,
     "great": 0,
     "brilliant": 0
   },
   "timing": {
-    "totalDurationMs": 0,
-    "gamesSumMs": 0,
-    "overheadMs": 0,
+    "totalDurationMs": 313562,
+    "gamesSumMs": 312763,
+    "overheadMs": 799,
     "timingReconcileOk": true
   },
+  "expectationFlags": {
+    "canaryPassed": false,
+    "allPassed": false
+  },
+  "canarySummary": {
+    "passed": 8,
+    "total": 9
+  },
+  "gamesSummary": [
+    {
+      "id": "byrne_fischer_1956",
+      "title": "بيرن ضد فيشر 1956 (مباراة القرن)",
+      "caps": 18.59,
+      "acpl": 129.72,
+      "plies": 82,
+      "blunders": 3,
+      "mistakes": 0,
+      "keyMoves": [
+        {
+          "ply": 16,
+          "san": "Nbd7",
+          "cls": "inaccuracy",
+          "cpLoss": 54,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 19,
+          "san": "Qc5",
+          "cls": "inaccuracy",
+          "cpLoss": 71,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 21,
+          "san": "Bg5",
+          "cls": "blunder",
+          "cpLoss": 249,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 28,
+          "san": "Qb6",
+          "cls": "inaccuracy",
+          "cpLoss": 87,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 35,
+          "san": "Bxb6",
+          "cls": "blunder",
+          "cpLoss": 286,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "kasparov_topalov_1999",
+      "title": "كاسباروف ضد توبالوف 1999 (الخالدة)",
+      "caps": 84.71,
+      "acpl": 13.37,
+      "plies": 87,
+      "blunders": 0,
+      "mistakes": 1,
+      "keyMoves": [
+        {
+          "ply": 11,
+          "san": "f3",
+          "cls": "inaccuracy",
+          "cpLoss": 50,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 48,
+          "san": "cxd4",
+          "cls": "mistake",
+          "cpLoss": 132,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 52,
+          "san": "Kxa5",
+          "cls": "inaccuracy",
+          "cpLoss": 96,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 55,
+          "san": "Qc3",
+          "cls": "inaccuracy",
+          "cpLoss": 82,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 84,
+          "san": "f5",
+          "cls": "inaccuracy",
+          "cpLoss": 71,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "fritz_kramnik_2006",
+      "title": "ديب فريتز ضد كرامنيك 2006 (مباراة 2)",
+      "caps": 13.14,
+      "acpl": 153.75,
+      "plies": 69,
+      "blunders": 1,
+      "mistakes": 1,
+      "keyMoves": [
+        {
+          "ply": 6,
+          "san": "b5",
+          "cls": "inaccuracy",
+          "cpLoss": 50,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 9,
+          "san": "Nc3",
+          "cls": "inaccuracy",
+          "cpLoss": 56,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 23,
+          "san": "Qe2",
+          "cls": "inaccuracy",
+          "cpLoss": 57,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 39,
+          "san": "Qh5",
+          "cls": "inaccuracy",
+          "cpLoss": 54,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 53,
+          "san": "Nb3",
+          "cls": "inaccuracy",
+          "cpLoss": 55,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "ding_gukesh_2024_g14",
+      "title": "دينغ ليرن ضد غوكيش 2024 (المباراة 14)",
+      "caps": 88.43,
+      "acpl": 9.91,
+      "plies": 116,
+      "blunders": 1,
+      "mistakes": 0,
+      "keyMoves": [
+        {
+          "ply": 26,
+          "san": "Bb6",
+          "cls": "inaccuracy",
+          "cpLoss": 58,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 109,
+          "san": "Rf2",
+          "cls": "blunder",
+          "cpLoss": 526,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "carlsen_caruana_2018_g6",
+      "title": "كارلسن ضد كاروانا 2018 (المباراة 6)",
+      "caps": 84.77,
+      "acpl": 13.31,
+      "plies": 159,
+      "blunders": 2,
+      "mistakes": 4,
+      "keyMoves": [
+        {
+          "ply": 87,
+          "san": "Bxd5",
+          "cls": "inaccuracy",
+          "cpLoss": 52,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 115,
+          "san": "a5",
+          "cls": "inaccuracy",
+          "cpLoss": 81,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 133,
+          "san": "Kg6",
+          "cls": "mistake",
+          "cpLoss": 128,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 136,
+          "san": "Nf3",
+          "cls": "mistake",
+          "cpLoss": 160,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 147,
+          "san": "Bc4",
+          "cls": "mistake",
+          "cpLoss": 104,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "fools_mate_edge",
+      "title": "مات المغفل (حالة حدّية)",
+      "caps": 0.0,
+      "acpl": 2507.75,
+      "plies": 4,
+      "blunders": 1,
+      "mistakes": 1,
+      "keyMoves": [
+        {
+          "ply": 1,
+          "san": "f3",
+          "cls": "mistake",
+          "cpLoss": 112,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 3,
+          "san": "g4",
+          "cls": "blunder",
+          "cpLoss": 9919,
+          "allowedMate": true,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "scholars_mate_trap",
+      "title": "فخ مات الراعي (حالة حدّية)",
+      "caps": 0.0,
+      "acpl": 1442.14,
+      "plies": 7,
+      "blunders": 1,
+      "mistakes": 0,
+      "keyMoves": [
+        {
+          "ply": 3,
+          "san": "Qh5",
+          "cls": "inaccuracy",
+          "cpLoss": 61,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 6,
+          "san": "Nf6",
+          "cls": "blunder",
+          "cpLoss": 10033,
+          "allowedMate": true,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    },
+    {
+      "id": "threefold_repetition_draw",
+      "title": "تعادل بتكرار الوضعية ثلاث مرات",
+      "caps": 47.28,
+      "acpl": 59.62,
+      "plies": 8,
+      "blunders": 0,
+      "mistakes": 4,
+      "keyMoves": [
+        {
+          "ply": 3,
+          "san": "Ng1",
+          "cls": "mistake",
+          "cpLoss": 118,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 4,
+          "san": "Ng8",
+          "cls": "mistake",
+          "cpLoss": 113,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 7,
+          "san": "Ng1",
+          "cls": "mistake",
+          "cpLoss": 102,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        },
+        {
+          "ply": 8,
+          "san": "Ng8",
+          "cls": "mistake",
+          "cpLoss": 119,
+          "allowedMate": false,
+          "label": "خارج أعلى 2 اختيارات"
+        }
+      ],
+      "error": null
+    }
+  ],
+  "contentSha256": "57c7d47f81462bb01ad023b0191fee3451feaf4694b9edb47333520741533a21",
   "auditChecks": {
     "totalCount": 24,
-    "passedCount": 0,
+    "passedCount": 22,
     "allPassed": false,
-    "checks": []
-  },
-  "gamesSummary": []
+    "anchorOk": true,
+    "anchorActualSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
+    "anchorExpectedSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
+    "checks": [
+      {
+        "id": "C01_SCHEMA_5_0",
+        "label": "مخطط التقرير يساوي 5.0",
+        "passed": true,
+        "detail": "5.0"
+      },
+      {
+        "id": "C02_SCRIPT_REV_500",
+        "label": "إصدار السكربت >= 500",
+        "passed": true,
+        "detail": "500"
+      },
+      {
+        "id": "C03_NO_NON_FINITE",
+        "label": "خلو التقرير من NaN أو Infinity",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C04_ANCHOR_SHA_MATCH",
+        "label": "مطابقة بصمة Anchor 83 SHA-256",
+        "passed": true,
+        "detail": "97a68e3d2439"
+      },
+      {
+        "id": "C05_REQUIRED_KEYS",
+        "label": "توفر الحقول الإلزامية في digest",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C06_GAMES_COMPLETENESS",
+        "label": "اكتمال جميع المباريات المتوقعة",
+        "passed": true,
+        "detail": "8/8"
+      },
+      {
+        "id": "C07_ZERO_CRASHES",
+        "label": "صفر انهيارات أو إشارة -11",
+        "passed": true,
+        "detail": "crashes=0"
+      },
+      {
+        "id": "C08_NO_CLOUD_EVAL",
+        "label": "عزل تام عن التقييم السحابي",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C09_NO_TABLEBASE",
+        "label": "عزل تام عن Tablebase الشبكي",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C10_HASH_CLEARED",
+        "label": "تصفير Hash بين المباريات",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C11_FIXED_NODE_BUDGET",
+        "label": "ميزانية عقد ثابتة مستقلة عن NPS",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "id": "C12_ENGINE_IS_SF17",
+        "label": "معرف المحرك Stockfish",
+        "passed": true,
+        "detail": "Stockfish 17.1"
+      },
+      {
+        "id": "C13_COUNTS_STRICT_SYNC",
+        "label": "تطابق counts مع strictComparisonCounts في blunder",
+        "passed": true,
+        "detail": "9/9"
+      },
+      {
+        "id": "C14_ALLOWED_MATE_BLUNDER",
+        "label": "التزام قاعدة allowed_mate كـ blunder",
+        "passed": true,
+        "detail": "0"
+      },
+      {
+        "id": "C15_HORIZON_RATIO_SAFE",
+        "label": "نسبة horizonProtected ضمن السقف الصحي",
+        "passed": false,
+        "detail": "0.273<=0.120"
+      },
+      {
+        "id": "C16_CAPS_RANGE",
+        "label": "قيمة CAPS ضمن 0..100",
+        "passed": true,
+        "detail": "42.11"
+      },
+      {
+        "id": "C17_ACPL_NON_NEG",
+        "label": "قيمة ACPL غير سالبة",
+        "passed": true,
+        "detail": "541.2"
+      },
+      {
+        "id": "C18_CRITICAL_ACC_RANGE",
+        "label": "قيمة criticalAccuracy ضمن 0..100",
+        "passed": true,
+        "detail": "0.0"
+      },
+      {
+        "id": "C19_MPR_REALISTIC",
+        "label": "واقعية matchPerformanceRating",
+        "passed": true,
+        "detail": "1341"
+      },
+      {
+        "id": "C20_TIMING_RECONCILE",
+        "label": "توازن الأزمنة timingReconcileOk",
+        "passed": true,
+        "detail": "True"
+      },
+      {
+        "id": "C21_DIGEST_COMPACT",
+        "label": "صغر حجم digest.json للهاتف",
+        "passed": true,
+        "detail": "6928B<=65536B"
+      },
+      {
+        "id": "C22_CANARY_FLAG",
+        "label": "نجاح canary_suite",
+        "passed": false,
+        "detail": "False"
+      },
+      {
+        "id": "C23_GAMES_SUMMARY_VALID",
+        "label": "سلامة قائمة gamesSummary",
+        "passed": true,
+        "detail": "len=8"
+      },
+      {
+        "id": "C24_CONTENT_SHA_PRESENT",
+        "label": "وجود بصمة محتوى SHA-256",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "expectationFlags": {
+      "allPassed": false,
+      "anchorValid": true,
+      "noCrashes": true,
+      "isolationValid": true,
+      "allowedMateConsistent": true,
+      "horizonProtectedHealthy": false
+    }
+  }
 }
