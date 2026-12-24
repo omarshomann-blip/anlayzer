@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 500).
+Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 510).
 Implements the strict 8-step decision gate with noiseMargin, veto protection,
 learning_log.jsonl recording, latest_cvc.json, and status_manifest.json updates.
 """
@@ -20,9 +20,11 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from audit_checks import verify_anchor_sha
 from manifest_builder import build_status_manifest
+from telegram_notify import send_event_alert
 
 CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
 LOCK_FILE = REPO_ROOT / "lab" / "state" / "lock_state.json"
+REMOTE_CONTROL_FILE = REPO_ROOT / "lab" / "state" / "remote_control.json"
 LATEST_CVC_FILE = REPO_ROOT / "lab" / "state" / "latest_cvc.json"
 LEARNING_LOG_FILE = REPO_ROOT / "lab" / "state" / "learning_log.jsonl"
 
@@ -102,6 +104,12 @@ def main() -> int:
         build_status_manifest(extra_note="تم إيقاف الحلقة التلقائية لأن AUTO_LOOP_ENABLED != true")
         return 0
 
+    remote = _load_json(REMOTE_CONTROL_FILE) or {}
+    if remote.get("paused") is True:
+        print("REMOTE_PAUSED: aborting evolution loop safely.")
+        build_status_manifest(extra_note="تم الإيقاف المؤقت من تليجرام (/pause)")
+        return 0
+
     lock = _load_json(LOCK_FILE) or {}
     if lock.get("emergencyStop") is True:
         print("EMERGENCY_STOP_ACTIVE: aborting evolution loop safely.")
@@ -111,6 +119,7 @@ def main() -> int:
     anchor_ok, anchor_sha, _ = verify_anchor_sha(REPO_ROOT)
     if not anchor_ok:
         print("ANCHOR83_MISMATCH: aborting evolution loop.")
+        send_event_alert("error", "توقفت جولة التطور الذاتي بسبب عدم تطابق بصمة Anchor 83.", error_line="ANCHOR83_MISMATCH")
         build_status_manifest(extra_note="فشل مطابقة بصمة Anchor 83 SHA-256")
         return 1
 
@@ -136,7 +145,7 @@ def main() -> int:
 
     record = {
         "schemaVersion": "5.0",
-        "scriptRev": 500,
+        "scriptRev": 510,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "round": round_num,
         "kind": "champion_vs_challenger",
@@ -159,6 +168,12 @@ def main() -> int:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     build_status_manifest(extra_note=f"الجولة {round_num}: {final_status} (فارق {res['delta']:+.2f})")
+    if final_status == "PR_OPENED":
+        send_event_alert("pr_opened", f"الجولة {round_num} فتحت PR للفرع {branch} | الفارق: {res['delta']:+.2f}")
+    elif final_status == "MERGED":
+        send_event_alert("pr_merged", f"الجولة {round_num} اعتُمدت ودمجت من {branch} | الفارق: {res['delta']:+.2f}")
+    else:
+        send_event_alert("round_finished", f"الجولة {round_num}: {final_status} | السبب: {res['failedGate'] or '-'} | الفارق: {res['delta']:+.2f}")
     print(f"CVC_DONE: round={round_num} decision={final_status} delta={res['delta']:+.2f}")
     return 0
 
