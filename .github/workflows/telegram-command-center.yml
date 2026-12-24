@@ -1,0 +1,148 @@
+name: ChessLab v5.0 Telegram Command Center & Hourly Reporter (rev 510)
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      send_hourly_report:
+        description: 'Send hourly Arabic status report via Telegram'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+concurrency:
+  group: telegram-command-center
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  command_center:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check remote_control.json initial pause state
+        id: initial_pause
+        run: |
+          PAUSED=$(python -c "import json, pathlib; p=pathlib.Path('lab/state/remote_control.json'); d=json.loads(p.read_text('utf-8')) if p.is_file() else {}; print('true' if d.get('paused') else 'false')")
+          echo "paused=${PAUSED}" >> "$GITHUB_OUTPUT"
+
+      - name: Process Telegram commands (/menu, /status, /quota, /today, /run_*, /pause, /resume, /studio_check, /approve_pr)
+        id: cmd
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_PAT: ${{ secrets.GH_PAT || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python lab/scripts/telegram_commander.py
+
+      - name: Install python-chess for queued command (when requested & not paused)
+        if: ${{ steps.cmd.outputs.pending_command != '' && steps.cmd.outputs.paused != 'true' }}
+        run: pip install --no-cache-dir python-chess
+
+      - name: Install native Stockfish for queued benchmark command (when needed)
+        if: ${{ (steps.cmd.outputs.pending_command == 'core8' || steps.cmd.outputs.pending_command == 'anchor83' || steps.cmd.outputs.pending_command == 'auto_loop_once') && steps.cmd.outputs.paused != 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+
+      - name: Execute queued command inside same workflow run (no extra PAT required)
+        if: ${{ steps.cmd.outputs.pending_command != '' && steps.cmd.outputs.paused != 'true' }}
+        id: exec_cmd
+        env:
+          PENDING_CMD: ${{ steps.cmd.outputs.pending_command }}
+          JOB_ID: tg_${{ github.run_id }}_${{ steps.cmd.outputs.pending_command }}
+          LAB_OUTPUT_DIR: results/tg_${{ github.run_id }}_${{ steps.cmd.outputs.pending_command }}
+          PLAYER_USERNAME: ${{ vars.PLAYER_USERNAME || '' }}
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
+          AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set +e
+          CMD="${PENDING_CMD}"
+          NOTIFY_EVENT="round_started" NOTIFY_MESSAGE="بدء تنفيذ ${CMD} (run=${GITHUB_RUN_ID})" python lab/scripts/telegram_notify.py || true
+          EXIT_CODE=0
+          case "${CMD}" in
+            core8|anchor83)
+              SUITE_MODE="${CMD}" python lab/scripts/run_benchmark.py
+              EXIT_CODE=$?
+              if [ "${EXIT_CODE}" -eq 0 ]; then
+                AUDIT_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" AUDIT_OUTPUT_PATH="${LAB_OUTPUT_DIR}/audit.json" python lab/scripts/audit_checks.py || true
+                JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges.json" python lab/scripts/judges.py || true
+              fi
+              ;;
+            factory_run)
+              python lab/scripts/match_factory.py
+              EXIT_CODE=$?
+              ;;
+            auto_loop_once)
+              SUITE_MODE="core8" python lab/scripts/run_benchmark.py
+              EXIT_CODE=$?
+              if [ "${EXIT_CODE}" -eq 0 ]; then
+                JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges_champ.json" python lab/scripts/judges.py || true
+                python lab/scripts/smart_observer.py || true
+                python lab/scripts/patch_writer.py || true
+                CHAMPION_JUDGES_PATH="${LAB_OUTPUT_DIR}/judges_champ.json" CHALLENGER_JUDGES_PATH="${LAB_OUTPUT_DIR}/judges_champ.json" CHAMPION_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" CHALLENGER_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" python lab/scripts/evolution_loop.py || true
+              fi
+              ;;
+          esac
+          if [ "${EXIT_CODE}" -ne 0 ]; then
+            NOTIFY_EVENT="error" NOTIFY_ERROR_LINE="exit_code=${EXIT_CODE} during ${CMD}" NOTIFY_MESSAGE="فشل تنفيذ ${CMD} (run=${GITHUB_RUN_ID})" python lab/scripts/telegram_notify.py || true
+          else
+            NOTIFY_EVENT="round_finished" NOTIFY_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" NOTIFY_MESSAGE="انتهى تنفيذ ${CMD} بنجاح (run=${GITHUB_RUN_ID})" python lab/scripts/telegram_notify.py || true
+          fi
+          exit 0
+
+      - name: Send hourly Arabic status report & Google AI Studio detector
+        if: ${{ github.event_name == 'schedule' || github.event.inputs.send_hourly_report != 'false' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_PAT: ${{ secrets.GH_PAT || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python lab/scripts/hourly_reporter.py
+
+      - name: Rebuild status_manifest.json (rev 510)
+        if: always()
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
+        run: python lab/scripts/manifest_builder.py
+
+      - name: Commit updated lab/state to main [skip ci]
+        if: always()
+        run: |
+          git config user.name "chesslab-v5-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add lab/state/telegram_offset.json lab/state/remote_control.json lab/state/api_quota_ledger.json lab/state/last_hourly_report.json lab/state/status_manifest.json lab/state/latest_digest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/pending_dispatch.json lab/state/last_patch.json lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(telegram-center): sync state rev 510 [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
