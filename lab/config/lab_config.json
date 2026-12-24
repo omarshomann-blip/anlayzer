@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "approvedSuiteModes": [
+    "test_telegram",
+    "smoke",
+    "core8",
+    "anchor83",
+    "all_ready",
+    "judge_only",
+    "factory_run",
+    "observer_run",
+    "auto_loop_once",
+    "holdout_verify",
+    "full_pipeline"
+  ],
+  "engine": {
+    "requiredEngineName": "Stockfish 17.1",
+    "nodeMode": true,
+    "pass1Nodes": 750000,
+    "pass2Nodes": 2000000,
+    "pass1MultiPV": 2,
+    "pass2MultiPV": 3,
+    "canaryNodes": 40000,
+    "threads": 1,
+    "hashMb": 64,
+    "noCloudEval": true,
+    "noTablebase": true,
+    "hashClearedBetweenGames": true,
+    "maxRetriesOnCrash": 1,
+    "gameTimeoutSec": 240
+  },
+  "classificationLimits": {
+    "allowedMateShortThreshold": 6,
+    "blunderMinWinLoss": 20.0,
+    "blunderMinCpLoss": 200,
+    "mistakeMinWinLoss": 10.0,
+    "mistakeMinCpLoss": 100,
+    "inaccuracyMinWinLoss": 5.0,
+    "inaccuracyMinCpLoss": 50,
+    "maxHorizonProtectedRatio": 0.12,
+    "criticalAccuracyIncludeTypes": [
+      "inaccuracy",
+      "mistake",
+      "miss",
+      "blunder",
+      "great",
+      "brilliant"
+    ]
+  },
+  "evolution": {
+    "noiseMargin": 12.0,
+    "fitnessScaleMax": 1000,
+    "cooldownRejectedRounds": 3,
+    "maxPatchChangedLines": 120,
+    "defaultMergeMode": "pr",
+    "aiProviderOrder": [
+      "gemini",
+      "groq",
+      "openrouter"
+    ]
+  },
+  "packaging": {
+    "maxBundleFiles": 10,
+    "maxDigestBytes": 65536,
+    "artifactRetentionDays": 5,
+    "maxQueueBatchSize": 20
+  },
+  "paths": {
+    "anchorManifest": "lab/data/anchor83/anchor83_manifest.json",
+    "anchorSha": "lab/data/anchor83.sha256",
+    "core8": "lab/data/core8/core8_games.json",
+    "holdout": "lab/data/holdout/holdout_games.json",
+    "canarySuite": "lab/data/canary_suite/canary_cases.json",
+    "queue": "lab/data/queue/pending_games.json",
+    "seenHashes": "lab/data/queue/seen_hashes.json",
+    "protectedPaths": "lab/config/PROTECTED_PATHS.txt",
+    "statusManifest": "lab/state/status_manifest.json",
+    "latestDigest": "lab/state/latest_digest.json",
+    "latestCvc": "lab/state/latest_cvc.json",
+    "learningLog": "lab/state/learning_log.jsonl",
+    "lockState": "lab/state/lock_state.json"
+  }
+}
