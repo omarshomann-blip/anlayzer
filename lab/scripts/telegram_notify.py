@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unified Telegram notification & document sender for ChessLab v5.0 (scriptRev = 510).
+Unified Telegram notification & document sender for ChessLab v5.0 (scriptRev = 520).
 - Reads strictly TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from os.environ.
 - Strips whitespace, wrapping single/double/curly quotes, BOM, and invisible chars.
 - Validates TELEGRAM_CHAT_ID is a numeric integer (supports negative group/channel IDs).
@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-SCRIPT_REV = 510
+SCRIPT_REV = 520
 SCHEMA_VERSION = "5.0"
 MAX_DOCUMENT_BYTES = 49 * 1024 * 1024
 MAX_TEXT_LEN = 3900
@@ -247,6 +247,9 @@ def _event_label_ar(event: str) -> str:
         "quota_alert": "🔑 تنبيه رصيد المفاتيح",
         "studio_update_required": "🛠️ مطلوب تحديث من Google AI Studio",
         "hourly_report": "🕐 التقرير الساعي",
+        "batch_report": "📦 تقرير دفعة 10 مباريات",
+        "watchdog_alert": "🚨 تنبيه حارس التشغيل",
+        "keys_test": "🔑 نتيجة اختبار المفاتيح",
         "test_telegram": "اختبار تليجرام — المختبر المرجعي v5.0 ✅",
     }
     return mapping.get(event, f"الحدث: {event}")
