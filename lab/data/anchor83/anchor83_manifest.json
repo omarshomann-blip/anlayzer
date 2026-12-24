@@ -1,0 +1,677 @@
+{
+  "anchorVersion": "1.0",
+  "gameCount": 83,
+  "games": [
+    {
+      "expectedPlies": 8,
+      "expectedResult": "0-1",
+      "id": "38_gibaud_lazard_1924",
+      "pgnSha256": "467339ac870bf281c288a84927d6452b619e464aeb3ba8814a79210d9b21fc7e",
+      "status": "ready",
+      "tier": "expanded30"
+    },
+    {
+      "expectedPlies": 82,
+      "expectedResult": "0-1",
+      "id": "byrne_fischer_1956",
+      "pgnSha256": "ef1d67149314b372606c9f897c0a41e4a3086703ea92887be981d1b86bc2c434",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 159,
+      "expectedResult": "1/2-1/2",
+      "id": "carlsen_caruana_2018_g6",
+      "pgnSha256": "3217eca2b35dd13815949f487364e2c1830727ae485bd60a33bd3c107fd5c70d",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 116,
+      "expectedResult": "0-1",
+      "id": "ding_gukesh_2024_g14",
+      "pgnSha256": "a5f7ce6070b167a42b8370ca6392fd975ab1ec25b7931fa9426b58310a8f0507",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 4,
+      "expectedResult": "0-1",
+      "id": "fools_mate_edge",
+      "pgnSha256": "dc3292c45ba0b970a063345335058c8d27e7ba2f9363c2727b7652da57d1c8aa",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 69,
+      "expectedResult": "1-0",
+      "id": "fritz_kramnik_2006",
+      "pgnSha256": "413ee6be0f451254a3772d0d7246ef2eebe02c6d7995f8aba39a119200c0afc3",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 87,
+      "expectedResult": "1-0",
+      "id": "kasparov_topalov_1999",
+      "pgnSha256": "0f408881bc8acf753832b50cb5c72ccc31b9cec8d2349aaf706ab6fcd502d36c",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 53,
+      "expectedResult": "1-0",
+      "id": "mammoth_g100_anand_lautier_1997",
+      "pgnSha256": "ae5def48bf5971ed0f4fe3cf8c1f80af1ae11ed8cc17048664db7d9dde955882",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 55,
+      "expectedResult": "1-0",
+      "id": "mammoth_g101_atalik_sax_1997",
+      "pgnSha256": "a7762ecc1d1d8763ba041b1fee4ccfe9f78bf8dd22b071ef121bda19ee418af2",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 77,
+      "expectedResult": "1-0",
+      "id": "mammoth_g102_gelfand_shirov_1998",
+      "pgnSha256": "57cbc48daf5de452d14982b4c7b2898fef90e5d167f687ea7a95a10b1023c4ba",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 71,
+      "expectedResult": "1-0",
+      "id": "mammoth_g103_veingold_fridman_1998",
+      "pgnSha256": "4e8dd82c650c1b2f24d316e644d2a324acb8bdefe404c2cc9c21da14204540ea",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 56,
+      "expectedResult": "0-1",
+      "id": "mammoth_g104_nunn_nataf_1998",
+      "pgnSha256": "4e776e6fa19e109fe7451f202cb9b9e75a5b83aaab6cf331e59a1b2dad9a02e4",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 90,
+      "expectedResult": "0-1",
+      "id": "mammoth_g106_topalov_anand_1999",
+      "pgnSha256": "ec2febc4228d1fe3e454bf49880b55c420b49b40fe6d0bd6886b04dbd00bd552",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 54,
+      "expectedResult": "0-1",
+      "id": "mammoth_g107_topalov_ivanchuk_1999",
+      "pgnSha256": "4edbff352daff641dfe1c487b40caf01496c5ec2f12c428bca5ff20b8f5bbe8b",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 67,
+      "expectedResult": "1-0",
+      "id": "mammoth_g108_svidler_adams_2000",
+      "pgnSha256": "c7efd06a47c5b73f799435295ed2a98a2b1f7209c53b5a5f10fbf3c63eefc658",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 62,
+      "expectedResult": "0-1",
+      "id": "mammoth_g109_sokolov_dreev_2001",
+      "pgnSha256": "e7ed999b9ccd9c42750cf3080f6086f618fa8aad5f2a123d575909010b7f9e7d",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 70,
+      "expectedResult": "0-1",
+      "id": "mammoth_g110_gelfand_kantsler_2001",
+      "pgnSha256": "82a9b5f1042109278a5d5934501343ac27b4e6660a7080ca97fd516358e72796",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 77,
+      "expectedResult": "1-0",
+      "id": "mammoth_g111_kramnik_anand_2001",
+      "pgnSha256": "bddba195b91805f0536700c5855d752daf1622f13de4c4532a5a98cdac50439a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 57,
+      "expectedResult": "1-0",
+      "id": "mammoth_g112_sutovsky_smirin_2002",
+      "pgnSha256": "a7a16a2e6b5a99d39846981390c74754c9c85d2593ca62c424ec14f2fb4bb652",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 53,
+      "expectedResult": "1-0",
+      "id": "mammoth_g113_polgar_berkes_2003",
+      "pgnSha256": "10c33315a7922031b9b6a9bcf4aba77fd480dd310f2945840541555ffb3c0c7a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 71,
+      "expectedResult": "1-0",
+      "id": "mammoth_g114_anand_bologan_2003",
+      "pgnSha256": "5a934fdaa74e1e879f6b667315bc0441e47f48bca04491205585432805951ebb",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 72,
+      "expectedResult": "0-1",
+      "id": "mammoth_g115_kasimdzhanov_kasparov_2005",
+      "pgnSha256": "6ed67521429da02224180b80221c746c598a7f3f6a43e03e085fd6a11d4c08c9",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 109,
+      "expectedResult": "1-0",
+      "id": "mammoth_g116_topalov_anand_2005",
+      "pgnSha256": "2bf0e111b53695e77e03592197054e5a96dd4a1cf7d41dd7a71a9d180fd5c039",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 67,
+      "expectedResult": "1-0",
+      "id": "mammoth_g117_anand_adams_2005",
+      "pgnSha256": "0e35e9b3ca203d6453073192d119c37b056508b168b392fb10146ceb26c33b95",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 87,
+      "expectedResult": "1-0",
+      "id": "mammoth_g118_topalov_aronian_2006",
+      "pgnSha256": "f43637874daeccd41c0bd5a7ad840370b1907ad15e3f8bcb6b258d03da2e09f3",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 79,
+      "expectedResult": "1-0",
+      "id": "mammoth_g119_anand_carlsen_2007",
+      "pgnSha256": "c50068966501a3f78a6202d0af3157ffd7e231bc9b002c61eb5edb7840a1ff08",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 59,
+      "expectedResult": "1-0",
+      "id": "mammoth_g120_sandipan_tiviakov_2007",
+      "pgnSha256": "9a47f470899ac8e70732c0e6b5ba79a61efb3f0871361634b1a7ab5b19f0b19a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 89,
+      "expectedResult": "1-0",
+      "id": "mammoth_g121_topalov_kramnik_2008",
+      "pgnSha256": "0a1932074842878d327d254be6dbd750ea0c417ad8c02befcfcbd72f78d19051",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 97,
+      "expectedResult": "1-0",
+      "id": "mammoth_g122_ivanchuk_kariakin_2008",
+      "pgnSha256": "b3b95f525ada55dea07937438e787f0f09bdc03b61c0be3985c65165264c5688",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 73,
+      "expectedResult": "1-0",
+      "id": "mammoth_g60_fischer_panno_1970",
+      "pgnSha256": "1eb1d0569149d83852b61446151bc9b8ac5495f0213ac4aa3045af6b453a97aa",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 89,
+      "expectedResult": "1-0",
+      "id": "mammoth_g61_fischer_larsen_1971",
+      "pgnSha256": "9d6559f8eb9d508a47586b5e9bd78d94585a29bfb1ec18bbe6e84bab3779e899",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 67,
+      "expectedResult": "1-0",
+      "id": "mammoth_g62_fischer_petrosian_1971",
+      "pgnSha256": "c74e267c91bb147a8638a1884f662fb748c18f0574bb4a6a01b3ca55c6f718bf",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 53,
+      "expectedResult": "1-0",
+      "id": "mammoth_g63_velimirovic_ljubojevic_1972",
+      "pgnSha256": "e4f0e27ca92df6bcff88feccce5e90626e408c6aec1a8b10d0a09ff6a6ce9140",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 81,
+      "expectedResult": "1-0",
+      "id": "mammoth_g64_fischer_spassky_1972",
+      "pgnSha256": "f85ee4e4475abbc38adc12f30db71a41bae047985f5a76ef5eb9abee6b05745e",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 76,
+      "expectedResult": "0-1",
+      "id": "mammoth_g65_spassky_tal_1973",
+      "pgnSha256": "0cf1c8433251ff1435d6c47392b74d1c29d8c66224ff96c8cc0fa64605ce755d",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 70,
+      "expectedResult": "0-1",
+      "id": "mammoth_g66_bagirov_gufeld_1973",
+      "pgnSha256": "e1660335e3c811fce3cd8e2db0e153a4b349753223631fb8863e5e32bcaf7243",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 57,
+      "expectedResult": "1-0",
+      "id": "mammoth_g67_karpov_korchnoi_1974",
+      "pgnSha256": "466dbe3990c5b9b0ada6ae0ec1115714c45aabff1251655575b01e88056f37e0",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 60,
+      "expectedResult": "0-1",
+      "id": "mammoth_g68_minic_planinc_1975",
+      "pgnSha256": "885f7e6e5db57c39d7ff7424a0758bcbe491bcd98ba3d504233c28863684072f",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 73,
+      "expectedResult": "1-0",
+      "id": "mammoth_g69_ljubojevic_andersson_1976",
+      "pgnSha256": "7de07d7ed8d747067e8e9d1c77839bcf5f51523606fb5180ca001caa1ae7da23",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 56,
+      "expectedResult": "0-1",
+      "id": "mammoth_g70_reshevsky_vaganian_1976",
+      "pgnSha256": "70ea53c9730ec20692a840bf2103244c802a80213b6317d6ea7222043050b70a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 84,
+      "expectedResult": "0-1",
+      "id": "mammoth_g71_lputian_kasparov_1976",
+      "pgnSha256": "a68231bddf0c54af1f1a4f8c11fae39722699699537640f5c98e43f74cf32821",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 99,
+      "expectedResult": "1-0",
+      "id": "mammoth_g72_karpov_dorfman_1976",
+      "pgnSha256": "40544222b5bc4ae73587460f1060689fefb249b933ab2c8d838ef8bfc6060f08",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 62,
+      "expectedResult": "0-1",
+      "id": "mammoth_g73_timman_karpov_1979",
+      "pgnSha256": "12d04f8ffed3b6ac0913e927f05ab11c4bf77a2edd59f9eb400ccefcdc3e34ba",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 79,
+      "expectedResult": "1-0",
+      "id": "mammoth_g74_polugaevsky_torre_1981",
+      "pgnSha256": "2f9adb93f4edb33cc0440bbe8cb8f812f9577c243867410a5c7f96ef7d2b4084",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 81,
+      "expectedResult": "1-0",
+      "id": "mammoth_g75_kopylov_koroliov_1981",
+      "pgnSha256": "efb83968a4c369eac2c44940bb0ca810b84bd3ecd363d8757e8505d47464a9a4",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 75,
+      "expectedResult": "1-0",
+      "id": "mammoth_g76_kasparov_portisch_1983",
+      "pgnSha256": "8f13b4ee2f25ed07f89845cb5cfe57891b089fdeb3fdedc13e45caa0cbb6012a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 139,
+      "expectedResult": "1-0",
+      "id": "mammoth_g77_karpov_kasparov_1984",
+      "pgnSha256": "bcb077c2c3c7897bc31fce7bbc3db12b0f60455821e23a81ecbf6cf9fd68c8e6",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 54,
+      "expectedResult": "0-1",
+      "id": "mammoth_g78_beliavsky_nunn_1985",
+      "pgnSha256": "28bd3222e43659acac7377eb4cc0ad5cecbd56269e8a521db57277f54c264f21",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 80,
+      "expectedResult": "0-1",
+      "id": "mammoth_g79_karpov_kasparov_1985",
+      "pgnSha256": "1d4606370a8b01ab7d9e72eb6374daba87a4fd0920e11b01144a9a91092d8f3e",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 81,
+      "expectedResult": "1-0",
+      "id": "mammoth_g80_kasparov_karpov_1986",
+      "pgnSha256": "e117e84124d44a617627ecc866c216830dcfa292f4f26645c8ab76ca98abd773",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 61,
+      "expectedResult": "1-0",
+      "id": "mammoth_g81_miles_beliavsky_1986",
+      "pgnSha256": "c097a430c9bfe1305b87afdd0ad363849ee2691ec018c9cf1312d99e9ee66646",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 87,
+      "expectedResult": "1-0",
+      "id": "mammoth_g82_tal_hjartarson_1987",
+      "pgnSha256": "80939dc53099ca337fe8b1649216d87974c53fcd836029ac71bd47a29b67b892",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 56,
+      "expectedResult": "0-1",
+      "id": "mammoth_g83_piket_kasparov_1989",
+      "pgnSha256": "2750dccc577236318a4feca804772424a1a6744c922be276121f778bbd2bb63f",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 76,
+      "expectedResult": "0-1",
+      "id": "mammoth_g84_smirin_beliavsky_1989",
+      "pgnSha256": "b76400d9c6c57e803f14af8deb05af7b7d805b35ff0ca9e289ace282cadc8ef7",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 78,
+      "expectedResult": "0-1",
+      "id": "mammoth_g85_ivanchuk_yusupov_1991",
+      "pgnSha256": "6e2ce3a0b678f0cdd3626a7256297b0ee0bc63bf322678d8c3fd8cf1a06f7a83",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 73,
+      "expectedResult": "1-0",
+      "id": "mammoth_g86_short_timman_1991",
+      "pgnSha256": "d97d9b4d7237b1534ea94cec923ad23f0f92f3ef805bcc8011cd5e45449979d7",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 99,
+      "expectedResult": "1-0",
+      "id": "mammoth_g87_fischer_spassky_1992",
+      "pgnSha256": "88915a103d46ea20f7a364f6585d86f06a23fed287cdc992a9c8968e4f962fb1",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 80,
+      "expectedResult": "0-1",
+      "id": "mammoth_g88_gelfand_anand_1993",
+      "pgnSha256": "4bf267ca555ec331c8cf35462bcb89bea8485d857a5cd62991ba5fd152169a29",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 64,
+      "expectedResult": "0-1",
+      "id": "mammoth_g89_kamsky_shirov_1993",
+      "pgnSha256": "bb561c6a9558658c248f27ed02ce907f896121734870a21066839a43babaf503",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 77,
+      "expectedResult": "1-0",
+      "id": "mammoth_g90_karpov_topalov_1994",
+      "pgnSha256": "fc6e2cb4a8a14f5e55434c1504b12172d5da5490a18dc46daf07f869b825cd0a",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 60,
+      "expectedResult": "0-1",
+      "id": "mammoth_g91_shirov_polgar_1994",
+      "pgnSha256": "d5e1d41a84753cc6fa7586fb79c5d7d4be04cafd013ab8c3f100d7f8705fe4c1",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 70,
+      "expectedResult": "0-1",
+      "id": "mammoth_g92_cifuentes_zviagintsev_1995",
+      "pgnSha256": "70d1b37352c50e7769260102231b3d82bd82c0996ee78d474b9384d83c0a5ee0",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 87,
+      "expectedResult": "1-0",
+      "id": "mammoth_g93_kasparov_anand_1995",
+      "pgnSha256": "b76c370acdd31c920f0fabbd1b7d6355b1570f201c5ae0f76505ef726d132198",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 80,
+      "expectedResult": "0-1",
+      "id": "mammoth_g94_topalov_kramnik_1995",
+      "pgnSha256": "29d871050088a1136451d4ae52353af28398495a5dc4b5c978fcc006d34a9c40",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 69,
+      "expectedResult": "1-0",
+      "id": "mammoth_g95_ivanchuk_shirov_1996",
+      "pgnSha256": "5ef84e3895cb0dc94b95f5d2e084f62519a43468979f8f9bff168b25750ea182",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 77,
+      "expectedResult": "1-0",
+      "id": "mammoth_g96_blue_kasparov_1996",
+      "pgnSha256": "3fb8a7c0fac818e790d63e4b948f14d75fa06ca3ea4c5d47f952c2712652a055",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 64,
+      "expectedResult": "0-1",
+      "id": "mammoth_g97_ivanchuk_kramnik_1996",
+      "pgnSha256": "c3538e35137dfb882dde653d2b020d4747ba7b9bf0187df84cbd57333a9174a7",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 58,
+      "expectedResult": "1/2-1/2",
+      "id": "mammoth_g98_topalov_kramnik_1996",
+      "pgnSha256": "2ac2b142b3ca189e44420b092f6e99b79d852e744580facbed55f806a9a775ae",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 73,
+      "expectedResult": "1-0",
+      "id": "mammoth_g99_anand_karpov_1996",
+      "pgnSha256": "901e72395f586401e57f69219f81fe0ce8440ea747b0eea22f24a8bb618ba7ce",
+      "status": "ready",
+      "tier": "mammoth63"
+    },
+    {
+      "expectedPlies": 7,
+      "expectedResult": "1-0",
+      "id": "scholars_mate_trap",
+      "pgnSha256": "dc8fa16dc02c9e3ecbeae10a9230ff2b207d527fe2a38c9ad04a9b29ed5adfac",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 8,
+      "expectedResult": "1/2-1/2",
+      "id": "threefold_repetition_draw",
+      "pgnSha256": "83419bc1bede5ae46de82bfd7080aa07eefeccd465959d259cbdace6d0edc58b",
+      "status": "ready",
+      "tier": "core8"
+    },
+    {
+      "expectedPlies": 23,
+      "expectedResult": "1-0",
+      "id": "weak_syn_bad_trades_b",
+      "pgnSha256": "9c6822c011c9b3d0f5e201c0e18b90eca2a8035473b35a4e49fcdbab075b4e05",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 36,
+      "expectedResult": "0-1",
+      "id": "weak_syn_bad_trades_w",
+      "pgnSha256": "70ac6eb8fbf7a4253280fc51e075401321f1f34d26c87398eba92ed9dbf5fd8b",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 18,
+      "expectedResult": "0-1",
+      "id": "weak_syn_double_blunder_swing",
+      "pgnSha256": "a3fd8fb8df36453f87459cfde8f7e8aeb316b552d272a234544bbe0635f9ae6d",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 40,
+      "expectedResult": "1-0",
+      "id": "weak_syn_endgame_collapse_b",
+      "pgnSha256": "dc9b87df5ac6bcc60c6d57b971262554eacd7fbe00bf2260e2785ba51dfb7f5b",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 34,
+      "expectedResult": "0-1",
+      "id": "weak_syn_endgame_collapse_w",
+      "pgnSha256": "e42017f3eb7da48a649892f5e83ab28d949ab07738287060275d500138f369a1",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 30,
+      "expectedResult": "1-0",
+      "id": "weak_syn_hanging_queen_b",
+      "pgnSha256": "ee43f70a0a1eec20d0d70a857e5236587ba0f2b5709e8d58d1a456d4fc8649e9",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 32,
+      "expectedResult": "0-1",
+      "id": "weak_syn_hanging_queen_w",
+      "pgnSha256": "48a0403a30969a8867ae1f7d4cf70e2ba0097ee5e47ea4867175517d0e283fc9",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 44,
+      "expectedResult": "1-0",
+      "id": "weak_syn_missed_mate_chaos",
+      "pgnSha256": "db5d1b99c91761438d1231fba5f4c12e461e4a6caa44125ae31080e1feb6b829",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 48,
+      "expectedResult": "0-1",
+      "id": "weak_syn_mutual_chaos_1",
+      "pgnSha256": "ba42df909ea25d380e70129a56c44d8c032b0fc0adc3a062157c801c6b1b7ae4",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 52,
+      "expectedResult": "0-1",
+      "id": "weak_syn_mutual_chaos_2",
+      "pgnSha256": "31cba3ffec79f10ee5ca574a4c73dc265d84e35ca64869b8471ee499b806625c",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 5,
+      "expectedResult": "1-0",
+      "id": "weak_syn_opening_collapse_b",
+      "pgnSha256": "c867316105f4652262724b6cb8043628b0dd8f1d65755334d3be201ed64bb79c",
+      "status": "ready",
+      "tier": "low_accuracy"
+    },
+    {
+      "expectedPlies": 8,
+      "expectedResult": "0-1",
+      "id": "weak_syn_opening_collapse_w",
+      "pgnSha256": "7ee9161d632a1fd0b74b6fa63829327381a85abfc67f01279aeb6b3279843cd8",
+      "status": "ready",
+      "tier": "low_accuracy"
+    }
+  ],
+  "suiteMode": "all_ready",
+  "tiers": {
+    "core8": 8,
+    "expanded30": 1,
+    "low_accuracy": 12,
+    "mammoth63": 62
+  }
+}
