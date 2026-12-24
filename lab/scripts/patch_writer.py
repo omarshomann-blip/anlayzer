@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -56,7 +58,51 @@ def select_active_provider() -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
+ANTI_CHEAT_FORBIDDEN_PREFIXES = (
+    ".github/workflows/",
+    "lab/data/anchor83/",
+    "lab/data/holdout/",
+)
+ANTI_CHEAT_FORBIDDEN_EXACT = {
+    ".github/workflows",
+    "lab/scripts/audit_checks.py",
+    "lab/scripts/judges.py",
+    "lab/scripts/evolution_loop.py",
+    "lab/scripts/state_guard.py",
+    "lab/data/anchor83.sha256",
+}
+
+
+def find_anti_cheat_violations(files: List[str]) -> List[str]:
+    blocked: List[str] = []
+    for raw in files:
+        cleaned = str(raw or "").strip().replace("\\", "/")
+        is_abs = cleaned.startswith("/")
+        has_traversal = ".." in cleaned.split("/")
+        norm = posixpath.normpath(cleaned)
+        while norm.startswith("./"):
+            norm = norm[2:]
+        low = norm.lower()
+        if (
+            not norm
+            or norm == "."
+            or is_abs
+            or has_traversal
+            or norm.startswith("../")
+            or norm == ".."
+            or norm in ANTI_CHEAT_FORBIDDEN_EXACT
+            or any(norm.startswith(pref) for pref in ANTI_CHEAT_FORBIDDEN_PREFIXES)
+            or "anchor83" in low
+            or "holdout" in low
+        ):
+            blocked.append(norm or str(raw))
+    return sorted(set(blocked))
+
+
 def validate_patch_target(files: List[str], max_lines: int, changed_lines: int) -> Tuple[bool, str]:
+    anti_cheat = find_anti_cheat_violations(files)
+    if anti_cheat:
+        return False, f"anti_cheat_blocked:{','.join(anti_cheat)}"
     for f in files:
         assert_not_holdout(f)
     violations = find_protected_violations(files)
@@ -104,8 +150,33 @@ def verify_python_syntax() -> Tuple[bool, str]:
     py_files = sorted((REPO_ROOT / "lab" / "scripts").glob("*.py"))
     if not py_files:
         return True, "no_py_files"
-    proc = subprocess.run([sys.executable, "-m", "py_compile", *[str(p) for p in py_files]], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, "-m", "py_compile", *[str(p) for p in py_files]], capture_output=True, text=True, timeout=20)
     return proc.returncode == 0, (proc.stderr or "ok").strip()[:200]
+
+
+def run_fast_preflight_checks(target_files: Optional[List[str]] = None) -> Tuple[bool, str]:
+    """
+    Fast-fail preflight run before any Stockfish benchmark minutes are spent.
+    Runs py_compile on lab/scripts/*.py and tsc --noEmit if TS/TSX files were touched.
+    """
+    py_ok, py_msg = verify_python_syntax()
+    if not py_ok:
+        return False, f"py_compile_failed:{py_msg}"
+    touches_ts = any(str(f).endswith((".ts", ".tsx")) for f in (target_files or []))
+    if touches_ts and (REPO_ROOT / "package.json").is_file() and shutil.which("npx"):
+        try:
+            proc = subprocess.run(
+                ["npx", "--no-install", "tsc", "--noEmit"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if proc.returncode != 0:
+                return False, f"tsc_failed:{(proc.stderr or proc.stdout or '').strip()[:180]}"
+        except Exception as exc:
+            return False, f"tsc_error:{type(exc).__name__}"
+    return True, "ok"
 
 
 def main() -> int:
@@ -164,10 +235,10 @@ def main() -> int:
                             content = tp.read_text(encoding="utf-8")
                             if content.count(old_s) == 1:
                                 tp.write_text(content.replace(old_s, new_s, 1), encoding="utf-8")
-                                syn_ok, syn_msg = verify_python_syntax()
-                                if not syn_ok:
+                                pre_ok, pre_msg = run_fast_preflight_checks([target])
+                                if not pre_ok:
                                     tp.write_text(content, encoding="utf-8")
-                                    out_meta["status"] = f"SYNTAX_REVERTED:{syn_msg}"
+                                    out_meta["status"] = f"FAST_FAIL_REVERTED:{pre_msg}"
                                 else:
                                     out_meta["status"] = "PATCH_APPLIED"
                             else:
