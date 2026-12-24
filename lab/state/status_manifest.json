@@ -1,7 +1,7 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 510,
-  "updatedUtc": "2026-12-24T08:27:38Z",
+  "updatedUtc": "2026-12-24T18:44:58Z",
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
   "approvedSuiteModes": [
     "test_telegram",
@@ -19,7 +19,7 @@
   "autoLoopEnabled": false,
   "paused": false,
   "emergencyStop": false,
-  "queueCount": 19,
+  "queueCount": 27,
   "learningLogCount": 1,
   "latestDigestStatus": "OK",
   "latestCvcDecision": "NONE",
@@ -47,7 +47,7 @@
       "phase": 3,
       "title": "مصنع المباريات المجدول",
       "status": "ready",
-      "summary": "حجم الطابور: 19 مباراة"
+      "summary": "حجم الطابور: 27 مباراة"
     },
     {
       "phase": 4,

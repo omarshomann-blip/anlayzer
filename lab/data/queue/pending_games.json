@@ -1,8 +1,8 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 510,
-  "count": 19,
-  "updatedUtc": "2026-12-24T08:27:38Z",
+  "count": 27,
+  "updatedUtc": "2026-12-24T18:44:58Z",
   "games": [
     {
       "id": "fac_604613728a0b",
@@ -174,6 +174,78 @@
       "pgnSha256": "ac95f405e718161ba9a53219101692c4cf685de7e18cf1a4250e075c4e27307a",
       "addedUtc": "2026-12-24T08:27:38Z",
       "pgn": "[Event \"Carlsen - Caruana World Championship Match\"]\n[Site \"London, England\"]\n[Date \"2018.11.16\"]\n[Round \"6\"]\n[White \"Carlsen, Magnus\"]\n[Black \"Caruana, Fabiano\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nd3 Nxe4 5. Qe2 Qe7 6. Nf4 Nc6 7. Nd5 Nd4 8.\nNxe7 Nxe2 9. Nd5 Nd4 10. Na3 Ne6 11. f3 N4c5 12. d4 Nd7 13. c3 c6 14. Nf4 Nb6\n15. Bd3 d5 16. Nc2 Bd6 17. Nxe6 Bxe6 18. Kf2 h5 19. h4 Nc8 20. Ne3 Ne7 21. g3\nc5 22. Bc2 O-O 23. Rd1 Rfd8 24. Ng2 cxd4 25. cxd4 Rac8 26. Bb3 Nc6 27. Bf4 Na5\n28. Rdc1 Bb4 29. Bd1 Nc4 30. b3 Na3 31. Rxc8 Rxc8 32. Rc1 Nb5 33. Rxc8+ Bxc8\n34. Ne3 Nc3 35. Bc2 Ba3 36. Bb8 a6 37. f4 Bd7 38. f5 Bc6 39. Bd1 Bb2 40. Bxh5\nNe4+ 41. Kg2 Bxd4 42. Bf4 Bc5 43. Bf3 Nd2 44. Bxd5 Bxe3 45. Bxc6 Bxf4 46. Bxb7\nBd6 47. Bxa6 Ne4 48. g4 Ba3 49. Bc4 Kf8 50. g5 Nc3 51. b4 Bxb4 52. Kf3 Na4 53.\nBb5 Nc5 54. a4 f6 55. Kg4 Ne4 56. Kh5 Be1 57. Bd3 Nd6 58. a5 Bxa5 59. gxf6 gxf6\n60. Kg6 Bd8 61. Kh7 Nf7 62. Bc4 Ne5 63. Bd5 Ba5 64. h5 Bd2 65. Ba2 Nf3 66. Bd5\nNd4 67. Kg6 Bg5 68. Bc4 Nf3 69. Kh7 Ne5 70. Bb3 Bd2 71. Ba2 Nf3 72. Bd5 Ng5+\n73. Kg6 Bc3 74. Bc4 Ne4 75. Bb3 Bd2 76. Bd5 Ng5 77. Bc4 Bc3 78. Bb3 Ne4 79. Bd5\nNg5 80. Bb3 1/2-1/2"
+    },
+    {
+      "id": "fac_a27ce77bf7a8",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 18,
+      "pgnSha256": "a27ce77bf7a8133ecf238206ddf84e1e1194a24417da6f910dc55e0fb478a113",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/RGXUELqF\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"leonid_7_7_7\"]\n[Black \"krishnavamsi58\"]\n[Result \"*\"]\n[GameId \"RGXUELqF\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:43:39\"]\n[WhiteElo \"1703\"]\n[BlackElo \"1670\"]\n[Variant \"Standard\"]\n[TimeControl \"1500+0\"]\n[Termination \"Unterminated\"]\n\n1. c4 g6 2. g3 Bg7 3. Bg2 e6 4. Nc3 Ne7 5. Nf3 d6 6. e3 b6 7. d4 Bb7 8. b3 c5\n9. Bb2 cxd4 *"
+    },
+    {
+      "id": "fac_26434d5fc0ee",
+      "source": "lichess_tv",
+      "category": "مات/افتتاح",
+      "plies": 12,
+      "pgnSha256": "26434d5fc0ee3f823638f91603175ad055fb4afe38ded4b590673616f92dc7bb",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/UygtWovG\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"TrueBlue5134\"]\n[Black \"Simonreydec\"]\n[Result \"*\"]\n[GameId \"UygtWovG\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:43:39\"]\n[WhiteElo \"1828\"]\n[BlackElo \"1787\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 g6 4. Qf3 Nf6 5. Nc3 Nd4 6. Qd1 Bc5 *"
+    },
+    {
+      "id": "fac_b7f5f6ba5d6a",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 16,
+      "pgnSha256": "b7f5f6ba5d6aad1bd94d8ed484c01c9e5d3d833093dd67ca2a5278102475d1c9",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/a9NfIMdl\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"david2play\"]\n[Black \"Mark_Stepanov\"]\n[Result \"*\"]\n[GameId \"a9NfIMdl\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:43:39\"]\n[WhiteElo \"2007\"]\n[BlackElo \"2012\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 d5 2. Bf4 e6 3. Nf3 Nf6 4. e3 Nh5 5. Bg5 f6 6. Bh4 g5 7. Bg3 Nxg3 8. hxg3\nNc6 *"
+    },
+    {
+      "id": "fac_a2555c8ca94f",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 12,
+      "pgnSha256": "a2555c8ca94fff4eefb63c6c70b1d40addf8e942c8e2e060478d796eaa96ca52",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/lustpJJ7\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"luciengamache\"]\n[Black \"BigBear03\"]\n[Result \"*\"]\n[GameId \"lustpJJ7\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:43:27\"]\n[WhiteElo \"2166\"]\n[BlackElo \"2021\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+30\"]\n[Termination \"Unterminated\"]\n\n1. Nf3 d5 2. c4 e6 3. g3 Nf6 4. Bg2 b6 5. O-O Bb7 6. b3 dxc4 *"
+    },
+    {
+      "id": "fac_6198d2b3ee60",
+      "source": "lichess_tv",
+      "category": "مات/افتتاح",
+      "plies": 17,
+      "pgnSha256": "6198d2b3ee60801cda232d073d11e4fcfc2f0afb8dc1198e53856248e0a2ee55",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/iMgiMCph\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"Winnerman3\"]\n[Black \"Lexs004\"]\n[Result \"*\"]\n[GameId \"iMgiMCph\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:43:13\"]\n[WhiteElo \"1896\"]\n[BlackElo \"1882\"]\n[Variant \"Standard\"]\n[TimeControl \"2700+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 d6 4. c3 a6 5. Ba4 b5 6. Bb3 Na5 7. Bc2 Nc6 8. O-O\nNf6 9. d4 *"
+    },
+    {
+      "id": "fac_40a04b699da7",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 25,
+      "pgnSha256": "40a04b699da76080d66aa1f7ad27c6672c6cc0027b96b00ff221d39effd53a9f",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/KCHMdwfS\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"Nikolai_P\"]\n[Black \"TorroF\"]\n[Result \"*\"]\n[GameId \"KCHMdwfS\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:42:59\"]\n[WhiteElo \"1823\"]\n[BlackElo \"1753\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. c4 e5 2. Nc3 Nf6 3. e4 Bb4 4. d3 h6 5. a3 Bxc3+ 6. bxc3 c6 7. Nf3 d6 8. Be2\nO-O 9. O-O Bg4 10. h3 Bh5 11. Nh2 Bxe2 12. Qxe2 Nbd7 13. Be3 *"
+    },
+    {
+      "id": "fac_2f4c8e5378ec",
+      "source": "lichess_tv",
+      "category": "تكتيك",
+      "plies": 38,
+      "pgnSha256": "2f4c8e5378ecdd78baf68fedf200aa3938ea28a18da19e0da029e02a51872a99",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/nE9AMdfU\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"umutkose\"]\n[Black \"yasyn10\"]\n[Result \"*\"]\n[GameId \"nE9AMdfU\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:42:44\"]\n[WhiteElo \"1713\"]\n[BlackElo \"1712\"]\n[Variant \"Standard\"]\n[TimeControl \"1500+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. Nf3 g6 3. Nc3 Bg7 4. e4 d6 5. e5 dxe5 6. dxe5 Qxd1+ 7. Nxd1 Nd5 8.\nNc3 Nxc3 9. bxc3 O-O 10. Bg5 Nc6 11. Bd3 Nxe5 12. Nxe5 Bxe5 13. Bxe7 Re8 14.\nBg5 Bxc3+ 15. Kd1 Bxa1 16. Kd2 Bd4 17. Be3 Bg7 18. Bb5 c6 19. Bc4 b5 *"
+    },
+    {
+      "id": "fac_0c8491788bee",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 19,
+      "pgnSha256": "0c8491788bee734b7df82d3197082570b5e8b67245d1634e3e5be07ed79b2608",
+      "addedUtc": "2026-12-24T18:44:58Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/J4AU0Ya6\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"Nikolayzoro\"]\n[Black \"Chess777Winner\"]\n[Result \"*\"]\n[GameId \"J4AU0Ya6\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:42:18\"]\n[WhiteElo \"1890\"]\n[BlackElo \"1941\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. Bf4 d5 3. e3 e6 4. Bd3 Bd6 5. Bg3 O-O 6. c3 b6 7. Nf3 Ba6 8. Ne5\nBxd3 9. Qxd3 Ne4 10. Nd2 *"
     }
   ]
 }
