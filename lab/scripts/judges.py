@@ -174,11 +174,39 @@ def judge_3_efficiency_safety(
     }
 
 
+def check_subset_regression_guard(
+    champion_digest: Optional[Dict[str, Any]],
+    challenger_digest: Dict[str, Any],
+    caps_margin: float = 0.5,
+    acpl_margin: float = 2.0,
+) -> List[str]:
+    """
+    Prevents accepting a challenger that improves one case while regressing in
+    realGamesMetrics OR edgeCasesMetrics beyond the safety margin.
+    """
+    if not isinstance(champion_digest, dict):
+        return []
+    ch_b = champion_digest.get("metricsBreakdown") or {}
+    nw_b = challenger_digest.get("metricsBreakdown") or {}
+    reasons: List[str] = []
+    for subset_key, label in (("realGamesMetrics", "real_games"), ("edgeCasesMetrics", "edge_cases")):
+        c_m = ch_b.get(subset_key) or {}
+        n_m = nw_b.get(subset_key) or {}
+        if c_m.get("meanCaps") is not None and n_m.get("meanCaps") is not None:
+            if float(n_m["meanCaps"]) < float(c_m["meanCaps"]) - caps_margin:
+                reasons.append(f"{label}_caps_regression:{n_m['meanCaps']}<{c_m['meanCaps']}-{caps_margin}")
+        if c_m.get("meanAcpl") is not None and n_m.get("meanAcpl") is not None:
+            if float(n_m["meanAcpl"]) > float(c_m["meanAcpl"]) + acpl_margin:
+                reasons.append(f"{label}_acpl_regression:{n_m['meanAcpl']}>{c_m['meanAcpl']}+{acpl_margin}")
+    return reasons
+
+
 def evaluate_judges(
     digest: Dict[str, Any],
     changed_files: Optional[List[str]] = None,
     canary_passed: bool = True,
     holdout_summary: Optional[Dict[str, Any]] = None,
+    champion_digest: Optional[Dict[str, Any]] = None,
     root: Path = REPO_ROOT,
 ) -> Dict[str, Any]:
     cfg = _load_json(str(root / "lab" / "config" / "lab_config.json")) or {}
@@ -186,8 +214,9 @@ def evaluate_judges(
     j1 = judge_1_integrity(digest, audit, canary_passed)
     j2 = judge_2_quality(digest, holdout_summary)
     j3 = judge_3_efficiency_safety(digest, list(changed_files or []), cfg)
+    subset_regs = check_subset_regression_guard(champion_digest, digest)
 
-    veto = bool(j1["veto"] or j3["veto"])
+    veto = bool(j1["veto"] or j3["veto"] or subset_regs)
     fitness = 0.0 if veto else round(j1["score"] + j2["score"] + j3["score"], 2)
     anchor_ok, anchor_sha, _ = verify_anchor_sha(root)
 
@@ -197,6 +226,7 @@ def evaluate_judges(
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "verdict": "PASS" if not veto else "REJECT",
         "veto": veto,
+        "subsetRegressions": subset_regs,
         "fitnessScore": fitness,
         "maxFitness": 1000.0,
         "anchorOk": anchor_ok,
@@ -216,6 +246,7 @@ def main() -> int:
     out_path = os.environ.get("JUDGES_OUTPUT_PATH", "").strip()
     diff_raw = os.environ.get("JUDGES_CHANGED_FILES", "").strip()
     holdout_sum_path = os.environ.get("JUDGES_HOLDOUT_SUMMARY", "").strip()
+    champ_digest_path = os.environ.get("JUDGES_CHAMPION_DIGEST_PATH", "").strip()
     canary_ok = os.environ.get("JUDGES_CANARY_PASSED", "true").strip().lower() != "false"
 
     digest = _load_json(digest_path)
@@ -228,6 +259,7 @@ def main() -> int:
         changed_files=changed,
         canary_passed=canary_ok,
         holdout_summary=_load_json(holdout_sum_path),
+        champion_digest=_load_json(champ_digest_path),
     )
     if out_path:
         op = Path(out_path)
