@@ -1,10 +1,19 @@
-name: ChessLab v5.0 Auto-Evolution Loop (Phase 5, rev 510)
+name: ChessLab v5.0 Auto-Evolution & Continuous Batch Loop (rev 520)
 
 on:
   schedule:
-    - cron: '45 4 * * *'
+    - cron: '*/45 * * * *'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Run mode (auto / single_check / continuous_batch)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - single_check
+          - continuous_batch
       noise_margin:
         description: 'Minimum Fitness Score improvement required over champion'
         required: false
@@ -18,81 +27,107 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
-  actions: read
+  actions: write
 
 jobs:
   auto_evolution:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
-      - name: Check AUTO_LOOP_ENABLED kill-switch
-        id: gate
-        env:
-          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
-        run: |
-          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
-            echo "AUTO_LOOP_DISABLED"
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-
       - name: Checkout repository
-        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Check remote_control.json pause guard
-        if: steps.gate.outputs.enabled == 'true'
-        id: pause_guard
+      - name: Check AUTO_LOOP_ENABLED kill-switch, pause & continuous mode
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
+          INPUT_MODE: ${{ github.event.inputs.mode || 'auto' }}
         run: |
-          PAUSED=$(python3 -c "import json, pathlib; p=pathlib.Path('lab/state/remote_control.json'); d=json.loads(p.read_text('utf-8')) if p.is_file() else {}; print('true' if d.get('paused') else 'false')")
-          echo "paused=${PAUSED}" >> "$GITHUB_OUTPUT"
-          if [ "${PAUSED}" = "true" ]; then
-            echo "REMOTE_PAUSED: تم الإيقاف المؤقت من تليجرام (/pause)"
-            exit 0
-          fi
+          python3 - <<'PY'
+          import json, os, pathlib
+          auto_on = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
+          mode_in = os.environ.get("INPUT_MODE", "auto").strip()
+          rc_p = pathlib.Path("lab/state/remote_control.json")
+          rc = json.loads(rc_p.read_text("utf-8")) if rc_p.is_file() else {}
+          paused = bool(rc.get("paused"))
+          cont = bool(rc.get("continuousMode")) or mode_in == "continuous_batch"
+          chains = int(rc.get("consecutiveChains") or 0)
+          run_mode = "continuous_batch" if (mode_in == "continuous_batch" or (mode_in == "auto" and cont)) else "single_check"
+          enabled = auto_on or mode_in == "continuous_batch"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"enabled={'true' if enabled else 'false'}\n")
+              fh.write(f"paused={'true' if paused else 'false'}\n")
+              fh.write(f"continuous={'true' if cont else 'false'}\n")
+              fh.write(f"chains={chains}\n")
+              fh.write(f"run_mode={run_mode}\n")
+          print(f"GATE: enabled={enabled} paused={paused} continuous={cont} chains={chains} run_mode={run_mode}")
+          PY
 
       - name: Set up Python 3.11
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Notify Telegram round start
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NOTIFY_EVENT: 'round_started'
-          NOTIFY_MESSAGE: 'auto_evolution | run=${{ github.run_id }}'
+          NOTIFY_MESSAGE: 'auto_evolution (${{ steps.gate.outputs.run_mode }}) | run=${{ github.run_id }}'
         run: python lab/scripts/telegram_notify.py || true
 
       - name: Verify Anchor 83 SHA-256 lock
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         id: anchor
         run: sha256sum -c lab/data/anchor83.sha256
 
       - name: Install python-chess and Stockfish
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
           pip install --no-cache-dir python-chess
 
-      - name: Run Champion baseline on core8
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+      - name: Run Continuous Fast 10-Game Batch Session (35 min max)
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode == 'continuous_batch'
+        id: continuous
+        env:
+          BATCH_SIZE: '10'
+          MAX_SESSION_MINUTES: '35'
+          CONTINUOUS_AUTO_COMMIT: 'true'
+          PLAYER_USERNAME: ${{ vars.PLAYER_USERNAME || '' }}
+          FACTORY_RSS_URLS: ${{ vars.FACTORY_RSS_URLS || '' }}
+          FACTORY_YOUTUBE_URLS: ${{ vars.FACTORY_YOUTUBE_URLS || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -o pipefail
+          git config user.name "chesslab-v5-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python lab/scripts/continuous_batch_runner.py 2>&1 | tee /tmp/chesslab_run.log
+
+      - name: Run single-check baseline on core8 + unified pool batch
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
+        id: single_bench
         env:
           SUITE_MODE: 'core8'
           JOB_ID: 'champ_${{ github.run_id }}'
           LAB_OUTPUT_DIR: results/champ_${{ github.run_id }}
         run: |
-          python lab/scripts/run_benchmark.py
-          JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/judges.json" python lab/scripts/judges.py
+          set -o pipefail
+          python lab/scripts/run_benchmark.py 2>&1 | tee -a /tmp/chesslab_run.log
+          JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/judges.json" python lab/scripts/judges.py 2>&1 | tee -a /tmp/chesslab_run.log
 
       - name: Run Smart Observer & Patch Writer
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
         env:
           OBSERVER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
           OBSERVER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
@@ -102,11 +137,11 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
-          python lab/scripts/smart_observer.py
-          python lab/scripts/patch_writer.py
+          python lab/scripts/smart_observer.py 2>&1 | tee -a /tmp/chesslab_run.log
+          python lab/scripts/patch_writer.py 2>&1 | tee -a /tmp/chesslab_run.log
 
       - name: Syntax check & Evolution decision gate
-        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
         id: evolve
         env:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
@@ -120,32 +155,83 @@ jobs:
           CHALLENGER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
         run: |
           python -m py_compile lab/scripts/*.py
-          python lab/scripts/evolution_loop.py
+          python lab/scripts/evolution_loop.py 2>&1 | tee -a /tmp/chesslab_run.log
 
       - name: Rotate old logs into lab/state/archive/
-        if: always() && steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         env:
           STATE_GUARD_ACTION: 'rotate'
         run: python lab/scripts/state_guard.py || true
 
-      - name: Commit updated evolution state [skip ci]
-        if: always() && steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+      - name: Commit updated evolution state & batches [skip ci]
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         run: |
           git config user.name "chesslab-v5-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add lab/state/status_manifest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/archive/ || true
+          git add lab/pool/unified_games.jsonl lab/state/status_manifest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/current_batch.json lab/state/active_run_watchdog.json lab/state/remote_control.json lab/state/archive/ lab/reports/batches/ || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 510) [skip ci]"
+            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 520) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
-      - name: Send Telegram round alert
-        if: always() && steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+      - name: Chain next continuous session when allowed (MAX_CONSECUTIVE_CHAINS)
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.continuous == 'true'
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
+          MAX_CONSECUTIVE_CHAINS: ${{ vars.MAX_CONSECUTIVE_CHAINS || '12' }}
+          GH_PAT: ${{ secrets.GH_PAT || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request
+          rc_p = pathlib.Path("lab/state/remote_control.json")
+          rc = json.loads(rc_p.read_text("utf-8")) if rc_p.is_file() else {}
+          lock_p = pathlib.Path("lab/state/lock_state.json")
+          lock = json.loads(lock_p.read_text("utf-8")) if lock_p.is_file() else {}
+          auto_on = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
+          max_c = int(os.environ.get("MAX_CONSECUTIVE_CHAINS", "12") or 12)
+          chains = int(rc.get("consecutiveChains") or 0)
+          if not auto_on or not rc.get("continuousMode") or rc.get("paused") or lock.get("emergencyStop") or chains >= max_c:
+              print(f"CHAIN_SKIP: auto={auto_on} cont={rc.get('continuousMode')} paused={rc.get('paused')} stop={lock.get('emergencyStop')} chains={chains}/{max_c}")
+              raise SystemExit(0)
+          token = (os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN") or "").strip()
+          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+          if not token or not repo:
+              print("CHAIN_SKIP: missing token or repo (cron fallback will trigger next run)")
+              raise SystemExit(0)
+          rc["consecutiveChains"] = chains + 1
+          rc_p.write_text(json.dumps(rc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/actions/workflows/auto-evolution.yml/dispatches",
+              data=json.dumps({"ref": "main", "inputs": {"mode": "continuous_batch"}}).encode("utf-8"),
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "ChessLab-Chain",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"CHAIN_DISPATCHED: HTTP={resp.status} nextChain={chains+1}/{max_c}")
+          except Exception as exc:
+              print(f"CHAIN_WARN: {type(exc).__name__} (cron fallback active)")
+          PY
+
+      - name: Send Telegram round alert (always, with masked tail on failure)
+        if: always()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NOTIFY_EVENT: 'round_finished'
           NOTIFY_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
-          NOTIFY_MESSAGE: 'auto_evolution | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}'
-        run: python lab/scripts/telegram_notify.py
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          TAIL_LOG=""
+          if [ "${JOB_STATUS}" != "success" ] && [ -f /tmp/chesslab_run.log ]; then
+            TAIL_LOG="$(tail -n 25 /tmp/chesslab_run.log | tr '\n' ' ' | cut -c1-900)"
+          fi
+          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="auto_evolution (${{ steps.gate.outputs.run_mode }}) | status=${JOB_STATUS} | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
