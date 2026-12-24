@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 510,
+  "maxConsecutiveFailures": 3,
+  "cooldownHours": 24,
+  "defects": {},
+  "updatedUtc": ""
+}
