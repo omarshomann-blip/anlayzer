@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Auto-Evolution Loop (Phase 5)
+name: ChessLab v5.0 Auto-Evolution Loop (Phase 5, rev 510)
 
 on:
   schedule:
@@ -43,26 +43,46 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.11
+      - name: Check remote_control.json pause guard
         if: steps.gate.outputs.enabled == 'true'
+        id: pause_guard
+        run: |
+          PAUSED=$(python3 -c "import json, pathlib; p=pathlib.Path('lab/state/remote_control.json'); d=json.loads(p.read_text('utf-8')) if p.is_file() else {}; print('true' if d.get('paused') else 'false')")
+          echo "paused=${PAUSED}" >> "$GITHUB_OUTPUT"
+          if [ "${PAUSED}" = "true" ]; then
+            echo "REMOTE_PAUSED: تم الإيقاف المؤقت من تليجرام (/pause)"
+            exit 0
+          fi
+
+      - name: Set up Python 3.11
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
+      - name: Notify Telegram round start
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTIFY_EVENT: 'round_started'
+          NOTIFY_MESSAGE: 'auto_evolution | run=${{ github.run_id }}'
+        run: python lab/scripts/telegram_notify.py || true
+
       - name: Verify Anchor 83 SHA-256 lock
-        if: steps.gate.outputs.enabled == 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         id: anchor
         run: sha256sum -c lab/data/anchor83.sha256
 
       - name: Install python-chess and Stockfish
-        if: steps.gate.outputs.enabled == 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
           pip install --no-cache-dir python-chess
 
       - name: Run Champion baseline on core8
-        if: steps.gate.outputs.enabled == 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         env:
           SUITE_MODE: 'core8'
           JOB_ID: 'champ_${{ github.run_id }}'
@@ -72,10 +92,12 @@ jobs:
           JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/judges.json" python lab/scripts/judges.py
 
       - name: Run Smart Observer & Patch Writer
-        if: steps.gate.outputs.enabled == 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         env:
           OBSERVER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
           OBSERVER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -84,12 +106,14 @@ jobs:
           python lab/scripts/patch_writer.py
 
       - name: Syntax check & Evolution decision gate
-        if: steps.gate.outputs.enabled == 'true'
+        if: steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         id: evolve
         env:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
           AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
           NOISE_MARGIN: ${{ github.event.inputs.noise_margin || '12.0' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CHAMPION_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
           CHALLENGER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
           CHAMPION_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
@@ -98,24 +122,24 @@ jobs:
           python -m py_compile lab/scripts/*.py
           python lab/scripts/evolution_loop.py
 
-      - name: Commit updated evolution state
-        if: always() && steps.gate.outputs.enabled == 'true'
+      - name: Commit updated evolution state [skip ci]
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         run: |
           git config user.name "chesslab-v5-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add lab/state/status_manifest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json || true
+          git add lab/state/status_manifest.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 500)"
+            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 510) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
       - name: Send Telegram round alert
-        if: always() && steps.gate.outputs.enabled == 'true'
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.pause_guard.outputs.paused != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_EVENT: 'auto_evolution'
+          NOTIFY_EVENT: 'round_finished'
           NOTIFY_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
-          NOTIFY_MESSAGE: 'anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}'
+          NOTIFY_MESSAGE: 'auto_evolution | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}'
         run: python lab/scripts/telegram_notify.py
