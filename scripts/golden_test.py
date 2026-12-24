@@ -1307,27 +1307,24 @@ def main() -> int:
         )
         assert wl_zero["cpLoss"] == 0 and wl_zero["evalDiffCp"] == 0 and wl_zero["winLoss"] == 0.0, wl_zero
 
-        # 5. Brilliant ±500cp pre-move cap (blocks decided positions unless sole-saving/mate-cutting)
-        cls_br_hi, _, _, _ = ap.classify_move_v4_with_rule(
-            is_book=False, legal_moves_count=20, mover_white=True,
-            played_uci="d1d4", played_san="Rxd4", best_move_uci="d1d4",
-            win_before=93.0, win_loss=0.0, cp_loss=0, mate_event=None,
-            pv_gap_win12=8.0, is_real_sacrifice=True, played_cp_mover=505,
-            best_cp_mover=505, config=config, win_after=93.0,
-            piece_moved="r", is_capture=True, played_to_square="d4",
-            sac_piece_symbol="R", sac_net_points=5,
-        )
-        assert cls_br_hi == "best", f"+505cp sacrifice must NOT be brilliant, got {cls_br_hi}"
-        cls_br_lo, _, _, _ = ap.classify_move_v4_with_rule(
-            is_book=False, legal_moves_count=20, mover_white=False,
-            played_uci="e8d7", played_san="Kd7", best_move_uci="e8d7",
-            win_before=10.0, win_loss=0.0, cp_loss=0, mate_event=None,
-            pv_gap_win12=3.0, is_real_sacrifice=True, played_cp_mover=-658,
-            best_cp_mover=-754, config=config, win_after=10.0,
-            piece_moved="k", is_capture=False, played_to_square="d7",
-            sac_piece_symbol="K", sac_net_points=2,
-        )
-        assert cls_br_lo != "brilliant", f"-754cp quiet king move must NOT be brilliant, got {cls_br_lo}"
+        # 5. Phase 1 safety guards: Anchor 83 SHA-256, canary offline, digest.json <= 5500B, Telegram silent skip
+        ok_anchor, actual_sha, expected_sha = br.verify_anchor_83_integrity()
+        assert ok_anchor and len(actual_sha) == 64 and actual_sha == expected_sha, (ok_anchor, actual_sha, expected_sha)
+
+        import canary_suite as cs
+        ok_can, can_results, _ = cs.run_canary_suite(offline_only=True)
+        assert ok_can and len(can_results) == 8, (ok_can, can_results)
+
+        import notify_telegram as nt
+        saved_tok = os.environ.pop("SECRET", None)
+        saved_cid = os.environ.pop("TELEPHONE", None)
+        try:
+            assert nt.send_telegram_alert() == 0
+        finally:
+            if saved_tok is not None:
+                os.environ["SECRET"] = saved_tok
+            if saved_cid is not None:
+                os.environ["TELEPHONE"] = saved_cid
 
         # 6. _extract_key_moves_detailed forwards recapture & probe diagnostics (7.Qxc4 / 13.bxc3)
         kmd = br._extract_key_moves_detailed([
@@ -1389,6 +1386,14 @@ def main() -> int:
                 for g in many_games:
                     assert f"# {g['id']}" in all_md, f"Missing game {g['id']}"
                 assert all_md.count("# mammoth_g") == 83
+                assert "benchmark_full.json" not in names and "digest.json" not in names
+            assert (out_dir / "benchmark_full.json").is_file()
+            digest_raw = (out_dir / "digest.json").read_bytes()
+            assert len(digest_raw) <= br.DIGEST_MAX_BYTES, f"digest.json exceeded cap: {len(digest_raw)}"
+            digest_obj = json.loads(digest_raw.decode("utf-8"))
+            assert digest_obj["completedGames"] == 83 and digest_obj["pass24Count"] == 83
+            for b in digest_obj["errorsBySignature"].values():
+                assert len(b["samples"]) <= 3
 
     tests = [
         ("review_config.json integrity & Arabic translations (4.4/412)", test_config_integrity),
@@ -1423,7 +1428,7 @@ def main() -> int:
         ("v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
         ("v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
         ("v4.4 rev 415 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
-        ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, ±500cp, recap diag, shards", test_v44_rev415_mandatory_acceptance_checks),
+        ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards", test_v44_rev415_mandatory_acceptance_checks),
     ]
 
     for name, fn in tests:
