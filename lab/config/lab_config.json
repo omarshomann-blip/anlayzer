@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 510,
+  "scriptRev": 520,
   "approvedSuiteModes": [
     "test_telegram",
     "smoke",
@@ -11,6 +11,7 @@
     "factory_run",
     "observer_run",
     "auto_loop_once",
+    "continuous_batch",
     "holdout_verify",
     "full_pipeline"
   ],
@@ -60,6 +61,17 @@
       "openrouter"
     ]
   },
+  "continuous": {
+    "batchSize": 10,
+    "maxSessionMinutes": 35,
+    "fastPass1Nodes": 150000,
+    "fastPass2Nodes": 400000,
+    "strictPass1Nodes": 750000,
+    "strictPass2Nodes": 2000000,
+    "maxConsecutiveChains": 12,
+    "watchdogMaxMinutes": 25,
+    "maxWorkers": 2
+  },
   "packaging": {
     "maxBundleFiles": 10,
     "maxDigestBytes": 65536,
@@ -85,6 +97,10 @@
     "defectCooldown": "lab/state/defect_cooldown.json",
     "rollbackState": "lab/state/rollback_state.json",
     "archiveDir": "lab/state/archive",
+    "unifiedPool": "lab/pool/unified_games.jsonl",
+    "currentBatch": "lab/state/current_batch.json",
+    "activeRunWatchdog": "lab/state/active_run_watchdog.json",
+    "batchesDir": "lab/reports/batches",
     "remoteControl": "lab/state/remote_control.json",
     "telegramOffset": "lab/state/telegram_offset.json"
   }
