@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Match Factory (Phase 3)
+name: ChessLab v5.0 Match Factory (Phase 3, rev 510)
 
 on:
   schedule:
@@ -27,18 +27,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check remote_control.json pause guard
+        id: pause_guard
+        run: |
+          PAUSED=$(python3 -c "import json, pathlib; p=pathlib.Path('lab/state/remote_control.json'); d=json.loads(p.read_text('utf-8')) if p.is_file() else {}; print('true' if d.get('paused') else 'false')")
+          echo "paused=${PAUSED}" >> "$GITHUB_OUTPUT"
+          if [ "${PAUSED}" = "true" ]; then
+            echo "REMOTE_PAUSED: تم الإيقاف المؤقت من تليجرام (/pause)"
+            exit 0
+          fi
+
       - name: Set up Python 3.11
+        if: steps.pause_guard.outputs.paused != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install python-chess
+        if: steps.pause_guard.outputs.paused != 'true'
         run: pip install --no-cache-dir python-chess
 
       - name: Verify Anchor 83 SHA-256 lock
+        if: steps.pause_guard.outputs.paused != 'true'
         run: sha256sum -c lab/data/anchor83.sha256
 
       - name: Run Match Factory harvester
+        if: steps.pause_guard.outputs.paused != 'true'
         id: factory
         env:
           FACTORY_MAX_GAMES: ${{ github.event.inputs.max_games || '15' }}
@@ -47,22 +61,23 @@ jobs:
           python lab/scripts/match_factory.py
           python lab/scripts/manifest_builder.py
 
-      - name: Commit updated queue and manifest
+      - name: Commit updated queue and manifest [skip ci]
+        if: steps.pause_guard.outputs.paused != 'true'
         run: |
           git config user.name "chesslab-v5-bot"
           git config user.email "actions@users.noreply.github.com"
           git add lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json lab/state/status_manifest.json || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(factory): enqueue validated PGN matches (v5.0 rev 500)"
+            git commit -m "chore(factory): enqueue validated PGN matches (v5.0 rev 510) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
       - name: Send Telegram summary
-        if: always()
+        if: always() && steps.pause_guard.outputs.paused != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_EVENT: 'factory_run'
-          NOTIFY_MESSAGE: 'outcome=${{ steps.factory.outcome }} | ref=${{ github.ref_name }}'
+          NOTIFY_EVENT: 'round_finished'
+          NOTIFY_MESSAGE: 'factory_run | outcome=${{ steps.factory.outcome }} | ref=${{ github.ref_name }}'
         run: python lab/scripts/telegram_notify.py
