@@ -32,6 +32,7 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from ai_analyst import generate_analyst_summary
 from api_quota_tracker import CAIRO_TZ, format_quota_report_ar, get_quota_snapshot
 from smart_observer import extract_top_3_defects
 from telegram_notify import clean_credential, mask_token, send_event_alert
@@ -58,6 +59,7 @@ REQUIRED_LAB_FILES = (
     "lab/scripts/telegram_commander.py",
     "lab/scripts/hourly_reporter.py",
     "lab/scripts/api_quota_tracker.py",
+    "lab/scripts/ai_analyst.py",
     "lab/scripts/run_benchmark.py",
     "lab/scripts/audit_checks.py",
     "lab/scripts/judges.py",
@@ -306,13 +308,21 @@ def _collect_top3_defects() -> List[Dict[str, Any]]:
     return []
 
 
-def build_hourly_report(now: Optional[datetime] = None) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+def build_hourly_report(
+    now: Optional[datetime] = None,
+    run_analyst: bool = True,
+    analyst_state_path: Optional[Path] = None,
+    analyst_ledger_path: Optional[Path] = None,
+    analyst_call_fn: Optional[Any] = None,
+    analyst_notify_fn: Optional[Any] = None,
+    analyst_head_sha: Optional[str] = None,
+) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
     dt = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     manifest = _load_json(MANIFEST_FILE) or {}
     remote = _load_json(REMOTE_CONTROL_FILE) or {}
     queue = _load_json(QUEUE_FILE) or {}
     digest = _load_json(DIGEST_FILE) or {}
-    quota = get_quota_snapshot(check_openrouter_api=True, now=dt)
+    quota = get_quota_snapshot(ledger_path=analyst_ledger_path, check_openrouter_api=(analyst_call_fn is None), now=dt)
     today = collect_today_summary(now=dt)
     studio = detect_studio_update_needed(digest=digest, quota_snapshot=quota)
     top3 = _collect_top3_defects()
@@ -343,6 +353,33 @@ def build_hourly_report(now: Optional[datetime] = None) -> Tuple[str, Dict[str, 
     else:
         lines.append("• لا توجد عيوب حرجة مرصودة حالياً.")
 
+    ai_meta: Dict[str, Any] = {"ran": False, "ok": True, "reason": "disabled"}
+    if run_analyst:
+        ai_res = generate_analyst_summary(
+            digest=digest,
+            today_summary=today,
+            force=False,
+            state_path=analyst_state_path,
+            ledger_path=analyst_ledger_path,
+            call_fn=analyst_call_fn,
+            notify_fn=analyst_notify_fn,
+            head_sha=analyst_head_sha,
+        )
+        ai_meta = {
+            "ran": bool(ai_res.get("ran")),
+            "ok": bool(ai_res.get("ok")),
+            "reason": str(ai_res.get("reason") or ""),
+            "provider": ai_res.get("provider"),
+        }
+        if ai_res.get("ok") and ai_res.get("summary"):
+            lines.extend([
+                "",
+                f"🧠 ملخص ذكي ({ai_res.get('provider')}):",
+                str(ai_res["summary"]),
+            ])
+        elif ai_res.get("ran") and not ai_res.get("ok") and ai_res.get("notice"):
+            lines.extend(["", str(ai_res["notice"])])
+
     if studio["needed"]:
         lines.extend([
             "",
@@ -357,6 +394,7 @@ def build_hourly_report(now: Optional[datetime] = None) -> Tuple[str, Dict[str, 
         "lastCrashCount": int(digest.get("crashCount") or 0),
         "studioUpdateNeeded": studio["needed"],
         "studioReasons": studio["reasons"],
+        "aiAnalyst": ai_meta,
     }
     return "\n".join(lines), studio, meta
 
