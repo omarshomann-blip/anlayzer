@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
 """
-Internal AI Report Analyst for ChessLab v5.0 (scriptRev = 510).
+Internal AI Report Analyst for ChessLab v5.0 (scriptRev = 520).
 - Augments (NEVER replaces) raw numeric reports with a compact Arabic summary (<= 5 lines).
-- Separate lightweight provider order to protect Gemini coding quota:
-  1) GROQ_API_KEY
-  2) OPENROUTER_API_KEY
-  3) GEMINI_API_KEY (fallback)
-- Tracks all calls, tokens, rate-limit headers, and errors in lab/state/api_quota_ledger.json
-  via api_quota_tracker.call_with_fallback().
-- Smart quota-saving gate: only runs automatically when digest.json SHA changed,
-  a new error signature appeared, or new code commits landed since the last summary.
-- Powers /ask <question>, free-text Q&A from authorized TELEGRAM_CHAT_ID, and the
-  "ملخص ذكي الآن" inline button inside /menu.
+- Uses Groq -> OpenRouter -> Gemini order via api_quota_tracker (live model discovery + 24h cache).
+- NEVER hides real provider failures behind a vague message; always appends exact HTTP codes & snippets.
+- Adds generate_batch_summary() for 10-game continuous batch reports.
 - Strictly isolated from lab/data/holdout/ and never prints or leaks any secret/token.
 """
 from __future__ import annotations
@@ -30,11 +23,12 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from api_quota_tracker import call_with_fallback, get_quota_snapshot
+from api_quota_tracker import call_with_fallback, format_attempts_detail_ar, get_quota_snapshot
 from smart_observer import assert_not_holdout, extract_top_3_defects
+from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token
 
-SCRIPT_REV = 510
+SCRIPT_REV = 520
 SCHEMA_VERSION = "5.0"
 ANALYST_PROVIDER_ORDER: Tuple[str, ...] = ("groq", "openrouter", "gemini")
 MAX_SUMMARY_LINES = 5
@@ -43,7 +37,7 @@ STATE_DIR = REPO_ROOT / "lab" / "state"
 DIGEST_FILE = STATE_DIR / "latest_digest.json"
 LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
 LEDGER_FILE = STATE_DIR / "api_quota_ledger.json"
-QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
+UNIFIED_POOL_FILE = REPO_ROOT / "lab" / "pool" / "unified_games.jsonl"
 MANIFEST_FILE = STATE_DIR / "status_manifest.json"
 REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
 ANALYST_STATE_FILE = STATE_DIR / "ai_analyst_state.json"
@@ -54,18 +48,21 @@ def _now_iso() -> str:
 
 
 def _load_json(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        obj = json.loads(path.read_text(encoding="utf-8"))
-        return obj if isinstance(obj, dict) else {}
-    except Exception:
-        return {}
+    obj = safe_read_json(path, default={})
+    return obj if isinstance(obj, dict) else {}
 
 
 def _save_json(path: Path, data: Dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    safe_write_json(path, data)
+
+
+def _count_unified_pool() -> int:
+    if not UNIFIED_POOL_FILE.is_file():
+        return 0
+    try:
+        return sum(1 for ln in UNIFIED_POOL_FILE.read_text(encoding="utf-8").splitlines() if ln.strip())
+    except Exception:
+        return 0
 
 
 def _load_learning_rows(path: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -201,9 +198,6 @@ def should_run_analyst(
     state_path: Optional[Path] = None,
     head_sha: Optional[str] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
-    """
-    Quota-saving gate: returns (should_run, reason_code, current_markers).
-    """
     rows = learning_rows if learning_rows is not None else _load_learning_rows()
     state = load_analyst_state(state_path)
     cur_digest_sha = compute_digest_fingerprint(digest)
@@ -244,7 +238,6 @@ def build_analyst_context(
     d = digest if digest is not None else _load_json(assert_not_holdout(str(DIGEST_FILE)))
     state = load_analyst_state(state_path)
     rows = _load_learning_rows()
-    queue = _load_json(QUEUE_FILE)
     manifest = _load_json(MANIFEST_FILE)
     remote = _load_json(REMOTE_CONTROL_FILE)
     quota = get_quota_snapshot(ledger_path=ledger_path)
@@ -264,34 +257,22 @@ def build_analyst_context(
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
         "paused": bool(remote.get("paused")),
-        "queueCount": int(queue.get("count") or 0),
+        "poolCount": _count_unified_pool(),
         "manifestStatus": manifest.get("latestDigestStatus"),
         "currentDigest": cur_snap,
         "previousDigest": prev_snap,
         "deltas": deltas,
         "topDefects": [
-            {
-                "signature": x.get("signature"),
-                "proposedChange": str(x.get("proposedChange") or "")[:140],
-            }
+            {"signature": x.get("signature"), "proposedChange": str(x.get("proposedChange") or "")[:140]}
             for x in top_defects[:3]
         ],
         "recentRounds": [
-            {
-                "round": r.get("round"),
-                "decision": r.get("decision"),
-                "delta": r.get("delta"),
-                "failedGate": r.get("failedGate"),
-            }
+            {"round": r.get("round"), "decision": r.get("decision"), "delta": r.get("delta"), "failedGate": r.get("failedGate")}
             for r in rows[-3:]
         ],
         "today": today_summary or {},
         "quota": {
-            p: {
-                "status": info.get("status"),
-                "requestsCairo": info.get("requestsCairo"),
-                "errorsCairo": info.get("errorsCairo"),
-            }
+            p: {"status": info.get("status"), "lastErrorCode": info.get("lastErrorCode"), "workingModel": info.get("workingModel")}
             for p, info in (quota.get("providers") or {}).items()
         },
     }
@@ -308,6 +289,18 @@ def _build_report_prompt(context: Dict[str, Any]) -> str:
         "(2) أخطر عيب حالياً وسببه المرجح، "
         "(3) هل يتطلب الأمر تدخلاً/تحديثاً من Google AI Studio أم تُترك الحلقة تكمل عملها.\n"
         f"البيانات:\n{json.dumps(context, ensure_ascii=False)}"
+    )
+
+
+def _build_batch_prompt(batch_summary: Dict[str, Any]) -> str:
+    return (
+        "أنت محلل دفعات 10 مباريات لمشروع ChessLab v5.0. "
+        "اكتب بالعربية الفصحى المركزة (الحد الأقصى 5 أسطر فقط دون جداول أو Markdown أو اختراع أرقام):\n"
+        "(1) أهم الأنماط المتكررة في المباريات العشرة،\n"
+        "(2) أخطر عيب وتكراره،\n"
+        "(3) السبب المرجح،\n"
+        "(4) خطة التعديل التالية.\n"
+        f"ملخص الدفعة:\n{json.dumps(batch_summary, ensure_ascii=False)}"
     )
 
 
@@ -332,17 +325,6 @@ def generate_analyst_summary(
     notify_fn: Optional[Callable[[str, str], Any]] = None,
     head_sha: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """
-    Returns structured dict:
-      {
-        "ran": bool,
-        "ok": bool,
-        "reason": str,
-        "provider": Optional[str],
-        "summary": str,
-        "notice": str,
-      }
-    """
     d = digest if digest is not None else _load_json(assert_not_holdout(str(DIGEST_FILE)))
     rows = _load_learning_rows()
     should_run, reason, markers = should_run_analyst(
@@ -353,21 +335,9 @@ def generate_analyst_summary(
         head_sha=head_sha,
     )
     if not force and not should_run:
-        return {
-            "ran": False,
-            "ok": True,
-            "reason": reason,
-            "provider": None,
-            "summary": "",
-            "notice": "",
-        }
+        return {"ran": False, "ok": True, "reason": reason, "provider": None, "summary": "", "notice": ""}
 
-    ctx = build_analyst_context(
-        digest=d,
-        today_summary=today_summary,
-        state_path=state_path,
-        ledger_path=ledger_path,
-    )
+    ctx = build_analyst_context(digest=d, today_summary=today_summary, state_path=state_path, ledger_path=ledger_path)
     prompt = _build_report_prompt(ctx)
     provider, raw_reply, attempts = call_with_fallback(
         prompt=prompt,
@@ -377,13 +347,14 @@ def generate_analyst_summary(
         order=ANALYST_PROVIDER_ORDER,
     )
     if not provider or not raw_reply:
+        diag = format_attempts_detail_ar(attempts)
         return {
             "ran": True,
             "ok": False,
             "reason": "all_providers_failed",
             "provider": None,
             "summary": "",
-            "notice": "⚠️ تعذر تشغيل المحلل الذكي (نفدت أو تعطلت المفاتيح الثلاثة) — أُرسل التقرير الرقمي الخام.",
+            "notice": f"⚠️ تعذر تشغيل المحلل الذكي — أُرسل التقرير الرقمي الخام.\nأسباب المزودين الحقيقية:\n{diag}",
             "attempts": attempts,
         }
 
@@ -411,6 +382,50 @@ def generate_analyst_summary(
     }
 
 
+def generate_batch_summary(
+    batch_report: Dict[str, Any],
+    ledger_path: Optional[Path] = None,
+    call_fn: Optional[Callable[..., Any]] = None,
+    notify_fn: Optional[Callable[[str, str], Any]] = None,
+) -> Dict[str, Any]:
+    compact = {
+        "batchId": batch_report.get("batchId"),
+        "gamesCount": batch_report.get("gamesCount"),
+        "realGames": batch_report.get("realGamesCount"),
+        "edgeCases": batch_report.get("edgeGamesCount"),
+        "meanCaps": batch_report.get("meanCaps"),
+        "meanAcpl": batch_report.get("meanAcpl"),
+        "criticalAccuracy": batch_report.get("meanCriticalAccuracy"),
+        "horizonProtectedRatio": batch_report.get("horizonProtectedRatio"),
+        "defectCounts": batch_report.get("defectCounts"),
+        "worstGames": batch_report.get("worstGames", [])[:3],
+    }
+    prompt = _build_batch_prompt(compact)
+    provider, raw_reply, attempts = call_with_fallback(
+        prompt=prompt,
+        ledger_path=ledger_path,
+        call_fn=call_fn,
+        notify_fn=notify_fn,
+        order=ANALYST_PROVIDER_ORDER,
+    )
+    if not provider or not raw_reply:
+        diag = format_attempts_detail_ar(attempts)
+        return {
+            "ok": False,
+            "provider": None,
+            "summary": "",
+            "notice": f"⚠️ تعذر توليد ملخص AI للدفعة — تستمر الحلقة بالملخص الرقمي الخام.\n{diag}",
+            "attempts": attempts,
+        }
+    return {
+        "ok": True,
+        "provider": provider,
+        "summary": trim_to_max_lines(raw_reply, MAX_SUMMARY_LINES),
+        "notice": "",
+        "attempts": attempts,
+    }
+
+
 def answer_free_question(
     question: str,
     today_summary: Optional[Dict[str, Any]] = None,
@@ -421,18 +436,10 @@ def answer_free_question(
 ) -> Dict[str, Any]:
     clean_q = str(question or "").strip()
     if not clean_q:
-        return {
-            "ok": False,
-            "provider": None,
-            "answer": "اكتب سؤالك بعد /ask، مثال: /ask ما أخطر عيب حالياً؟",
-        }
-    ctx = build_analyst_context(
-        today_summary=today_summary,
-        state_path=state_path,
-        ledger_path=ledger_path,
-    )
+        return {"ok": False, "provider": None, "answer": "اكتب سؤالك بعد /ask، مثال: /ask ما أخطر عيب حالياً؟"}
+    ctx = build_analyst_context(today_summary=today_summary, state_path=state_path, ledger_path=ledger_path)
     prompt = _build_ask_prompt(clean_q, ctx)
-    provider, raw_reply, _ = call_with_fallback(
+    provider, raw_reply, attempts = call_with_fallback(
         prompt=prompt,
         ledger_path=ledger_path,
         call_fn=call_fn,
@@ -440,10 +447,11 @@ def answer_free_question(
         order=ANALYST_PROVIDER_ORDER,
     )
     if not provider or not raw_reply:
+        diag = format_attempts_detail_ar(attempts)
         return {
             "ok": False,
             "provider": None,
-            "answer": "⚠️ تعذر الإجابة الآن لأن مفاتيح الذكاء الاصطناعي الثلاثة غير متاحة أو نفد رصيدها. استخدم /status أو /quota للبيانات الخام.",
+            "answer": f"⚠️ تعذر الإجابة الآن — استخدم /status أو /test_keys.\nأسباب المزودين:\n{diag}",
         }
     return {
         "ok": True,
