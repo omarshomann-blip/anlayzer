@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 500,
+  "scriptRev": 510,
   "approvedSuiteModes": [
     "test_telegram",
     "smoke",
@@ -79,6 +79,9 @@
     "latestDigest": "lab/state/latest_digest.json",
     "latestCvc": "lab/state/latest_cvc.json",
     "learningLog": "lab/state/learning_log.jsonl",
-    "lockState": "lab/state/lock_state.json"
+    "lockState": "lab/state/lock_state.json",
+    "apiQuotaLedger": "lab/state/api_quota_ledger.json",
+    "remoteControl": "lab/state/remote_control.json",
+    "telegramOffset": "lab/state/telegram_offset.json"
   }
 }
