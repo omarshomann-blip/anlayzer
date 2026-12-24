@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """
-API Quota Tracker & Automatic Provider Fallback for ChessLab v5.0 (scriptRev = 510).
-- Records daily usage per provider (gemini, groq, openrouter) in BOTH UTC and Cairo (UTC+2)
-  inside lab/state/api_quota_ledger.json.
-- Tracks requests, successes, returned tokens, remaining rate-limit headers, and error codes:
-  401 (invalid key), 402 (exhausted credits), 429 (rate limited), 5xx (server error).
-- Performs instant fallback to the next provider on 429/402/401/5xx/network failure.
-- Sends immediate Telegram alerts via telegram_notify on key exhaustion or when all 3 keys fail.
-- Checks OpenRouter official usage endpoint when available; falls back safely to the daily ledger.
-- NEVER prints, logs, or stores any API key or token.
+API Quota Tracker, Live Model Discovery & Smart Provider Fallback for ChessLab v5.0 (scriptRev = 520).
+- Dynamically fetches live available models from each provider API (Gemini, Groq, OpenRouter),
+  with smart fallback lists and 24-hour caching in lab/state/api_quota_ledger.json.
+- Never masks real errors behind a vague "all 3 keys exhausted" message: records & prints
+  exact HTTP status + first 120 chars of redacted error body (never leaking keys or auth headers).
+- Strictly separates HTTP 404 (bad model -> retry next model), 400 (bad payload), and network errors
+  from real key failures (401 invalid key, 402 exhausted credits, 429 temporary cooldown).
+  Keys are ONLY disabled/cooled down on 401, 402, or temporary 429.
+- Provides ping_all_keys() for /test_keys instant diagnostics.
+- NEVER prints, logs, or stores any API key, token, or secret header.
 """
 from __future__ import annotations
 
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -26,9 +28,10 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token, send_event_alert
 
-SCRIPT_REV = 510
+SCRIPT_REV = 520
 SCHEMA_VERSION = "5.0"
 LEDGER_FILE = REPO_ROOT / "lab" / "state" / "api_quota_ledger.json"
 CAIRO_TZ = timezone(timedelta(hours=2))
@@ -38,12 +41,26 @@ ENV_KEY_MAP = {
     "groq": "GROQ_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
 }
+MODEL_CACHE_HOURS = 24
+FALLBACK_MODELS: Dict[str, List[str]] = {
+    "gemini": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
+    "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-qwq-32b"],
+    "openrouter": [
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "google/gemini-2.0-flash-exp:free",
+        "deepseek/deepseek-chat-v3-0324:free",
+        "google/gemini-2.0-flash-001",
+    ],
+}
 STATUS_LABEL_AR = {
     "available": "متاح ✅",
     "rate_limited_429": "مقيد مؤقتاً (429) ⏳",
     "exhausted_402": "منتهي الرصيد (402) 💸",
-    "invalid_401": "معطل/غير صالح (401) ❌",
-    "server_error_5xx": "خطأ خادم (5xx) ⚠️",
+    "invalid_401": "مفتاح غير صالح (401) ❌",
+    "model_error_404": "خطأ اسم موديل (404) — جارٍ التبديل",
+    "bad_request_400": "خطأ صيغة طلب (400)",
+    "server_error_5xx": "خطأ خادم مؤقت (5xx) ⚠️",
+    "network_error": "خطأ شبكة مؤقت ⚠️",
     "missing_key": "غير مضبوط",
     "unknown": "متاح (لم يُستخدم اليوم)",
 }
@@ -58,16 +75,32 @@ def today_keys(now: Optional[datetime] = None) -> Tuple[str, str]:
     return dt.strftime("%Y-%m-%d"), dt.astimezone(CAIRO_TZ).strftime("%Y-%m-%d")
 
 
+def _parse_iso(ts: str) -> Optional[datetime]:
+    raw = (ts or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
 def _empty_provider_day() -> Dict[str, Any]:
     return {
         "requests": 0,
         "successes": 0,
         "tokens": {"prompt": 0, "completion": 0, "total": 0},
         "rateLimitHeaders": {},
-        "errors": {"401": 0, "402": 0, "429": 0, "5xx": 0, "network": 0, "other": 0},
+        "errors": {"400": 0, "401": 0, "402": 0, "404": 0, "429": 0, "5xx": 0, "network": 0, "other": 0},
         "lastStatusCode": None,
         "lastStatus": "unknown",
         "lastErrorDetail": "",
+        "lastModel": "",
         "lastUsedUtc": "",
     }
 
@@ -79,12 +112,14 @@ def _empty_ledger() -> Dict[str, Any]:
         "providers": list(PROVIDERS),
         "daysUtc": {},
         "daysCairo": {},
+        "workingModels": {},
         "providerSummary": {
             p: {
                 "status": "unknown",
                 "lastErrorCode": None,
                 "lastErrorDetail": "",
                 "cooldownUntilUtc": "",
+                "workingModel": "",
                 "lastUsedUtc": "",
                 "lastSuccessUtc": "",
             }
@@ -96,36 +131,31 @@ def _empty_ledger() -> Dict[str, Any]:
 
 def load_ledger(path: Optional[Path] = None) -> Dict[str, Any]:
     target = path or LEDGER_FILE
-    if not target.is_file():
+    data = safe_read_json(target, default=None)
+    if not isinstance(data, dict):
         return _empty_ledger()
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return _empty_ledger()
-        base = _empty_ledger()
-        base.update(data)
-        base["schemaVersion"] = SCHEMA_VERSION
-        base["scriptRev"] = SCRIPT_REV
-        if not isinstance(base.get("daysUtc"), dict):
-            base["daysUtc"] = {}
-        if not isinstance(base.get("daysCairo"), dict):
-            base["daysCairo"] = {}
-        ps = base.get("providerSummary")
-        if not isinstance(ps, dict):
-            ps = {}
-        for p in PROVIDERS:
-            if not isinstance(ps.get(p), dict):
-                ps[p] = _empty_ledger()["providerSummary"][p]
-        base["providerSummary"] = ps
-        return base
-    except Exception:
-        return _empty_ledger()
+    base = _empty_ledger()
+    base.update(data)
+    base["schemaVersion"] = SCHEMA_VERSION
+    base["scriptRev"] = SCRIPT_REV
+    if not isinstance(base.get("daysUtc"), dict):
+        base["daysUtc"] = {}
+    if not isinstance(base.get("daysCairo"), dict):
+        base["daysCairo"] = {}
+    if not isinstance(base.get("workingModels"), dict):
+        base["workingModels"] = {}
+    ps = base.get("providerSummary")
+    if not isinstance(ps, dict):
+        ps = {}
+    for p in PROVIDERS:
+        if not isinstance(ps.get(p), dict):
+            ps[p] = _empty_ledger()["providerSummary"][p]
+    base["providerSummary"] = ps
+    return base
 
 
 def save_ledger(ledger: Dict[str, Any], path: Optional[Path] = None) -> None:
     target = path or LEDGER_FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Keep at most the latest 30 daily entries per timezone to keep state compact.
     for bucket_name in ("daysUtc", "daysCairo"):
         bucket = ledger.get(bucket_name)
         if isinstance(bucket, dict) and len(bucket) > 30:
@@ -134,7 +164,7 @@ def save_ledger(ledger: Dict[str, Any], path: Optional[Path] = None) -> None:
     ledger["schemaVersion"] = SCHEMA_VERSION
     ledger["scriptRev"] = SCRIPT_REV
     ledger["updatedUtc"] = now_utc_iso()
-    target.write_text(json.dumps(ledger, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    safe_write_json(target, ledger)
 
 
 def _extract_rate_headers(headers: Any) -> Dict[str, str]:
@@ -162,12 +192,8 @@ def _extract_rate_headers(headers: Any) -> Dict[str, str]:
 
 
 def _status_bucket(code: int) -> str:
-    if code == 401:
-        return "401"
-    if code == 402:
-        return "402"
-    if code == 429:
-        return "429"
+    if code in (400, 401, 402, 404, 429):
+        return str(code)
     if 500 <= code <= 599:
         return "5xx"
     if code == 0:
@@ -176,6 +202,10 @@ def _status_bucket(code: int) -> str:
 
 
 def _status_label_from_code(code: int, ok: bool) -> str:
+    """
+    Crucial fix (rev 520): ONLY 401, 402, and temporary 429 mark a key unavailable.
+    404 (model name), 400 (request format), 5xx, and 0 (network) NEVER disable the key.
+    """
     if ok:
         return "available"
     if code == 401:
@@ -184,9 +214,226 @@ def _status_label_from_code(code: int, ok: bool) -> str:
         return "exhausted_402"
     if code == 429:
         return "rate_limited_429"
+    if code == 404:
+        return "model_error_404"
+    if code == 400:
+        return "bad_request_400"
     if 500 <= code <= 599:
         return "server_error_5xx"
+    if code == 0:
+        return "network_error"
     return "available"
+
+
+def sanitize_error_snippet(text: str, api_key: str = "", limit: int = 120) -> str:
+    cleaned = mask_token(str(text or ""), api_key)
+    cleaned = cleaned.replace("\r", " ").replace("\n", " ").strip()
+    while "  " in cleaned:
+        cleaned = cleaned.replace("  ", " ")
+    # Remove any accidental Authorization / key query fragments
+    for frag in ("authorization", "bearer ", "x-api-key", "?key="):
+        if frag in cleaned.lower():
+            idx = cleaned.lower().find(frag)
+            cleaned = cleaned[:idx] + "[HDR_REDACTED]"
+    return cleaned[:limit]
+
+
+def get_cached_working_model(
+    provider: str,
+    ledger: Optional[Dict[str, Any]] = None,
+    ledger_path: Optional[Path] = None,
+    now: Optional[datetime] = None,
+) -> Optional[str]:
+    led = ledger if ledger is not None else load_ledger(ledger_path)
+    entry = (led.get("workingModels") or {}).get(provider)
+    if not isinstance(entry, dict):
+        return None
+    model = str(entry.get("model") or "").strip()
+    exp = _parse_iso(str(entry.get("expiresUtc") or ""))
+    cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    if model and exp and cur < exp:
+        return model
+    return None
+
+
+def cache_working_model(
+    provider: str,
+    model: str,
+    ledger_path: Optional[Path] = None,
+    ttl_hours: int = MODEL_CACHE_HOURS,
+    now: Optional[datetime] = None,
+) -> None:
+    clean_m = str(model or "").strip()
+    if not clean_m:
+        return
+    cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    led = load_ledger(ledger_path)
+    led.setdefault("workingModels", {})[provider] = {
+        "model": clean_m,
+        "discoveredUtc": cur.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expiresUtc": (cur + timedelta(hours=ttl_hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    ps = led.setdefault("providerSummary", {}).setdefault(provider, {})
+    ps["workingModel"] = clean_m
+    save_ledger(led, ledger_path)
+
+
+def invalidate_cached_model(provider: str, ledger_path: Optional[Path] = None) -> None:
+    led = load_ledger(ledger_path)
+    if isinstance(led.get("workingModels"), dict):
+        led["workingModels"].pop(provider, None)
+    save_ledger(led, ledger_path)
+
+
+def _rank_gemini_model(name: str) -> int:
+    low = name.lower()
+    if any(bad in low for bad in ("embedding", "imagen", "veo", "tts", "audio", "aqa", "bison", "gecko")):
+        return 999
+    if "gemini-2.5-flash" in low and "lite" not in low:
+        return 1
+    if "gemini-2.5-flash-lite" in low:
+        return 2
+    if "gemini-2.0-flash" in low and "lite" not in low:
+        return 3
+    if "gemini-2.0-flash" in low:
+        return 4
+    if "gemini-1.5-flash" in low:
+        return 5
+    if "flash" in low:
+        return 6
+    if "gemini" in low and "pro" in low:
+        return 10
+    return 50
+
+
+def _rank_groq_model(name: str) -> int:
+    low = name.lower()
+    if any(bad in low for bad in ("whisper", "tts", "playai", "guard", "embed", "distil-whisper")):
+        return 999
+    if "llama-3.3-70b" in low:
+        return 1
+    if "llama-3.1-8b" in low:
+        return 2
+    if "qwen" in low:
+        return 3
+    if "llama-3" in low or "llama3" in low:
+        return 4
+    if "mixtral" in low or "gemma" in low:
+        return 6
+    return 40
+
+
+def _rank_openrouter_model(name: str) -> int:
+    low = name.lower()
+    if any(bad in low for bad in ("embed", "whisper", "tts", "image", "dall-e", "flux", "moderation")):
+        return 999
+    is_free = low.endswith(":free")
+    if is_free and "llama-3.3-70b" in low:
+        return 1
+    if is_free and ("gemini-2" in low or "gemini" in low):
+        return 2
+    if is_free and ("deepseek" in low or "qwen" in low):
+        return 3
+    if is_free:
+        return 5
+    if "google/gemini-2.0-flash" in low:
+        return 10
+    if "google/gemini" in low:
+        return 12
+    if "llama-3.3" in low or "deepseek-chat" in low:
+        return 15
+    return 50
+
+
+def _http_get_json(url: str, headers: Dict[str, str], timeout: int = 12) -> Tuple[bool, int, Any, str]:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return True, int(getattr(resp, "status", 200)), json.loads(raw), ""
+    except urllib.error.HTTPError as exc:
+        code = int(getattr(exc, "code", 0))
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        return False, code, None, body
+    except (urllib.error.URLError, ValueError, OSError) as exc:
+        return False, 0, None, type(exc).__name__
+
+
+def discover_available_models(
+    provider: str,
+    api_key: str,
+    timeout: int = 12,
+    get_json_fn: Optional[Callable[[str, Dict[str, str], int], Tuple[bool, int, Any, str]]] = None,
+) -> Tuple[List[str], int, str]:
+    """
+    Fetches live model IDs from provider API and returns (ranked_models, status_code, error_detail).
+    Falls back cleanly to FALLBACK_MODELS if the list endpoint fails transiently.
+    """
+    getter = get_json_fn or _http_get_json
+    models: List[str] = []
+    status_code = 0
+    err = ""
+
+    if provider == "gemini":
+        ok, status_code, obj, err = getter(
+            f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
+            {"Accept": "application/json"},
+            timeout,
+        )
+        if ok and isinstance(obj, dict):
+            raw_list = obj.get("models") or []
+            for item in raw_list:
+                if not isinstance(item, dict):
+                    continue
+                methods = item.get("supportedGenerationMethods") or []
+                if methods and "generateContent" not in methods:
+                    continue
+                name = str(item.get("name") or "").strip()
+                if name.startswith("models/"):
+                    name = name[len("models/"):]
+                if name and _rank_gemini_model(name) < 900:
+                    models.append(name)
+            models.sort(key=lambda m: (_rank_gemini_model(m), m))
+    elif provider == "groq":
+        ok, status_code, obj, err = getter(
+            "https://api.groq.com/openai/v1/models",
+            {"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+            timeout,
+        )
+        if ok and isinstance(obj, dict):
+            for item in (obj.get("data") or []):
+                if not isinstance(item, dict):
+                    continue
+                mid = str(item.get("id") or "").strip()
+                if mid and _rank_groq_model(mid) < 900:
+                    models.append(mid)
+            models.sort(key=lambda m: (_rank_groq_model(m), m))
+    elif provider == "openrouter":
+        ok, status_code, obj, err = getter(
+            "https://openrouter.ai/api/v1/models",
+            {"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+            timeout,
+        )
+        if ok and isinstance(obj, dict):
+            for item in (obj.get("data") or []):
+                if not isinstance(item, dict):
+                    continue
+                mid = str(item.get("id") or "").strip()
+                if mid and _rank_openrouter_model(mid) < 900:
+                    models.append(mid)
+            models.sort(key=lambda m: (_rank_openrouter_model(m), m))
+
+    # Merge smart fallbacks at the end without duplicates
+    seen = set(models)
+    for fb in FALLBACK_MODELS.get(provider, []):
+        if fb not in seen:
+            models.append(fb)
+            seen.add(fb)
+    return models[:8], status_code, sanitize_error_snippet(err, api_key)
 
 
 def record_api_call(
@@ -196,13 +443,14 @@ def record_api_call(
     tokens: Optional[Dict[str, int]] = None,
     headers: Any = None,
     error_detail: str = "",
+    model: str = "",
     path: Optional[Path] = None,
     now: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     ledger = load_ledger(path)
     utc_day, cairo_day = today_keys(now)
     ts = (now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    safe_err = mask_token(error_detail)[:200]
+    safe_err = sanitize_error_snippet(error_detail, limit=120)
     rl = _extract_rate_headers(headers)
     status_str = _status_label_from_code(status_code, ok)
 
@@ -213,6 +461,8 @@ def record_api_call(
         entry["requests"] = int(entry.get("requests") or 0) + 1
         if ok:
             entry["successes"] = int(entry.get("successes") or 0) + 1
+        if model:
+            entry["lastModel"] = str(model)[:80]
         if tokens:
             tok_box = entry.setdefault("tokens", {"prompt": 0, "completion": 0, "total": 0})
             for tk in ("prompt", "completion", "total"):
@@ -220,49 +470,57 @@ def record_api_call(
         if rl:
             entry["rateLimitHeaders"] = rl
         if not ok:
-            errs = entry.setdefault("errors", {"401": 0, "402": 0, "429": 0, "5xx": 0, "network": 0, "other": 0})
+            errs = entry.setdefault("errors", {"400": 0, "401": 0, "402": 0, "404": 0, "429": 0, "5xx": 0, "network": 0, "other": 0})
             bk = _status_bucket(status_code)
             errs[bk] = int(errs.get(bk) or 0) + 1
             entry["lastErrorDetail"] = safe_err
-        elif status_code in (200, 201):
+        else:
             entry["lastErrorDetail"] = ""
         entry["lastStatusCode"] = status_code
         entry["lastStatus"] = status_str
         entry["lastUsedUtc"] = ts
 
     ps = ledger["providerSummary"].setdefault(provider, {})
-    ps["status"] = status_str
     ps["lastErrorCode"] = None if ok else status_code
     ps["lastErrorDetail"] = "" if ok else safe_err
     ps["lastUsedUtc"] = ts
+    if model and ok:
+        ps["workingModel"] = str(model)[:80]
     if ok:
+        ps["status"] = "available"
         ps["lastSuccessUtc"] = ts
         ps["cooldownUntilUtc"] = ""
+    elif status_code in (401, 402):
+        # ONLY 401/402 disable the key
+        ps["status"] = status_str
     elif status_code == 429:
-        retry_s = 900
+        ps["status"] = "rate_limited_429"
+        retry_s = 600
         try:
             ra = rl.get("retry-after", "")
             if ra.isdigit():
-                retry_s = max(60, min(86400, int(ra)))
+                retry_s = max(60, min(3600, int(ra)))
         except Exception:
             pass
         base_dt = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
         ps["cooldownUntilUtc"] = (base_dt + timedelta(seconds=retry_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        # 404 (model), 400 (format), 5xx, 0 (network) NEVER disable the key!
+        if ps.get("status") not in ("invalid_401", "exhausted_402"):
+            ps["status"] = "available"
 
     save_ledger(ledger, path)
+    if ok and model:
+        cache_working_model(provider, model, ledger_path=path, now=now)
     return ledger
 
 
 def _is_in_cooldown(summary: Dict[str, Any], now: Optional[datetime] = None) -> bool:
-    cd = str(summary.get("cooldownUntilUtc") or "").strip()
-    if not cd:
+    dt = _parse_iso(str(summary.get("cooldownUntilUtc") or ""))
+    if not dt:
         return False
-    try:
-        dt = datetime.strptime(cd, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
-        return cur < dt
-    except Exception:
-        return False
+    cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    return cur < dt
 
 
 def fetch_openrouter_credits(api_key: str, timeout: int = 10) -> Dict[str, Any]:
@@ -270,39 +528,30 @@ def fetch_openrouter_credits(api_key: str, timeout: int = 10) -> Dict[str, Any]:
     if not key:
         return {"ok": False, "source": "ledger", "reason": "missing_key"}
     for url in ("https://openrouter.ai/api/v1/credits", "https://openrouter.ai/api/v1/auth/key"):
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={"Authorization": f"Bearer {key}", "Accept": "application/json"},
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
-                data = obj.get("data") if isinstance(obj, dict) else None
-                if isinstance(data, dict):
-                    if "total_credits" in data or "total_usage" in data:
-                        total = float(data.get("total_credits") or 0.0)
-                        used = float(data.get("total_usage") or 0.0)
-                        return {
-                            "ok": True,
-                            "source": "openrouter_credits_api",
-                            "totalCredits": round(total, 4),
-                            "totalUsage": round(used, 4),
-                            "remainingCredits": round(max(0.0, total - used), 4),
-                        }
-                    if "limit_remaining" in data or "usage" in data:
-                        return {
-                            "ok": True,
-                            "source": "openrouter_key_api",
-                            "limitRemaining": data.get("limit_remaining"),
-                            "usage": data.get("usage"),
-                        }
-        except urllib.error.HTTPError as exc:
-            code = int(getattr(exc, "code", 0))
+        ok, code, obj, _ = _http_get_json(url, {"Authorization": f"Bearer {key}", "Accept": "application/json"}, timeout)
+        if not ok:
             if code in (401, 402):
                 return {"ok": False, "source": "openrouter_api", "statusCode": code, "reason": f"HTTP {code}"}
-        except (urllib.error.URLError, ValueError, OSError):
             continue
+        data = obj.get("data") if isinstance(obj, dict) else None
+        if isinstance(data, dict):
+            if "total_credits" in data or "total_usage" in data:
+                total = float(data.get("total_credits") or 0.0)
+                used = float(data.get("total_usage") or 0.0)
+                return {
+                    "ok": True,
+                    "source": "openrouter_credits_api",
+                    "totalCredits": round(total, 4),
+                    "totalUsage": round(used, 4),
+                    "remainingCredits": round(max(0.0, total - used), 4),
+                }
+            if "limit_remaining" in data or "usage" in data:
+                return {
+                    "ok": True,
+                    "source": "openrouter_key_api",
+                    "limitRemaining": data.get("limit_remaining"),
+                    "usage": data.get("usage"),
+                }
     return {"ok": False, "source": "ledger", "reason": "endpoint_unavailable"}
 
 
@@ -325,33 +574,62 @@ def _extract_tokens(provider: str, obj: Dict[str, Any]) -> Optional[Dict[str, in
     return None
 
 
-def _default_http_call(provider: str, api_key: str, prompt: str, timeout: int = 25) -> Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str]:
+def _call_single_model(
+    provider: str,
+    api_key: str,
+    model: str,
+    prompt: str,
+    timeout: int = 25,
+) -> Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str]:
     try:
         if provider == "gemini":
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-            body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1}}).encode("utf-8")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            body = json.dumps({
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.1},
+            }).encode("utf-8")
             req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-                obj = json.loads(raw.decode("utf-8", errors="replace"))
+                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
                 text = str(obj["candidates"][0]["content"]["parts"][0]["text"])
                 return True, int(getattr(resp, "status", 200)), text, _extract_tokens(provider, obj), _extract_rate_headers(resp.headers), ""
         if provider == "groq":
             url = "https://api.groq.com/openai/v1/chat/completions"
-            body = json.dumps({"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1}).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}, method="POST")
+            body = json.dumps({
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.1,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                method="POST",
+            )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-                obj = json.loads(raw.decode("utf-8", errors="replace"))
+                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
                 text = str(obj["choices"][0]["message"]["content"])
                 return True, int(getattr(resp, "status", 200)), text, _extract_tokens(provider, obj), _extract_rate_headers(resp.headers), ""
         if provider == "openrouter":
             url = "https://openrouter.ai/api/v1/chat/completions"
-            body = json.dumps({"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}], "temperature": 0.1}).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}, method="POST")
+            body = json.dumps({
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.1,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                    "HTTP-Referer": "https://github.com/omarshomann-blip/anlayzer",
+                    "X-Title": "ChessLab v5.0",
+                },
+                method="POST",
+            )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                raw = resp.read()
-                obj = json.loads(raw.decode("utf-8", errors="replace"))
+                obj = json.loads(resp.read().decode("utf-8", errors="replace"))
                 text = str(obj["choices"][0]["message"]["content"])
                 return True, int(getattr(resp, "status", 200)), text, _extract_tokens(provider, obj), _extract_rate_headers(resp.headers), ""
     except urllib.error.HTTPError as exc:
@@ -359,13 +637,77 @@ def _default_http_call(provider: str, api_key: str, prompt: str, timeout: int = 
         hdrs = _extract_rate_headers(getattr(exc, "headers", None))
         err_txt = ""
         try:
-            err_txt = exc.read().decode("utf-8", errors="replace")[:200]
+            err_txt = exc.read().decode("utf-8", errors="replace")
         except Exception:
             pass
-        return False, code, None, None, hdrs, mask_token(err_txt, api_key)
+        return False, code, None, None, hdrs, sanitize_error_snippet(err_txt, api_key, limit=120)
     except (urllib.error.URLError, KeyError, IndexError, ValueError, OSError) as exc:
-        return False, 0, None, None, {}, mask_token(type(exc).__name__, api_key)
+        return False, 0, None, None, {}, sanitize_error_snippet(f"{type(exc).__name__}: {exc}", api_key, limit=120)
     return False, 0, None, None, {}, "unsupported_provider"
+
+
+def _default_http_call(
+    provider: str,
+    api_key: str,
+    prompt: str,
+    timeout: int = 25,
+    ledger_path: Optional[Path] = None,
+    get_json_fn: Optional[Callable[..., Any]] = None,
+    model_call_fn: Optional[Callable[..., Any]] = None,
+) -> Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str]:
+    """
+    Discovers live models (or uses 24h cached working model), retries once with next model on 404/400.
+    Returns standard 6-tuple (ok, code, text, tokens, headers, error_detail).
+    """
+    single_fn = model_call_fn or _call_single_model
+    cached = get_cached_working_model(provider, ledger_path=ledger_path)
+    candidates: List[str] = []
+    if cached:
+        candidates.append(cached)
+
+    discovered, disc_code, disc_err = discover_available_models(provider, api_key, timeout=min(12, timeout), get_json_fn=get_json_fn)
+    if disc_code == 401 and not cached:
+        return False, 401, None, None, {}, disc_err or "unauthorized_during_model_list"
+    for m in discovered:
+        if m not in candidates:
+            candidates.append(m)
+
+    last_res: Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str] = (
+        False, 0, None, None, {}, disc_err or "no_models_available"
+    )
+    tried = 0
+    for model in candidates[:4]:
+        tried += 1
+        ok, code, text, tokens, hdrs, err_detail = single_fn(provider, api_key, model, prompt, timeout)
+        if ok and text is not None:
+            cache_working_model(provider, model, ledger_path=ledger_path)
+            return True, code, text, tokens, hdrs, f"model={model}"
+        last_res = (False, code, None, tokens, hdrs, f"model={model} | {sanitize_error_snippet(err_detail, api_key, 100)}")
+        # On 401/402/429 stop retrying models on same provider
+        if code in (401, 402, 429):
+            break
+        # On 404 (bad model) invalidate cached model and immediately try the next candidate
+        if code == 404 and model == cached:
+            invalidate_cached_model(provider, ledger_path=ledger_path)
+    return last_res
+
+
+def format_attempts_detail_ar(attempts: List[Dict[str, Any]]) -> str:
+    if not attempts:
+        return "لم تُنفّذ أي محاولات."
+    lines: List[str] = []
+    for a in attempts:
+        env = ENV_KEY_MAP.get(str(a.get("provider") or ""), str(a.get("provider") or "?"))
+        if a.get("skipped"):
+            lines.append(f"• {env}: متخطى ({a.get('reason')})")
+        elif a.get("ok"):
+            m_note = f" [{a.get('model')}]" if a.get("model") else ""
+            lines.append(f"• {env}: نجاح ✅ HTTP {a.get('statusCode', 200)}{m_note}")
+        else:
+            code = a.get("statusCode", 0)
+            err = sanitize_error_snippet(str(a.get("error") or "بدون تفاصيل"), limit=120)
+            lines.append(f"• {env}: فشل HTTP {code} — {err}")
+    return "\n".join(lines)
 
 
 def call_with_fallback(
@@ -377,10 +719,10 @@ def call_with_fallback(
     now: Optional[datetime] = None,
 ) -> Tuple[Optional[str], Optional[str], List[Dict[str, Any]]]:
     """
-    Tries providers sequentially with automatic fallback on 401/402/429/5xx/network error.
+    Tries providers sequentially with live model discovery & exact HTTP error diagnostics.
     Returns (provider_used, reply_text, attempts).
     """
-    caller = call_fn or _default_http_call
+    caller = call_fn or (lambda prov, key, pr: _default_http_call(prov, key, pr, ledger_path=ledger_path))
     notifier = notify_fn or (lambda ev, msg: send_event_alert(ev, msg))
     ledger = load_ledger(ledger_path)
     attempts: List[Dict[str, Any]] = []
@@ -395,7 +737,7 @@ def call_with_fallback(
 
         ps = (ledger.get("providerSummary") or {}).get(provider) or {}
         if ps.get("status") == "invalid_401":
-            attempts.append({"provider": provider, "skipped": True, "reason": "invalid_401"})
+            attempts.append({"provider": provider, "skipped": True, "reason": "invalid_401 (أعد التفعيل بـ /test_keys)"})
             continue
         if ps.get("status") == "exhausted_402":
             day_entry = ((ledger.get("daysCairo") or {}).get(cairo_day) or {}).get(provider) or {}
@@ -403,10 +745,17 @@ def call_with_fallback(
                 attempts.append({"provider": provider, "skipped": True, "reason": "exhausted_402"})
                 continue
         if ps.get("status") == "rate_limited_429" and _is_in_cooldown(ps, now):
-            attempts.append({"provider": provider, "skipped": True, "reason": "cooldown_429"})
+            attempts.append({"provider": provider, "skipped": True, "reason": f"cooldown_429 حتى {ps.get('cooldownUntilUtc')}"})
             continue
 
-        ok, code, text, tokens, hdrs, err_detail = caller(provider, api_key, prompt)
+        ok, code, text, tokens, hdrs, err_or_model = caller(provider, api_key, prompt)
+        model_used = ""
+        err_detail = ""
+        if ok and err_or_model.startswith("model="):
+            model_used = err_or_model[6:].strip()
+        elif not ok:
+            err_detail = err_or_model
+
         ledger = record_api_call(
             provider=provider,
             ok=ok,
@@ -414,15 +763,20 @@ def call_with_fallback(
             tokens=tokens,
             headers=hdrs,
             error_detail=err_detail,
+            model=model_used,
             path=ledger_path,
             now=now,
         )
+        safe_err = sanitize_error_snippet(err_detail, api_key, 120) if not ok else ""
         attempts.append({
             "provider": provider,
             "ok": ok,
             "statusCode": code,
-            "error": mask_token(err_detail, api_key)[:120] if not ok else "",
+            "model": model_used,
+            "error": safe_err,
         })
+        if not ok:
+            print(f"API_PROVIDER_FAIL: provider={provider} HTTP={code} detail={safe_err}")
         if ok and text is not None:
             return provider, text, attempts
 
@@ -430,20 +784,81 @@ def call_with_fallback(
             try:
                 notifier(
                     "quota_alert",
-                    f"تنبيه مفتاح {env_name}: {STATUS_LABEL_AR.get(_status_label_from_code(code, False), f'HTTP {code}')} — جاري التحويل التلقائي للمزود التالي.",
+                    f"تنبيه مفتاح {env_name}: HTTP {code} ({STATUS_LABEL_AR.get(_status_label_from_code(code, False), code)}) — {safe_err}\nجاري التحويل التلقائي للمزود التالي.",
                 )
             except Exception:
                 pass
 
-    # All configured providers failed or are exhausted.
+    diag = format_attempts_detail_ar(attempts)
     try:
         notifier(
             "quota_alert",
-            "نفدت أو تعطلت جميع مفاتيح الذكاء الاصطناعي الثلاثة (GEMINI / GROQ / OPENROUTER). يرجى مراجعة الرصيد أو إضافة مفتاح جديد.",
+            f"⚠️ تعذر الحصول على رد من مزودي الذكاء الاصطناعي:\n{diag}",
         )
     except Exception:
         pass
     return None, None, attempts
+
+
+def ping_all_keys(
+    ledger_path: Optional[Path] = None,
+    call_fn: Optional[Callable[[str, str, str], Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str]]] = None,
+) -> Dict[str, Any]:
+    """
+    Sends an independent lightweight ping to each configured AI provider key and returns
+    immediate diagnostic details (statusCode, working model, latency, redacted error snippet).
+    """
+    caller = call_fn or (lambda prov, key, pr: _default_http_call(prov, key, pr, timeout=15, ledger_path=ledger_path))
+    results: List[Dict[str, Any]] = []
+    ok_count = 0
+    for p in PROVIDERS:
+        env_name = ENV_KEY_MAP[p]
+        api_key = os.environ.get(env_name, "").strip()
+        if not api_key:
+            results.append({"provider": p, "envName": env_name, "configured": False, "ok": False, "statusCode": 0, "model": "", "latencyMs": 0, "error": "المفتاح غير مضبوط"})
+            continue
+        t0 = time.perf_counter()
+        ok, code, text, tokens, hdrs, err_or_model = caller(p, api_key, "Reply with the single word: OK")
+        ms = int(round((time.perf_counter() - t0) * 1000.0))
+        model_used = err_or_model[6:].strip() if (ok and err_or_model.startswith("model=")) else ""
+        safe_err = sanitize_error_snippet(err_or_model, api_key, 120) if not ok else ""
+        record_api_call(
+            provider=p,
+            ok=ok,
+            status_code=code,
+            tokens=tokens,
+            headers=hdrs,
+            error_detail=safe_err,
+            model=model_used,
+            path=ledger_path,
+        )
+        if ok:
+            ok_count += 1
+        results.append({
+            "provider": p,
+            "envName": env_name,
+            "configured": True,
+            "ok": ok,
+            "statusCode": code,
+            "model": model_used,
+            "latencyMs": ms,
+            "error": safe_err,
+        })
+    return {"okCount": ok_count, "total": len(PROVIDERS), "results": results}
+
+
+def format_ping_report_ar(ping_res: Dict[str, Any]) -> str:
+    lines = [f"🧪 نتيجة اختبار المفاتيح الحية ({ping_res['okCount']}/{ping_res['total']} شغالة):"]
+    for r in ping_res.get("results") or []:
+        if not r["configured"]:
+            lines.append(f"• {r['envName']}: غير مضبوط في Secrets")
+        elif r["ok"]:
+            m = r.get("model") or "auto"
+            lines.append(f"• {r['envName']}: يعمل ✅ | HTTP {r['statusCode']} | موديل: {m} | {r['latencyMs']}ms")
+        else:
+            code = r.get("statusCode", 0)
+            lines.append(f"• {r['envName']}: فشل ❌ | HTTP {code} ({STATUS_LABEL_AR.get(_status_label_from_code(code, False), code)}) | {r.get('error') or 'بدون تفاصيل'}")
+    return "\n".join(lines)
 
 
 def get_quota_snapshot(
@@ -464,6 +879,7 @@ def get_quota_snapshot(
         ps = (ledger.get("providerSummary") or {}).get(p) or {}
         day_c = cairo_bucket.get(p) or _empty_provider_day()
         day_u = utc_bucket.get(p) or _empty_provider_day()
+        cached_model = get_cached_working_model(p, ledger=ledger, now=now) or str(ps.get("workingModel") or "")
 
         if not has_key:
             status = "missing_key"
@@ -473,8 +889,6 @@ def get_quota_snapshot(
             status = "exhausted_402"
         elif ps.get("status") == "rate_limited_429" and _is_in_cooldown(ps, now):
             status = "rate_limited_429"
-        elif ps.get("status") == "server_error_5xx":
-            status = "server_error_5xx"
         else:
             status = "available"
 
@@ -486,6 +900,7 @@ def get_quota_snapshot(
             "configured": has_key,
             "status": status,
             "statusAr": STATUS_LABEL_AR.get(status, status),
+            "workingModel": cached_model,
             "requestsCairo": int(day_c.get("requests") or 0),
             "successesCairo": int(day_c.get("successes") or 0),
             "requestsUtc": int(day_u.get("requests") or 0),
@@ -493,6 +908,7 @@ def get_quota_snapshot(
             "errorsCairo": day_c.get("errors") or {},
             "rateLimitHeaders": day_c.get("rateLimitHeaders") or {},
             "lastErrorCode": ps.get("lastErrorCode"),
+            "lastErrorDetail": sanitize_error_snippet(str(ps.get("lastErrorDetail") or ""), limit=120),
             "cooldownUntilUtc": ps.get("cooldownUntilUtc") or "",
             "lastUsedUtc": ps.get("lastUsedUtc") or "",
         }
@@ -511,7 +927,7 @@ def get_quota_snapshot(
 
 def format_quota_report_ar(snapshot: Dict[str, Any]) -> str:
     lines = [
-        f"🔑 حالة مفاتيح AI (توقيت القاهرة: {snapshot['cairoDay']} | UTC: {snapshot['utcDay']})",
+        f"🔑 حالة مفاتيح AI (القاهرة: {snapshot['cairoDay']} | UTC: {snapshot['utcDay']})",
     ]
     for p in PROVIDERS:
         info = snapshot["providers"][p]
@@ -519,12 +935,16 @@ def format_quota_report_ar(snapshot: Dict[str, Any]) -> str:
         rem_req = rem_hdr.get("x-ratelimit-remaining-requests")
         line = (
             f"• {info['envName']}: {info['statusAr']} | "
-            f"طلبات اليوم: {info['requestsCairo']} (نجاح {info['successesCairo']})"
+            f"طلبات: {info['requestsCairo']} (نجاح {info['successesCairo']})"
         )
+        if info.get("workingModel"):
+            line += f" | موديل: {info['workingModel']}"
         if info.get("tokensCairo"):
             line += f" | توكنات: {info['tokensCairo']}"
         if rem_req is not None:
             line += f" | متبقي بالحد: {rem_req}"
+        if info.get("lastErrorCode") and info.get("lastErrorDetail"):
+            line += f" | آخر خطأ HTTP {info['lastErrorCode']}: {info['lastErrorDetail']}"
         rc = info.get("remoteCredits")
         if isinstance(rc, dict) and rc.get("ok"):
             if "remainingCredits" in rc:
@@ -533,11 +953,14 @@ def format_quota_report_ar(snapshot: Dict[str, Any]) -> str:
                 line += f" | متبقي المفتاح: {rc['limitRemaining']}"
         lines.append(line)
     if snapshot["allExhausted"]:
-        lines.append("⚠️ تحذير: لا يوجد أي مفتاح متاح حالياً!")
+        lines.append("⚠️ تحذير: لا يوجد أي مفتاح متاح حالياً (استخدم /test_keys لفحص السبب الحقيقي لكل مفتاح).")
     return "\n".join(lines)
 
 
 def main() -> int:
+    if os.environ.get("API_QUOTA_ACTION", "").strip().lower() == "ping":
+        print(format_ping_report_ar(ping_all_keys()))
+        return 0
     snap = get_quota_snapshot(check_openrouter_api=True)
     print(format_quota_report_ar(snap))
     return 0
