@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 500,
+  "scriptRev": 520,
   "cases": [
     {
       "id": "canary_forced_mate_1",
@@ -19,7 +19,7 @@
     {
       "id": "canary_valid_sacrifice",
       "category": "valid_sacrifice",
-      "fen": "rnbq1rk1/ppp2ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
+      "fen": "rnbq1rk1/ppp2ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 7",
       "moveUci": "d3h7",
       "mustBeLegalCapture": true
     },
