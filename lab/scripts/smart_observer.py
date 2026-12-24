@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 500).
+Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 510).
 - Strictly BLOCKED from reading lab/data/holdout/ (raises SecurityError).
 - Reads only latest_digest.json, judge summary scores (no holdout game details), and learning_log.jsonl.
 - Ranks top 3 defects by (frequency * severity), respects cooldown for rejected hypotheses,
@@ -72,60 +72,115 @@ def extract_top_3_defects(digest: Dict[str, Any]) -> List[Dict[str, Any]]:
     defects: List[Dict[str, Any]] = []
     m = digest.get("summaryMetrics") or {}
     aud = digest.get("auditChecks") or {}
-    am_err = int(digest.get("allowedMateDowngrades") or 0)
-    if am_err > 0:
-        defects.append({
-            "id": "hyp_allowed_mate_rule",
-            "signature": "allowed_mate_downgrade",
-            "frequency": am_err,
-            "severity": 10,
-            "score": am_err * 10,
-            "allowedFiles": ["lab/scripts/run_benchmark.py", "lab/config/lab_config.json"],
-            "proposedChange": "تشديد أولوية قاعدة allowed_mate لمنع تخفيض المات القسري القصير من blunder إلى mistake.",
-            "expectedGain": "صفر حالات allowedMateDowngrades واجتياز C14_ALLOWED_MATE_BLUNDER.",
-            "rollbackCriterion": "أي تراجع في نتائج canary_suite أو زيادة في crashCount.",
-        })
+    canary = digest.get("canarySummary") or {}
+    flags = digest.get("expectationFlags") or {}
+    counts = digest.get("classificationCounts") or {}
+
+    # Priority 1: C15_HORIZON_RATIO_SAFE (horizonProtectedRatio > 0.120)
     hp_ratio = float(m.get("horizonProtectedRatio") or 0.0)
     if hp_ratio > 0.12:
         freq = max(1, int(m.get("horizonProtectedCount") or 1))
         defects.append({
             "id": "hyp_horizon_protected_tighten",
-            "signature": "horizon_protected_bloat",
+            "signature": "C15_HORIZON_RATIO_SAFE",
+            "priority": 1,
             "frequency": freq,
-            "severity": 7,
-            "score": freq * 7,
+            "severity": 10,
+            "score": 1000 + freq,
             "allowedFiles": ["lab/scripts/run_benchmark.py", "lab/config/lab_config.json"],
-            "proposedChange": "تضييق شرط is_horizon_protected لاستبعاد الافتتاح والنقلات الإجبارية ومطابقة أفضل نقلة.",
-            "expectedGain": "خفض horizonProtectedRatio تحت السقف 0.12.",
+            "proposedChange": f"خفض نسبة horizonProtected ({hp_ratio:.3f}) تحت السقف 0.120 بتضييق شرط الحماية لاستبعاد النقلات العادية والمطابقة لأفضل نقلة.",
+            "expectedGain": "اجتياز C15_HORIZON_RATIO_SAFE بخفض النسبة إلى <= 0.120.",
             "rollbackCriterion": "تراجع meanCaps بأكثر من 0.5 أو فشل الفحوصات الـ 24.",
         })
+
+    # Priority 2: C22_CANARY_FLAG (restore canary_suite to 9/9)
+    canary_passed = int(canary.get("passed") or 0) if canary else 0
+    canary_total = int(canary.get("total") or 0) if canary else 0
+    failed_canary_ids = list(canary.get("failedIds") or [])
+    if flags.get("canaryPassed") is False or (canary_total > 0 and canary_passed < canary_total):
+        detail = f" ({', '.join(failed_canary_ids)})" if failed_canary_ids else ""
+        defects.append({
+            "id": "hyp_canary_suite_fix_9_of_9",
+            "signature": "C22_CANARY_FLAG",
+            "priority": 2,
+            "frequency": max(1, canary_total - canary_passed),
+            "severity": 10,
+            "score": 950 + max(1, canary_total - canary_passed),
+            "allowedFiles": ["lab/data/canary_suite/canary_cases.json", "lab/scripts/run_benchmark.py"],
+            "proposedChange": f"إصلاح الحالة الفاشلة في canary_suite{detail} لرفع النتيجة من {canary_passed}/{canary_total or 9} إلى 9/9.",
+            "expectedGain": "اجتياز C22_CANARY_FLAG بنتيجة 9/9 كاملة.",
+            "rollbackCriterion": "انخفاض عدد حالات canary الناجحة أو فشل board.is_valid().",
+        })
+
+    # Priority 3: criticalAccuracy stuck at 0.0 review
+    crit_acc = m.get("criticalAccuracy")
+    total_non_trivial = sum(int(counts.get(k) or 0) for k in ("inaccuracy", "mistake", "miss", "blunder"))
+    great_brilliant = int(counts.get("great") or 0) + int(counts.get("brilliant") or 0)
+    has_games = int(digest.get("completedGames") or 0) > 0 or bool(digest.get("gamesSummary"))
+    if has_games and crit_acc is not None and float(crit_acc) == 0.0 and (total_non_trivial > 0 or great_brilliant == 0):
+        defects.append({
+            "id": "hyp_critical_accuracy_review",
+            "signature": "CRITICAL_ACCURACY_ZERO",
+            "priority": 3,
+            "frequency": max(1, total_non_trivial),
+            "severity": 9,
+            "score": 900 + max(1, total_non_trivial),
+            "allowedFiles": ["lab/scripts/run_benchmark.py", "lab/config/lab_config.json"],
+            "proposedChange": "مراجعة حساب criticalAccuracy الذي يظهر 0.0 لأن compute_critical_accuracy يحسب فقط great/brilliant بينما classify_move_v5 لا يصدرها بعد.",
+            "expectedGain": "قيمة criticalAccuracy صادقة ومعبرة عن دقة القرارات الحرجة.",
+            "rollbackCriterion": "خروج criticalAccuracy عن النطاق 0..100 أو فشل C18_CRITICAL_ACC_RANGE.",
+        })
+
+    am_err = int(digest.get("allowedMateDowngrades") or 0)
+    if am_err > 0:
+        defects.append({
+            "id": "hyp_allowed_mate_rule",
+            "signature": "allowed_mate_downgrade",
+            "priority": 4,
+            "frequency": am_err,
+            "severity": 10,
+            "score": 850 + am_err * 10,
+            "allowedFiles": ["lab/scripts/run_benchmark.py", "lab/config/lab_config.json"],
+            "proposedChange": "تشديد أولوية قاعدة allowed_mate لمنع تخفيض المات القسري القصير من blunder إلى mistake.",
+            "expectedGain": "صفر حالات allowedMateDowngrades واجتياز C14_ALLOWED_MATE_BLUNDER.",
+            "rollbackCriterion": "أي تراجع في نتائج canary_suite أو زيادة في crashCount.",
+        })
+
     crashes = int(digest.get("crashCount") or 0)
     if crashes > 0:
         defects.append({
             "id": "hyp_engine_stability_guard",
             "signature": "engine_crash_sigsegv",
+            "priority": 5,
             "frequency": crashes,
             "severity": 10,
-            "score": crashes * 10,
+            "score": 800 + crashes * 10,
             "allowedFiles": ["lab/scripts/run_benchmark.py"],
             "proposedChange": "خفض ذاكرة Hash وإعادة المحاولة المعزولة مرة واحدة عند انهيار العملية الفرعية.",
             "expectedGain": "صفر انهيارات (crashCount == 0).",
             "rollbackCriterion": "تجاوز زمن التشغيل المسموح أو فشل الحتمية.",
         })
+
     failed_checks = [c for c in (aud.get("checks") or []) if not c.get("passed")]
-    if failed_checks and not any(d["id"] == "hyp_allowed_mate_rule" for d in defects):
-        top_c = failed_checks[0]
+    seen_sigs = {d["signature"] for d in defects}
+    for fc in failed_checks:
+        cid = str(fc.get("id") or "audit_check_failed")
+        if cid in seen_sigs:
+            continue
         defects.append({
-            "id": f"hyp_audit_{str(top_c.get('id', 'check')).lower()}",
-            "signature": str(top_c.get("id") or "audit_check_failed"),
+            "id": f"hyp_audit_{cid.lower()}",
+            "signature": cid,
+            "priority": 6,
             "frequency": len(failed_checks),
             "severity": 8,
             "score": len(failed_checks) * 8,
             "allowedFiles": ["lab/scripts/run_benchmark.py", "lab/config/lab_config.json"],
-            "proposedChange": f"معالجة سبب فشل الفحص {top_c.get('id')}: {top_c.get('label')}.",
+            "proposedChange": f"معالجة سبب فشل الفحص {cid}: {fc.get('label')}.",
             "expectedGain": "رفع passedCount إلى 24/24.",
             "rollbackCriterion": "عدم اجتياز القاضي 1 أو القاضي 3.",
         })
+        break
+
     defects.sort(key=lambda d: -int(d["score"]))
     return defects[:3]
 
@@ -139,7 +194,7 @@ def build_hypothesis(digest: Dict[str, Any], judges_report: Optional[Dict[str, A
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 500,
+        "scriptRev": 510,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fitnessBaseline": judges_report.get("fitnessScore") if isinstance(judges_report, dict) else None,
         "topDefects": top3,
