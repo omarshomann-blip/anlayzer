@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Unified Telegram notification & document sender for ChessLab v5.0 (scriptRev = 500).
+Unified Telegram notification & document sender for ChessLab v5.0 (scriptRev = 510).
 - Reads strictly TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from os.environ.
 - Strips whitespace, wrapping single/double/curly quotes, BOM, and invisible chars.
 - Validates TELEGRAM_CHAT_ID is a numeric integer (supports negative group/channel IDs).
-- Masks bot tokens via regex before printing any log or error description.
+- Masks bot tokens and API keys via regex before printing any log or error description.
 - Prints HTTP status + Telegram API description + explicit Arabic diagnostics for
   401, 400 chat not found, 403, 413, and 429.
+- Supports inline keyboard buttons (reply_markup) and concise instant lifecycle alerts:
+  round_started, round_finished, pr_opened, pr_merged, error, quota_alert, studio_update_required.
 - Falls back automatically to compact Arabic summary + digest.json on oversized/failed uploads.
 - Supports NOTIFY_MODE=test_telegram for fast standalone verification.
 """
@@ -24,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-SCRIPT_REV = 500
+SCRIPT_REV = 510
 SCHEMA_VERSION = "5.0"
 MAX_DOCUMENT_BYTES = 49 * 1024 * 1024
 MAX_TEXT_LEN = 3900
@@ -50,8 +52,16 @@ def mask_token(text: str, token: str = "") -> str:
     out = str(text or "")
     if token:
         out = out.replace(token, "[REDACTED]")
+    for env_key in ("TELEGRAM_BOT_TOKEN", "GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "GH_PAT", "GITHUB_TOKEN"):
+        secret = clean_credential(os.environ.get(env_key, ""))
+        if secret and len(secret) >= 8:
+            out = out.replace(secret, "[REDACTED]")
     out = re.sub(r"bot[0-9]+:[A-Za-z0-9_-]{8,}", "bot[REDACTED]", out)
     out = re.sub(r"[0-9]{6,}:[A-Za-z0-9_-]{18,}", "[REDACTED]", out)
+    out = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", out)
+    out = re.sub(r"gsk_[0-9A-Za-z_-]{20,}", "[REDACTED]", out)
+    out = re.sub(r"sk-or-v1-[0-9A-Za-z_-]{20,}", "[REDACTED]", out)
+    out = re.sub(r"gh[pousr]_[0-9A-Za-z_]{20,}", "[REDACTED]", out)
     return out
 
 
@@ -155,10 +165,42 @@ def _encode_multipart(fields: Dict[str, str], field_name: str, file_path: Path) 
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
-def send_message(token: str, chat_id: str, text: str) -> Tuple[bool, int, str]:
+def send_message(
+    token: str,
+    chat_id: str,
+    text: str,
+    reply_markup: Optional[Dict[str, Any]] = None,
+    disable_web_page_preview: bool = True,
+) -> Tuple[bool, int, str]:
+    safe_text = mask_token(text, token)[:MAX_TEXT_LEN]
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text[:MAX_TEXT_LEN]}).encode("utf-8")
+    payload: Dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": safe_text,
+        "disable_web_page_preview": "true" if disable_web_page_preview else "false",
+    }
+    if reply_markup is not None:
+        payload["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+    data = urllib.parse.urlencode(payload).encode("utf-8")
     return _post_telegram(url, data, {"Content-Type": "application/x-www-form-urlencoded"}, token, "sendMessage")
+
+
+def send_message_with_keyboard(
+    token: str,
+    chat_id: str,
+    text: str,
+    inline_keyboard: list[list[Dict[str, str]]],
+) -> Tuple[bool, int, str]:
+    return send_message(token, chat_id, text, reply_markup={"inline_keyboard": inline_keyboard})
+
+
+def answer_callback_query(token: str, callback_query_id: str, text: str = "") -> Tuple[bool, int, str]:
+    url = f"https://api.telegram.org/bot{token}/answerCallbackQuery"
+    payload: Dict[str, str] = {"callback_query_id": callback_query_id}
+    if text:
+        payload["text"] = mask_token(text, token)[:180]
+    data = urllib.parse.urlencode(payload).encode("utf-8")
+    return _post_telegram(url, data, {"Content-Type": "application/x-www-form-urlencoded"}, token, "answerCallbackQuery", timeout=10)
 
 
 def send_document(token: str, chat_id: str, file_path: Path, caption: str = "") -> Tuple[bool, int, str]:
@@ -171,12 +213,51 @@ def send_document(token: str, chat_id: str, file_path: Path, caption: str = "") 
     url = f"https://api.telegram.org/bot{token}/sendDocument"
     fields = {"chat_id": chat_id}
     if caption.strip():
-        fields["caption"] = caption.strip()[:950]
+        fields["caption"] = mask_token(caption.strip(), token)[:950]
     body, content_type = _encode_multipart(fields, "document", file_path)
     return _post_telegram(url, body, {"Content-Type": content_type}, token, f"sendDocument({file_path.name})", timeout=30)
 
 
-def build_message_text(event: str, digest: Optional[Dict[str, Any]], extra: str) -> str:
+def send_event_alert(
+    event: str,
+    message: str,
+    error_line: str = "",
+    inline_keyboard: Optional[list[list[Dict[str, str]]]] = None,
+) -> Tuple[bool, int, str]:
+    ok, token, chat_id, reason = validate_credentials(
+        os.environ.get("TELEGRAM_BOT_TOKEN", ""),
+        os.environ.get("TELEGRAM_CHAT_ID", ""),
+    )
+    if not ok:
+        print(f"TELEGRAM_EVENT_SKIP({event}): {reason}")
+        return False, 0, reason
+    text = build_message_text(event, None, message, error_line=error_line)
+    if inline_keyboard:
+        return send_message_with_keyboard(token, chat_id, text, inline_keyboard)
+    return send_message(token, chat_id, text)
+
+
+def _event_label_ar(event: str) -> str:
+    mapping = {
+        "round_started": "🚀 بدء جولة",
+        "round_finished": "🏁 انتهاء جولة",
+        "pr_opened": "🔀 فتح طلب دمج (PR)",
+        "pr_merged": "✅ دمج طلب دمج (PR)",
+        "error": "⚠️ خطأ تشغيل",
+        "quota_alert": "🔑 تنبيه رصيد المفاتيح",
+        "studio_update_required": "🛠️ مطلوب تحديث من Google AI Studio",
+        "hourly_report": "🕐 التقرير الساعي",
+        "test_telegram": "اختبار تليجرام — المختبر المرجعي v5.0 ✅",
+    }
+    return mapping.get(event, f"الحدث: {event}")
+
+
+def build_message_text(
+    event: str,
+    digest: Optional[Dict[str, Any]],
+    extra: str,
+    error_line: str = "",
+) -> str:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     if event == "test_telegram":
         repo = os.environ.get("GITHUB_REPOSITORY", "local")
@@ -191,14 +272,17 @@ def build_message_text(event: str, digest: Optional[Dict[str, Any]], extra: str)
             f"الوقت: {ts}",
         ]
         if extra.strip():
-            lines.append(extra.strip()[:260])
+            lines.append(mask_token(extra.strip())[:260])
         return "\n".join(lines)[:MAX_TEXT_LEN]
 
+    label = _event_label_ar(event)
     if not digest:
-        msg = f"[المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}] الحدث: {event} | {ts}"
+        lines = [f"[المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}] {label} | {ts}"]
         if extra.strip():
-            msg += f"\n{extra.strip()[:600]}"
-        return msg[:MAX_TEXT_LEN]
+            lines.append(mask_token(extra.strip())[:1400])
+        if error_line.strip():
+            lines.append(f"السبب: {mask_token(error_line.strip())[:400]}")
+        return "\n".join(lines)[:MAX_TEXT_LEN]
 
     status = str(digest.get("overallStatus") or "UNKNOWN")
     mode = str(digest.get("suiteMode") or "-")
@@ -210,14 +294,20 @@ def build_message_text(event: str, digest: Optional[Dict[str, Any]], extra: str)
     metrics = digest.get("summaryMetrics") or {}
     caps = metrics.get("meanCaps", "-")
     acpl = metrics.get("meanAcpl", "-")
+    crit = metrics.get("criticalAccuracy", "-")
+    hp = metrics.get("horizonProtectedRatio", "-")
     anchor_ok = digest.get("anchorOk")
+    canary = digest.get("canarySummary") or {}
     lines = [
-        f"[المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}] {event} | {status}",
+        f"[المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}] {label} | {status}",
         f"الوضع: {mode} | المباريات: {comp}/{exp} | الفحوصات: {passed}/{total} | Anchor: {anchor_ok}",
-        f"CAPS: {caps} | ACPL: {acpl} | الوقت: {ts}",
+        f"CAPS: {caps} | ACPL: {acpl} | crit: {crit} | HP: {hp} | Canary: {canary.get('passed', '-')}/{canary.get('total', '-')}",
+        f"الوقت: {ts}",
     ]
     if extra.strip():
-        lines.append(extra.strip()[:400])
+        lines.append(mask_token(extra.strip())[:450])
+    if error_line.strip():
+        lines.append(f"السبب: {mask_token(error_line.strip())[:400]}")
     return "\n".join(lines)[:MAX_TEXT_LEN]
 
 
@@ -238,8 +328,9 @@ def main() -> int:
     digest_path = os.environ.get("NOTIFY_DIGEST_PATH", "").strip()
     file_path = os.environ.get("NOTIFY_FILE_PATH", "").strip()
     extra = os.environ.get("NOTIFY_MESSAGE", "").strip()
+    error_line = os.environ.get("NOTIFY_ERROR_LINE", "").strip()
     digest = _load_json(digest_path)
-    text = build_message_text(event, digest, extra)
+    text = build_message_text(event, digest, extra, error_line=error_line)
 
     sent_ok, _, _ = send_message(token, chat_id, text)
     if not sent_ok:
