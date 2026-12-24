@@ -1,7 +1,7 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 500,
-  "updatedUtc": "2026-12-24T03:03:45Z",
+  "scriptRev": 510,
+  "updatedUtc": "2026-12-24T08:27:38Z",
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
   "approvedSuiteModes": [
     "test_telegram",
@@ -16,13 +16,19 @@
     "holdout_verify",
     "full_pipeline"
   ],
-  "autoLoopEnabled": true,
+  "autoLoopEnabled": false,
+  "paused": false,
   "emergencyStop": false,
-  "queueCount": 5,
+  "queueCount": 19,
   "learningLogCount": 1,
   "latestDigestStatus": "OK",
   "latestCvcDecision": "NONE",
   "latestCvcRound": 0,
+  "quotaSummary": {
+    "gemini": "unknown",
+    "groq": "unknown",
+    "openrouter": "unknown"
+  },
   "note": "جاهز للتشغيل من الهاتف",
   "phases": [
     {
@@ -41,7 +47,7 @@
       "phase": 3,
       "title": "مصنع المباريات المجدول",
       "status": "ready",
-      "summary": "حجم الطابور: 5 مباراة"
+      "summary": "حجم الطابور: 19 مباراة"
     },
     {
       "phase": 4,
@@ -52,7 +58,7 @@
     {
       "phase": 5,
       "title": "البطل ضد المنافس",
-      "status": "active",
+      "status": "paused",
       "summary": "NONE"
     }
   ]

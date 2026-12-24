@@ -1,8 +1,8 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 500,
-  "count": 5,
-  "updatedUtc": "2026-12-24T02:58:32Z",
+  "scriptRev": 510,
+  "count": 19,
+  "updatedUtc": "2026-12-24T08:27:38Z",
   "games": [
     {
       "id": "fac_604613728a0b",
@@ -48,6 +48,132 @@
       "pgnSha256": "c1336e5db3a2a73e136650e78c4509f5e09591fe23867d227d482093addda12f",
       "addedUtc": "2026-12-24T02:58:32Z",
       "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/7gLtlh8r\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"VictorBorisovich\"]\n[Black \"Gambit_the_thief5730\"]\n[Result \"*\"]\n[GameId \"7gLtlh8r\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"02:55:43\"]\n[WhiteElo \"1650\"]\n[BlackElo \"1500\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 c6 2. Nf3 d5 3. exd5 cxd5 4. Bb5+ Bd7 5. Qe2 Bxb5 6. Qxb5+ Nd7 7. Qxd5 e6\n*"
+    },
+    {
+      "id": "fac_1f03cb4039d4",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 13,
+      "pgnSha256": "1f03cb4039d455ac64719ebb20d723af9880d33d18f73a18fd0db7cc6e9e10ec",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/Ba2L3keq\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"VirekSeyer2598\"]\n[Black \"AriyaAA\"]\n[Result \"*\"]\n[GameId \"Ba2L3keq\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:26:25\"]\n[WhiteElo \"1832\"]\n[BlackElo \"1875\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. c4 e6 2. e4 d5 3. cxd5 exd5 4. exd5 Qxd5 5. Nc3 Qa5 6. Nf3 Nf6 7. Bc4 *"
+    },
+    {
+      "id": "fac_76c736281709",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 13,
+      "pgnSha256": "76c73628170949febad1da673164dee9bc729e673cc6755da9f0bfcd530f789e",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/F9f4oktp\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"anpiven58\"]\n[Black \"bappa_morya\"]\n[Result \"*\"]\n[GameId \"F9f4oktp\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:26:25\"]\n[WhiteElo \"1961\"]\n[BlackElo \"2000\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Ne2 Nc6 3. d4 exd4 4. Nxd4 Nxd4 5. Qxd4 d6 6. e5 Qe7 7. Bf4 *"
+    },
+    {
+      "id": "fac_83f7341bc4aa",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 17,
+      "pgnSha256": "83f7341bc4aa3690102d5d3b210e527992aab75f712c8acc8c957f692d8088a1",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/dxjU03Kz\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"vstanciu83\"]\n[Black \"ramrao1064\"]\n[Result \"*\"]\n[GameId \"dxjU03Kz\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:26:25\"]\n[WhiteElo \"1693\"]\n[BlackElo \"1732\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. O-O d6 5. c3 Be7 6. d4 exd4 7. cxd4 Bg4 8.\nQd3 O-O 9. Re1 *"
+    },
+    {
+      "id": "fac_df6a47fe2925",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 12,
+      "pgnSha256": "df6a47fe29254ca487b46507c4db7687490f2a72a55ba73cd78914b2000e2754",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/fCQ7DtWY\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"EdoSimba\"]\n[Black \"Jadoube22\"]\n[Result \"*\"]\n[GameId \"fCQ7DtWY\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:26:20\"]\n[WhiteElo \"2400\"]\n[BlackElo \"2130\"]\n[Variant \"Standard\"]\n[TimeControl \"1500+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e5 6. Ndb5 d6 *"
+    },
+    {
+      "id": "fac_205c5bcc081a",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 14,
+      "pgnSha256": "205c5bcc081aac438d07853851606b9854fc5ff0bc6db5fbc645d3bc9b2f84a8",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/ENOLEomR\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"VolNa_259\"]\n[Black \"Demian001\"]\n[Result \"*\"]\n[GameId \"ENOLEomR\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:25:45\"]\n[WhiteElo \"1843\"]\n[BlackElo \"1879\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Nf3 Nc6 3. c3 d5 4. Qa4 dxe4 5. Nxe5 Bd7 6. Nxd7 Qxd7 7. Qxe4+ Qe7\n*"
+    },
+    {
+      "id": "fac_1fc761f6c243",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 19,
+      "pgnSha256": "1fc761f6c24305e4738c263b8555a924ceab2495cb33c7623d5e65b11fd4fb6e",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/TBR4IOFJ\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"ARKhere\"]\n[Black \"Narenrithik-2014\"]\n[Result \"*\"]\n[GameId \"TBR4IOFJ\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:25:11\"]\n[WhiteElo \"1782\"]\n[BlackElo \"1805\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 d5 2. Nc3 Nf6 3. Bf4 a6 4. e3 Bf5 5. h4 e6 6. Bd3 Bg4 7. Nge2 Bd6 8. Bxd6\nQxd6 9. Qd2 Nbd7 10. O-O-O *"
+    },
+    {
+      "id": "fac_fcdb8a562e7d",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 15,
+      "pgnSha256": "fcdb8a562e7dfd5d3a0a5d04d4a6096c8f5e739d6ef8816161fc882d0f9fa794",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/X0A3blx9\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"naoto7516\"]\n[Black \"chicken-Noodle\"]\n[Result \"*\"]\n[GameId \"X0A3blx9\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:25:11\"]\n[WhiteElo \"1894\"]\n[BlackElo \"1925\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 c6 2. c4 d5 3. Nc3 e6 4. Nf3 Nf6 5. e3 Bd6 6. Bd3 O-O 7. O-O Bc7 8. cxd5\n*"
+    },
+    {
+      "id": "fac_2cb581cf3330",
+      "source": "lichess_tv",
+      "category": "تضحية",
+      "plies": 13,
+      "pgnSha256": "2cb581cf3330cd269b71f3a1b7391e3dfea7b333bc2413eeb402b4a94041e800",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/6FgD2xjb\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"KunDone\"]\n[Black \"Muzaranho\"]\n[Result \"*\"]\n[GameId \"6FgD2xjb\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:24:55\"]\n[WhiteElo \"1880\"]\n[BlackElo \"1532\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+15\"]\n[Termination \"Unterminated\"]\n\n1. d4 g6 2. Bf4 Bg7 3. e3 c5 4. c3 Nc6 5. Nf3 d6 6. d5 Ne5 7. Nxe5 *"
+    },
+    {
+      "id": "fac_91f60aa17190",
+      "source": "lichess_tv",
+      "category": "مات/افتتاح",
+      "plies": 13,
+      "pgnSha256": "91f60aa171903ceff35b8b78abad7ed57e62b55d1abd13283ef2cf3009fc36ce",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/kgxJupEy\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"Rifash\"]\n[Black \"eduaardito\"]\n[Result \"*\"]\n[GameId \"kgxJupEy\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"08:24:54\"]\n[WhiteElo \"1763\"]\n[BlackElo \"1771\"]\n[Variant \"Standard\"]\n[TimeControl \"900+15\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. d4 Nc6 3. d5 Nb4 4. a3 Na6 5. Nf3 d6 6. b4 Nf6 7. Bd3 *"
+    },
+    {
+      "id": "fac_1dd565093347",
+      "source": "local_reserve",
+      "category": "نهاية",
+      "plies": 82,
+      "pgnSha256": "1dd5650933477b4ffc5af58e35a71f406f10a81a15e11fb5b0f2e5b9e5fd08ef",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"Third Rosenwald Trophy\"]\n[Site \"New York, NY USA\"]\n[Date \"1956.10.17\"]\n[Round \"8\"]\n[White \"Donald Byrne\"]\n[Black \"Robert James Fischer\"]\n[Result \"0-1\"]\n\n1. Nf3 Nf6 2. c4 g6 3. Nc3 Bg7 4. d4 O-O 5. Bf4 d5 6. Qb3 dxc4 7. Qxc4 c6 8. e4\nNbd7 9. Rd1 Nb6 10. Qc5 Bg4 11. Bg5 Na4 12. Qa3 Nxc3 13. bxc3 Nxe4 14. Bxe7 Qb6\n15. Bc4 Nxc3 16. Bc5 Rfe8+ 17. Kf1 Be6 18. Bxb6 Bxc4+ 19. Kg1 Ne2+ 20. Kf1\nNxd4+ 21. Kg1 Ne2+ 22. Kf1 Nc3+ 23. Kg1 axb6 24. Qb4 Ra4 25. Qxb6 Nxd1 26. h3\nRxa2 27. Kh2 Nxf2 28. Re1 Rxe1 29. Qd8+ Bf8 30. Nxe1 Bd5 31. Nf3 Ne4 32. Qb8 b5\n33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+ 38. Kd1 Bb3+ 39.\nKc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1"
+    },
+    {
+      "id": "fac_10b13f60eca1",
+      "source": "local_reserve",
+      "category": "نهاية",
+      "plies": 87,
+      "pgnSha256": "10b13f60eca13356d65b7309548fc2d8e68dd1f7298fc1740bb0c0d15442a71d",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"Hoogovens Group A\"]\n[Site \"Wijk aan Zee NED\"]\n[Date \"1999.01.20\"]\n[Round \"4\"]\n[White \"Garry Kasparov\"]\n[Black \"Veselin Topalov\"]\n[Result \"1-0\"]\n\n1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 b5 7. Nge2 Nbd7 8. Bh6\nBxh6 9. Qxh6 Bb7 10. a3 e5 11. O-O-O Qe7 12. Kb1 a6 13. Nc1 O-O-O 14. Nb3 exd4\n15. Rxd4 c5 16. Rd1 Nb6 17. g3 Kb8 18. Na5 Ba8 19. Bh3 d5 20. Qf4+ Ka7 21. Rhe1\nd4 22. Nd5 Nbxd5 23. exd5 Qd6 24. Rxd4 cxd4 25. Re7+ Kb6 26. Qxd4+ Kxa5 27. b4+\nKa4 28. Qc3 Qxd5 29. Ra7 Bb7 30. Rxb7 Qc4 31. Qxf6 Kxa3 32. Qxa6+ Kxb4 33. c3+\nKxc3 34. Qa1+ Kd2 35. Qb2+ Kd1 36. Bf1 Rd2 37. Rd7 Rxd7 38. Bxc4 bxc4 39. Qxh8\nRd3 40. Qa8 c3 41. Qa4+ Ke1 42. f4 f5 43. Kc1 Rd2 44. Qa7 1-0"
+    },
+    {
+      "id": "fac_2496bb3aaed3",
+      "source": "local_reserve",
+      "category": "تضحية",
+      "plies": 69,
+      "pgnSha256": "2496bb3aaed3ad24d991884d5aec60beeeb9f1e7207a4ce0affe33e2536e47b3",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"Kramnik - Deep Fritz Duel\"]\n[Site \"Bonn, GER\"]\n[Date \"2006.11.27\"]\n[Round \"2\"]\n[White \"Deep Fritz 10\"]\n[Black \"Vladimir Kramnik\"]\n[Result \"1-0\"]\n\n1. d4 d5 2. c4 dxc4 3. e4 b5 4. a4 c6 5. Nc3 b4 6. Na2 Nf6 7. e5 Nd5 8. Bxc4 e6\n9. Nf3 a5 10. Bg5 Qb6 11. Nc1 Ba6 12. Qe2 h6 13. Be3 Bxc4 14. Qxc4 Nd7 15. Nb3\nBe7 16. Rc1 O-O 17. O-O Rfc8 18. Qe2 c5 19. Nfd2 Qc6 20. Qh5 Qxa4 21. Nxc5 Nxc5\n22. dxc5 Nxe3 23. fxe3 Bxc5 24. Qxf7+ Kh8 25. Qf3 Rf8 26. Qe4 Qd7 27. Nb3 Bb6\n28. Rfd1 Qf7 29. Rf1 Qa7 30. Rxf8+ Rxf8 31. Nd4 a4 32. Nxe6 Bxe3+ 33. Kh1 Bxc1\n34. Nxf8 Qe3 35. Qh7# 1-0"
+    },
+    {
+      "id": "fac_cfa72294a323",
+      "source": "local_reserve",
+      "category": "تضحية",
+      "plies": 116,
+      "pgnSha256": "cfa72294a323f496a6a73aee987a7dc4bfec4fb4b8423a02de24908308d47b4b",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"FIDE World Championship Match 2024\"]\n[Site \"Singapore SIN\"]\n[Date \"2024.12.12\"]\n[Round \"14\"]\n[White \"Ding, Liren\"]\n[Black \"Gukesh, D.\"]\n[Result \"0-1\"]\n\n1. Nf3 d5 2. g3 c5 3. Bg2 Nc6 4. d4 e6 5. O-O cxd4 6. Nxd4 Nge7 7. c4 Nxd4 8.\nQxd4 Nc6 9. Qd1 d4 10. e3 Bc5 11. exd4 Bxd4 12. Nc3 O-O 13. Nb5 Bb6 14. b3 a6\n15. Nc3 Bd4 16. Bb2 e5 17. Qd2 Be6 18. Nd5 b5 19. cxb5 axb5 20. Nf4 exf4 21.\nBxc6 Bxb2 22. Qxb2 Rb8 23. Rfd1 Qb6 24. Bf3 fxg3 25. hxg3 b4 26. a4 bxa3 27.\nRxa3 g6 28. Qd4 Qb5 29. b4 Qxb4 30. Qxb4 Rxb4 31. Ra8 Rxa8 32. Bxa8 g5 33. Bd5\nBf5 34. Rc1 Kg7 35. Rc7 Bg6 36. Rc4 Rb1+ 37. Kg2 Re1 38. Rb4 h5 39. Ra4 Re5 40.\nBf3 Kh6 41. Kg1 Re6 42. Rc4 g4 43. Bd5 Rd6 44. Bb7 Kg5 45. f3 f5 46. fxg4 hxg4\n47. Rb4 Bf7 48. Kf2 Rd2+ 49. Kg1 Kf6 50. Rb6+ Kg5 51. Rb4 Be6 52. Ra4 Rb2 53.\nBa8 Kf6 54. Rf4 Ke5 55. Rf2 Rxf2 56. Kxf2 Bd5 57. Bxd5 Kxd5 58. Ke3 Ke5 0-1"
+    },
+    {
+      "id": "fac_ac95f405e718",
+      "source": "local_reserve",
+      "category": "نهاية",
+      "plies": 159,
+      "pgnSha256": "ac95f405e718161ba9a53219101692c4cf685de7e18cf1a4250e075c4e27307a",
+      "addedUtc": "2026-12-24T08:27:38Z",
+      "pgn": "[Event \"Carlsen - Caruana World Championship Match\"]\n[Site \"London, England\"]\n[Date \"2018.11.16\"]\n[Round \"6\"]\n[White \"Carlsen, Magnus\"]\n[Black \"Caruana, Fabiano\"]\n[Result \"1/2-1/2\"]\n\n1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nd3 Nxe4 5. Qe2 Qe7 6. Nf4 Nc6 7. Nd5 Nd4 8.\nNxe7 Nxe2 9. Nd5 Nd4 10. Na3 Ne6 11. f3 N4c5 12. d4 Nd7 13. c3 c6 14. Nf4 Nb6\n15. Bd3 d5 16. Nc2 Bd6 17. Nxe6 Bxe6 18. Kf2 h5 19. h4 Nc8 20. Ne3 Ne7 21. g3\nc5 22. Bc2 O-O 23. Rd1 Rfd8 24. Ng2 cxd4 25. cxd4 Rac8 26. Bb3 Nc6 27. Bf4 Na5\n28. Rdc1 Bb4 29. Bd1 Nc4 30. b3 Na3 31. Rxc8 Rxc8 32. Rc1 Nb5 33. Rxc8+ Bxc8\n34. Ne3 Nc3 35. Bc2 Ba3 36. Bb8 a6 37. f4 Bd7 38. f5 Bc6 39. Bd1 Bb2 40. Bxh5\nNe4+ 41. Kg2 Bxd4 42. Bf4 Bc5 43. Bf3 Nd2 44. Bxd5 Bxe3 45. Bxc6 Bxf4 46. Bxb7\nBd6 47. Bxa6 Ne4 48. g4 Ba3 49. Bc4 Kf8 50. g5 Nc3 51. b4 Bxb4 52. Kf3 Na4 53.\nBb5 Nc5 54. a4 f6 55. Kg4 Ne4 56. Kh5 Be1 57. Bd3 Nd6 58. a5 Bxa5 59. gxf6 gxf6\n60. Kg6 Bd8 61. Kh7 Nf7 62. Bc4 Ne5 63. Bd5 Ba5 64. h5 Bd2 65. Ba2 Nf3 66. Bd5\nNd4 67. Kg6 Bg5 68. Bc4 Nf3 69. Kh7 Ne5 70. Bb3 Bd2 71. Ba2 Nf3 72. Bd5 Ng5+\n73. Kg6 Bc3 74. Bc4 Ne4 75. Bb3 Bd2 76. Bd5 Ng5 77. Bc4 Bc3 78. Bb3 Ne4 79. Bd5\nNg5 80. Bb3 1/2-1/2"
     }
   ]
 }
