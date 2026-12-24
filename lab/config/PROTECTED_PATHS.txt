@@ -1,5 +1,7 @@
 lab/scripts/judges.py
 lab/scripts/audit_checks.py
+lab/scripts/evolution_loop.py
+lab/scripts/state_guard.py
 lab/scripts/telegram_notify.py
 lab/data/anchor83/**
 lab/data/anchor83.sha256
