@@ -1,0 +1,10 @@
+lab/scripts/judges.py
+lab/scripts/audit_checks.py
+lab/scripts/telegram_notify.py
+lab/data/anchor83/**
+lab/data/anchor83.sha256
+lab/data/holdout/**
+lab/data/canary_suite/**
+lab/config/PROTECTED_PATHS.txt
+.github/workflows/**
+AGENTS.md
