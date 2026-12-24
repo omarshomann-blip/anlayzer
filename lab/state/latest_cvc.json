@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "round": 0,
+  "decision": "NONE",
+  "accepted": false,
+  "championFitness": 0,
+  "challengerFitness": 0,
+  "delta": 0,
+  "noiseMargin": 12.0,
+  "hypothesisId": null,
+  "reasons": ["awaiting_first_round"]
+}
