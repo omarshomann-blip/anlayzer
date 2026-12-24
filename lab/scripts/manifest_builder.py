@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lightweight status manifest builder for Android mobile dashboard (ChessLab v5.0, scriptRev = 500).
+Lightweight status manifest builder for Android mobile dashboard (ChessLab v5.0, scriptRev = 510).
 Writes lab/state/status_manifest.json so the phone reads all 5 phase statuses in a single small GET.
 """
 from __future__ import annotations
@@ -50,8 +50,11 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
     hyp = _load_json(STATE_DIR / "hypothesis.json")
     queue = _load_json(QUEUE_FILE) or {}
     lock = _load_json(STATE_DIR / "lock_state.json") or {}
+    remote = _load_json(STATE_DIR / "remote_control.json") or {}
+    ledger = _load_json(STATE_DIR / "api_quota_ledger.json") or {}
     anchor_sha = _read_anchor_sha()
     auto_enabled = os.environ.get("AUTO_LOOP_ENABLED", "false").strip().lower() == "true"
+    paused = bool(remote.get("paused"))
 
     phases: List[Dict[str, Any]] = [
         {
@@ -88,18 +91,23 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
 
     manifest: Dict[str, Any] = {
         "schemaVersion": "5.0",
-        "scriptRev": 500,
+        "scriptRev": 510,
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "anchorSha256": anchor_sha,
         "approvedSuiteModes": cfg.get("approvedSuiteModes") or [],
         "autoLoopEnabled": auto_enabled,
+        "paused": paused,
         "emergencyStop": bool(lock.get("emergencyStop")),
         "queueCount": int(queue.get("count") or 0),
         "learningLogCount": _read_learning_count(),
         "latestDigestStatus": (digest or {}).get("overallStatus") if digest else None,
         "latestCvcDecision": (cvc or {}).get("decision") if cvc else None,
         "latestCvcRound": (cvc or {}).get("round") if cvc else 0,
-        "note": extra_note or "جاهز للتشغيل من الهاتف",
+        "quotaSummary": {
+            k: str(((ledger.get("providerSummary") or {}).get(k) or {}).get("status") or "unknown")
+            for k in ("gemini", "groq", "openrouter")
+        },
+        "note": extra_note or ("موقوف مؤقتاً من تليجرام (/pause)" if paused else "جاهز للتشغيل من الهاتف"),
         "phases": phases,
     }
     STATE_DIR.mkdir(parents=True, exist_ok=True)
