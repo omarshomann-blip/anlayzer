@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 510).
+Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 520).
 Implements the strict 8-step decision gate with noiseMargin, veto protection,
-learning_log.jsonl recording, latest_cvc.json, and status_manifest.json updates.
+explicit skip reason reporting (never silent evolve=skipped), learning_log.jsonl recording,
+latest_cvc.json, and status_manifest.json updates.
 """
 from __future__ import annotations
 
@@ -103,20 +104,23 @@ def _next_round_number() -> int:
 def main() -> int:
     enabled = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
     if not enabled:
-        print("AUTO_LOOP_DISABLED: AUTO_LOOP_ENABLED != 'true'.")
-        build_status_manifest(extra_note="تم إيقاف الحلقة التلقائية لأن AUTO_LOOP_ENABLED != true")
+        reason = "AUTO_LOOP_ENABLED != 'true' (فعّل المتغير من إعدادات GitHub Actions أو أرسل /continuous)"
+        print(f"AUTO_LOOP_DISABLED: {reason}")
+        build_status_manifest(extra_note=f"توقف التطوير التلقائي: {reason}")
         return 0
 
     remote = _load_json(REMOTE_CONTROL_FILE) or {}
     if remote.get("paused") is True:
-        print("REMOTE_PAUSED: aborting evolution loop safely.")
-        build_status_manifest(extra_note="تم الإيقاف المؤقت من تليجرام (/pause)")
+        reason = "تم الإيقاف المؤقت من تليجرام (/pause)"
+        print(f"REMOTE_PAUSED: {reason}")
+        build_status_manifest(extra_note=reason)
         return 0
 
     lock = _load_json(LOCK_FILE) or {}
     if lock.get("emergencyStop") is True:
-        print("EMERGENCY_STOP_ACTIVE: aborting evolution loop safely.")
-        build_status_manifest(extra_note="توقف طوارئ مفعل في lock_state.json")
+        reason = "توقف طوارئ مفعل في lab/state/lock_state.json"
+        print(f"EMERGENCY_STOP_ACTIVE: {reason}")
+        build_status_manifest(extra_note=reason)
         return 0
 
     anchor_ok, anchor_sha, _ = verify_anchor_sha(REPO_ROOT)
@@ -132,14 +136,22 @@ def main() -> int:
     hyp_id = os.environ.get("HYPOTHESIS_ID", "manual_round").strip()
     branch = os.environ.get("CHALLENGER_BRANCH", "challenger/manual").strip()
 
-    champ_j = _load_json(Path(os.environ.get("CHAMPION_JUDGES_PATH", "")))
-    chall_j = _load_json(Path(os.environ.get("CHALLENGER_JUDGES_PATH", "")))
-    champ_d = _load_json(Path(os.environ.get("CHAMPION_DIGEST_PATH", "")))
-    chall_d = _load_json(Path(os.environ.get("CHALLENGER_DIGEST_PATH", "")))
+    champ_j_path = os.environ.get("CHAMPION_JUDGES_PATH", "").strip()
+    chall_j_path = os.environ.get("CHALLENGER_JUDGES_PATH", "").strip()
+    champ_j = _load_json(Path(champ_j_path)) if champ_j_path else None
+    chall_j = _load_json(Path(chall_j_path)) if chall_j_path else None
+    champ_d = _load_json(Path(os.environ.get("CHAMPION_DIGEST_PATH", ""))) if os.environ.get("CHAMPION_DIGEST_PATH", "").strip() else None
+    chall_d = _load_json(Path(os.environ.get("CHALLENGER_DIGEST_PATH", ""))) if os.environ.get("CHALLENGER_DIGEST_PATH", "").strip() else None
 
     if not champ_j or not chall_j:
-        print("CVC_SKIP: champion or challenger judges report missing.")
-        build_status_manifest(extra_note="لا تتوفر تقارير قضاة مكتملة للمقارنة بعد")
+        missing = []
+        if not champ_j:
+            missing.append("تقرير قضاة البطل (champion)")
+        if not chall_j:
+            missing.append("تقرير قضاة المنافس (challenger)")
+        reason = f"تخطي المقارنة لعدم اكتمال: {', '.join(missing)}"
+        print(f"CVC_SKIP: {reason}")
+        build_status_manifest(extra_note=reason)
         return 0
 
     res = evaluate_gate(champ_j, chall_j, champ_d, chall_d, noise_margin=noise_margin)
@@ -148,7 +160,7 @@ def main() -> int:
 
     record = {
         "schemaVersion": "5.0",
-        "scriptRev": 510,
+        "scriptRev": 520,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "round": round_num,
         "kind": "champion_vs_challenger",
