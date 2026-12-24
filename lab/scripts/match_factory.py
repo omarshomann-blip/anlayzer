@@ -11,26 +11,29 @@ import hashlib
 import io
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from state_guard import safe_read_json, safe_write_json
+
 QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 SEEN_FILE = REPO_ROOT / "lab" / "data" / "queue" / "seen_hashes.json"
 ANCHOR_FILE = REPO_ROOT / "lab" / "data" / "anchor83" / "anchor83_manifest.json"
 HOLDOUT_FILE = REPO_ROOT / "lab" / "data" / "holdout" / "holdout_games.json"
+LOCAL_RESERVE_FILE = REPO_ROOT / "lab" / "data" / "core8" / "core8_games.json"
 
 
 def _load_json(path: Path, default: Any) -> Any:
-    if not path.is_file():
-        return default
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
+    return safe_read_json(path, default=default)
 
 
 def _load_protected_hashes() -> Tuple[Set[str], Set[str]]:
@@ -61,13 +64,59 @@ def _classify_game(plies: int, has_sac: bool, source: str) -> str:
     return "تكتيك"
 
 
-def _fetch_text_safe(url: str, timeout: int = 12) -> str:
-    req = urllib.request.Request(url, headers={"Accept": "application/x-chess-pgn", "User-Agent": "ChessLabMatchFactory/5.0"})
+def _fetch_text_safe(url: str, accept: str = "application/x-chess-pgn", timeout: int = 12) -> str:
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "ChessLabMatchFactory/5.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode("utf-8", errors="replace")
     except (urllib.error.URLError, urllib.error.HTTPError, OSError):
         return ""
+
+
+def fetch_chesscom_pgns(username: str, max_games: int = 15) -> str:
+    """
+    Fetches latest public monthly archive PGNs from Chess.com for PLAYER_USERNAME.
+    """
+    clean_user = (username or "").strip().lower()
+    if not clean_user:
+        return ""
+    arch_raw = _fetch_text_safe(f"https://api.chess.com/pub/player/{clean_user}/games/archives", accept="application/json")
+    if not arch_raw:
+        return ""
+    try:
+        archives = (json.loads(arch_raw) or {}).get("archives") or []
+    except Exception:
+        return ""
+    if not isinstance(archives, list) or not archives:
+        return ""
+    latest_url = str(archives[-1]).rstrip("/")
+    if not latest_url.startswith("https://api.chess.com/"):
+        return ""
+    games_raw = _fetch_text_safe(latest_url, accept="application/json")
+    if not games_raw:
+        return ""
+    try:
+        games = (json.loads(games_raw) or {}).get("games") or []
+    except Exception:
+        return ""
+    pgns: List[str] = []
+    for g in reversed(games):
+        if isinstance(g, dict) and g.get("pgn"):
+            pgns.append(str(g["pgn"]))
+            if len(pgns) >= max_games:
+                break
+    return "\n\n".join(pgns)
+
+
+def load_local_reserve_pgns(path: Path = LOCAL_RESERVE_FILE) -> str:
+    """
+    Safe local fallback reserve (never reads holdout).
+    """
+    if "holdout" in str(path).lower():
+        return ""
+    data = _load_json(path, {})
+    pgns = [str(g["pgn"]) for g in (data.get("games") or []) if isinstance(g, dict) and g.get("pgn")]
+    return "\n\n".join(pgns)
 
 
 def ingest_pgn_text(pgn_text: str, source: str, max_add: int = 20) -> Dict[str, Any]:
@@ -126,39 +175,45 @@ def ingest_pgn_text(pgn_text: str, source: str, max_add: int = 20) -> Dict[str, 
         })
         added += 1
 
-    # Cap total queue size for lightweight Android phone sync
+    # Cap total queue size for lightweight Android phone sync with atomic .bak write
     items = items[-60:]
-    QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    QUEUE_FILE.write_text(json.dumps({
+    safe_write_json(QUEUE_FILE, {
         "schemaVersion": "5.0",
         "scriptRev": 510,
         "count": len(items),
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "games": items,
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    SEEN_FILE.write_text(json.dumps({
+    })
+    safe_write_json(SEEN_FILE, {
         "schemaVersion": "5.0",
         "pgnHashes": sorted(pgn_hashes)[-5000:],
         "fenHashes": sorted(fen_hashes)[-5000:],
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    })
     return {"added": added, "skipped": skipped, "invalid": invalid, "queueCount": len(items)}
 
 
 def main() -> int:
     max_add = int(os.environ.get("FACTORY_MAX_GAMES", "15") or 15)
     player = os.environ.get("PLAYER_USERNAME", "").strip()
-    sources: List[Tuple[str, str]] = []
+    sources: List[Tuple[str, Any]] = []
+    # Fallback source order:
+    # 1) Public Lichess (+ player Lichess if configured)
+    # 2) Chess.com public archive (when PLAYER_USERNAME is set)
+    # 3) Local reserve fallback (deduplicated strictly by move-sequence SHA-256)
+    sources.append(("lichess_tv", lambda need: _fetch_text_safe(f"https://lichess.org/api/tv/classical?nb={need}&pgnInJson=false")))
     if player:
-        sources.append(("player", f"https://lichess.org/api/games/user/{player}?max={max_add}&pgnInJson=false"))
-    sources.append(("lichess_tv", f"https://lichess.org/api/tv/classical?nb={max_add}&pgnInJson=false"))
+        sources.append(("lichess_player", lambda need: _fetch_text_safe(f"https://lichess.org/api/games/user/{player}?max={need}&pgnInJson=false")))
+        sources.append(("chesscom_archive", lambda need: fetch_chesscom_pgns(player, max_games=need)))
+    sources.append(("local_reserve", lambda _need: load_local_reserve_pgns()))
 
     total_added = 0
-    for src_name, url in sources:
-        txt = _fetch_text_safe(url)
+    for src_name, fetcher in sources:
+        need = max(1, max_add - total_added)
+        txt = fetcher(need)
         if not txt.strip():
             print(f"FACTORY_SKIP: source={src_name} empty_or_unreachable")
             continue
-        res = ingest_pgn_text(txt, source=src_name, max_add=max(1, max_add - total_added))
+        res = ingest_pgn_text(txt, source=src_name, max_add=need)
         total_added += res["added"]
         print(f"FACTORY_SOURCE: {src_name} added={res['added']} skipped={res['skipped']} invalid={res['invalid']} queue={res['queueCount']}")
         if total_added >= max_add:
