@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "isolated": true,
+  "gameCount": 5,
+  "games": [
+    {
+      "id": "holdout_opera_1858",
+      "category": "tactical_attack",
+      "expectedResult": "1-0",
+      "pgn": "[Event \"Paris Opera\"]\n[White \"Paul Morphy\"]\n[Black \"Duke of Brunswick\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0",
+      "expectedPlies": 33,
+      "pgnSha256": "82d5d7bae06425a7bdd2c4a2217fd29df71fba1225e47ed1c6e790182924b725"
+    },
+    {
+      "id": "holdout_smothered_ck",
+      "category": "opening_trap_mate",
+      "expectedResult": "1-0",
+      "pgn": "[Event \"Smothered Mate Trap\"]\n[White \"Player A\"]\n[Black \"Player B\"]\n[Result \"1-0\"]\n\n1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nd7 5. Qe2 Ngf6 6. Nd6# 1-0",
+      "expectedPlies": 11,
+      "pgnSha256": "d15a0732b11661a80fb047a5d2ab43c8dc7e73ffb0232367033589fd1a401eb0"
+    },
+    {
+      "id": "holdout_legall_trap",
+      "category": "sacrifice_mate",
+      "expectedResult": "1-0",
+      "pgn": "[Event \"Legal Mate\"]\n[White \"Sire de Legal\"]\n[Black \"Saint Brie\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0",
+      "expectedPlies": 13,
+      "pgnSha256": "9735ab455ea991045b603b100fd2a540a7d4745a561880b3210351432b349c16"
+    },
+    {
+      "id": "holdout_evergreen_1852",
+      "category": "complex_sacrifice",
+      "expectedResult": "1-0",
+      "pgn": "[Event \"Evergreen Game\"]\n[White \"Adolf Anderssen\"]\n[Black \"Jean Dufresne\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4 Bxb4 5. c3 Ba5 6. d4 exd4 7. O-O d3 8. Qb3 Qf6 9. e5 Qg6 10. Re1 Nge7 11. Ba3 b5 12. Qxb5 Rb8 13. Qa4 Bb6 14. Nbd2 Bb7 15. Ne4 Qf5 16. Bxd3 Qh5 17. Nf6+ gxf6 18. exf6 Rg8 19. Rad1 Qxf3 20. Rxe7+ Nxe7 21. Qxd7+ Kxd7 22. Bf5+ Ke8 23. Bd7+ Kf8 24. Bxe7# 1-0",
+      "expectedPlies": 47,
+      "pgnSha256": "aa2cdd00b6b2bf7fad99ec5bbf17b686ab877e9bf3ad790d178128711780c693"
+    },
+    {
+      "id": "holdout_lucena_bridge",
+      "category": "endgame_technique",
+      "expectedResult": "1-0",
+      "pgn": "[Event \"Short Endgame Conversion\"]\n[White \"Endgame W\"]\n[Black \"Endgame B\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Nxe4 6. d4 b5 7. Bb3 d5 8. dxe5 Be6 9. c3 Be7 10. Nbd2 Nc5 11. Bc2 d4 12. cxd4 Nxd4 13. Nxd4 Qxd4 14. Nf3 Qxd1 15. Rxd1 O-O 16. Be3 Rad8 17. Nd4 Bd5 18. Nf5 1-0",
+      "expectedPlies": 35,
+      "pgnSha256": "d14ebae2f3d624cf2e818c6928682ec8cd7e44eef36e526fc76b415776686c99"
+    }
+  ]
+}
