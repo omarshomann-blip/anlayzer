@@ -60,6 +60,7 @@ REQUIRED_LAB_FILES = (
     "lab/scripts/hourly_reporter.py",
     "lab/scripts/api_quota_tracker.py",
     "lab/scripts/ai_analyst.py",
+    "lab/scripts/state_guard.py",
     "lab/scripts/run_benchmark.py",
     "lab/scripts/audit_checks.py",
     "lab/scripts/judges.py",
