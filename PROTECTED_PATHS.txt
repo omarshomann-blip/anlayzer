@@ -1,0 +1,8 @@
+scripts/anchor_83.json
+scripts/anchor_83.sha256
+scripts/canary_suite.py
+scripts/notify_telegram.py
+PROTECTED_PATHS.txt
+.github/workflows
+.github/workflows/
+AGENTS.md
