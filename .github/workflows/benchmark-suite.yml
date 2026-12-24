@@ -30,6 +30,10 @@ on:
         default: ''
         type: string
 
+concurrency:
+  group: benchmark-suite-${{ github.workflow }}-${{ github.event.inputs.suite_mode || 'core8' }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -39,28 +43,59 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
+      - name: Verify Anchor 83 SHA-256 lock
+        if: steps.gate.outputs.enabled == 'true'
+        id: anchor
+        run: sha256sum -c scripts/anchor_83.sha256
+
       - name: Install native Stockfish and python-chess
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
           pip install --no-cache-dir python-chess
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
+      - name: Run 8-position canary gate before benchmark
+        if: steps.gate.outputs.enabled == 'true'
+        id: canary
+        env:
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+        run: python scripts/canary_suite.py
+
       - name: Cache Lichess chess-openings database
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/cache@v4
         with:
           path: vendor/chess-openings
           key: lichess-openings-v1
 
       - name: Download official Lichess chess-openings TSVs (best-effort)
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           mkdir -p vendor/chess-openings
           for f in a b c d e; do
@@ -72,6 +107,8 @@ jobs:
           done
 
       - name: Run single reference game + microFens offline (Schema 4.4, rev 415)
+        if: steps.gate.outputs.enabled == 'true'
+        id: runner
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'full'
@@ -84,28 +121,54 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/benchmark_runner.py
 
-      - name: Upload single benchmark reports artifact
+      - name: Upload single benchmark reports artifact (Artifacts only)
+        if: always() && steps.gate.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-reports-${{ github.event.inputs.job_id }}
           path: |
             results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_full.json
+            results/${{ github.event.inputs.job_id }}_reports/digest.json
             results/${{ github.event.inputs.job_id }}_reports/01_anomalies_and_microfens.md
-            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
-            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 5
 
       - name: Commit and push benchmark result JSON only
+        if: steps.gate.outputs.enabled == 'true'
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 415)"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add benchmark single result ${JOB_ID} (v4.4 rev 415)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Send Telegram alert (if configured)
+        if: always() && steps.gate.outputs.enabled == 'true'
+        env:
+          SECRET: ${{ secrets.SECRET }}
+          TELEPHONE: ${{ secrets.TELEPHONE }}
+          NOTIFY_DIGEST_PATH: results/${{ github.event.inputs.job_id }}_reports/digest.json
+          ANCHOR_OUTCOME: ${{ steps.anchor.outcome }}
+          CANARY_OUTCOME: ${{ steps.canary.outcome }}
+          RUNNER_OUTCOME: ${{ steps.runner.outcome }}
+        run: |
+          EVENT="completed"
+          if [ "${ANCHOR_OUTCOME}" = "failure" ]; then
+            EVENT="anchor_mismatch"
+          elif [ "${CANARY_OUTCOME}" = "failure" ]; then
+            EVENT="canary_failed"
+          elif [ "${RUNNER_OUTCOME}" = "failure" ]; then
+            EVENT="engine_crash_or_runner_failed"
+          elif [ -f "${NOTIFY_DIGEST_PATH}" ] && grep -q '"timingReconcileOk":false' "${NOTIFY_DIGEST_PATH}"; then
+            EVENT="timing_mismatch"
+          fi
+          NOTIFY_EVENT="${EVENT}" python scripts/notify_telegram.py
 
   run_games:
     if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == '' || github.event.inputs.suite_mode == 'core8') }}
@@ -125,15 +188,30 @@ jobs:
           - scholars_mate_trap
           - threefold_repetition_draw
     steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install native Stockfish and python-chess
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
@@ -141,12 +219,14 @@ jobs:
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
       - name: Cache Lichess chess-openings database
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/cache@v4
         with:
           path: vendor/chess-openings
           key: lichess-openings-v1
 
       - name: Download official Lichess chess-openings TSVs (best-effort)
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           mkdir -p vendor/chess-openings
           for f in a b c d e; do
@@ -158,6 +238,7 @@ jobs:
           done
 
       - name: Run matrix game offline (Schema 4.4, rev 415)
+        if: steps.gate.outputs.enabled == 'true'
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'game'
@@ -172,39 +253,71 @@ jobs:
         run: python scripts/benchmark_runner.py
 
       - name: Upload game part artifact
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: bench-part-game-${{ matrix.game_id }}
           path: parts/game_${{ matrix.game_id }}.json
-          retention-days: 3
+          retention-days: 5
 
   run_suite_sequential:
     if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == 'mammoth63' || github.event.inputs.suite_mode == 'low_accuracy' || github.event.inputs.suite_mode == 'all_ready' || github.event.inputs.suite_mode == 'expanded30' || github.event.inputs.suite_mode == 'all38') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
+      - name: Verify Anchor 83 SHA-256 lock
+        if: steps.gate.outputs.enabled == 'true'
+        id: anchor
+        run: sha256sum -c scripts/anchor_83.sha256
+
       - name: Install native Stockfish and python-chess
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
           pip install --no-cache-dir python-chess
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
+      - name: Run 8-position canary gate before benchmark
+        if: steps.gate.outputs.enabled == 'true'
+        id: canary
+        env:
+          BENCHMARK_MODE: '1'
+          NO_CLOUD_EVAL: '1'
+          NO_TABLEBASE: '1'
+        run: python scripts/canary_suite.py
+
       - name: Cache Lichess chess-openings database
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/cache@v4
         with:
           path: vendor/chess-openings
           key: lichess-openings-v1
 
       - name: Download official Lichess chess-openings TSVs (best-effort)
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           mkdir -p vendor/chess-openings
           for f in a b c d e; do
@@ -216,6 +329,8 @@ jobs:
           done
 
       - name: Run sequential expanded benchmark suite (Schema 4.4, rev 415)
+        if: steps.gate.outputs.enabled == 'true'
+        id: runner
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'full'
@@ -228,43 +343,84 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/benchmark_runner.py
 
-      - name: Upload benchmark_reports.zip and 01_anomalies_and_microfens.md
+      - name: Upload benchmark artifacts (Artifacts only)
+        if: always() && steps.gate.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-reports-${{ github.event.inputs.suite_mode }}-${{ github.event.inputs.job_id }}
           path: |
             results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_full.json
+            results/${{ github.event.inputs.job_id }}_reports/digest.json
             results/${{ github.event.inputs.job_id }}_reports/01_anomalies_and_microfens.md
-            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
-            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       - name: Commit and push suite JSON result only
+        if: steps.gate.outputs.enabled == 'true'
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add benchmark suite result ${JOB_ID} (v4.4 rev 415)"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add benchmark suite result ${JOB_ID} (v4.4 rev 415)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Send Telegram alert (if configured)
+        if: always() && steps.gate.outputs.enabled == 'true'
+        env:
+          SECRET: ${{ secrets.SECRET }}
+          TELEPHONE: ${{ secrets.TELEPHONE }}
+          NOTIFY_DIGEST_PATH: results/${{ github.event.inputs.job_id }}_reports/digest.json
+          ANCHOR_OUTCOME: ${{ steps.anchor.outcome }}
+          CANARY_OUTCOME: ${{ steps.canary.outcome }}
+          RUNNER_OUTCOME: ${{ steps.runner.outcome }}
+        run: |
+          EVENT="completed"
+          if [ "${ANCHOR_OUTCOME}" = "failure" ]; then
+            EVENT="anchor_mismatch"
+          elif [ "${CANARY_OUTCOME}" = "failure" ]; then
+            EVENT="canary_failed"
+          elif [ "${RUNNER_OUTCOME}" = "failure" ]; then
+            EVENT="engine_crash_or_runner_failed"
+          elif [ -f "${NOTIFY_DIGEST_PATH}" ] && grep -q '"timingReconcileOk":false' "${NOTIFY_DIGEST_PATH}"; then
+            EVENT="timing_mismatch"
+          fi
+          NOTIFY_EVENT="${EVENT}" python scripts/notify_telegram.py
 
   run_micro_fens:
     if: ${{ github.event.inputs.single_game_id == '' && (github.event.inputs.suite_mode == '' || github.event.inputs.suite_mode == 'core8') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install native Stockfish and python-chess
+        if: steps.gate.outputs.enabled == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
@@ -272,6 +428,7 @@ jobs:
           printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
       - name: Run 5 isolated microFens offline (Schema 4.4, rev 415)
+        if: steps.gate.outputs.enabled == 'true'
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'micro_fens'
@@ -284,11 +441,12 @@ jobs:
         run: python scripts/benchmark_runner.py
 
       - name: Upload microFens part artifact
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: bench-part-micro-fens
           path: parts/micro_fens.json
-          retention-days: 3
+          retention-days: 5
 
   aggregate:
     needs: [run_games, run_micro_fens]
@@ -296,18 +454,39 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check AUTO_LOOP_ENABLED kill-switch
+        id: gate
+        env:
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+        run: |
+          if [ "${AUTO_LOOP_ENABLED}" != "true" ]; then
+            echo "AUTO_LOOP_DISABLED"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
+      - name: Verify Anchor 83 SHA-256 lock
+        if: steps.gate.outputs.enabled == 'true'
+        id: anchor
+        run: sha256sum -c scripts/anchor_83.sha256
+
       - name: Install python-chess
+        if: steps.gate.outputs.enabled == 'true'
         run: pip install --no-cache-dir python-chess
 
       - name: Download all successful benchmark part artifacts
+        if: steps.gate.outputs.enabled == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -315,6 +494,8 @@ jobs:
           path: parts
 
       - name: Aggregate parts into final benchmark JSON (Schema 4.4, rev 415)
+        if: steps.gate.outputs.enabled == 'true'
+        id: agg
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           BENCHMARK_PHASE: 'aggregate'
@@ -327,25 +508,48 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
         run: python scripts/benchmark_runner.py
 
-      - name: Upload benchmark_reports.zip and anomalies_summary.md
+      - name: Upload benchmark artifacts (Artifacts only)
+        if: always() && steps.gate.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-reports-core8-${{ github.event.inputs.job_id }}
           path: |
             results/${{ github.event.inputs.job_id }}_reports/benchmark_reports.zip
+            results/${{ github.event.inputs.job_id }}_reports/benchmark_full.json
+            results/${{ github.event.inputs.job_id }}_reports/digest.json
             results/${{ github.event.inputs.job_id }}_reports/01_anomalies_and_microfens.md
-            results/${{ github.event.inputs.job_id }}_reports/anomalies_summary.md
-            results/${{ github.event.inputs.job_id }}_reports/missing_pgns.md
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 5
 
       - name: Commit and push final aggregated JSON only
+        if: steps.gate.outputs.enabled == 'true'
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
           git config user.name "chess-analyzer-bot"
           git config user.email "actions@users.noreply.github.com"
           git add "results/${JOB_ID}.json"
-          git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 415)"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if ! git diff --cached --quiet; then
+            git commit -m "Add parallel benchmark suite result ${JOB_ID} (v4.4 rev 415)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Send Telegram alert (if configured)
+        if: always() && steps.gate.outputs.enabled == 'true'
+        env:
+          SECRET: ${{ secrets.SECRET }}
+          TELEPHONE: ${{ secrets.TELEPHONE }}
+          NOTIFY_DIGEST_PATH: results/${{ github.event.inputs.job_id }}_reports/digest.json
+          ANCHOR_OUTCOME: ${{ steps.anchor.outcome }}
+          AGG_OUTCOME: ${{ steps.agg.outcome }}
+        run: |
+          EVENT="completed"
+          if [ "${ANCHOR_OUTCOME}" = "failure" ]; then
+            EVENT="anchor_mismatch"
+          elif [ "${AGG_OUTCOME}" = "failure" ]; then
+            EVENT="aggregate_failed"
+          elif [ -f "${NOTIFY_DIGEST_PATH}" ] && grep -q '"timingReconcileOk":false' "${NOTIFY_DIGEST_PATH}"; then
+            EVENT="timing_mismatch"
+          fi
+          NOTIFY_EVENT="${EVENT}" python scripts/notify_telegram.py
