@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from state_guard import get_frozen_defect_ids
 DIGEST_FILE = REPO_ROOT / "lab" / "state" / "latest_digest.json"
 LEARNING_LOG_FILE = REPO_ROOT / "lab" / "state" / "learning_log.jsonl"
 HYPOTHESIS_FILE = REPO_ROOT / "lab" / "state" / "hypothesis.json"
@@ -185,12 +191,18 @@ def extract_top_3_defects(digest: Dict[str, Any]) -> List[Dict[str, Any]]:
     return defects[:3]
 
 
-def build_hypothesis(digest: Dict[str, Any], judges_report: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def build_hypothesis(
+    digest: Dict[str, Any],
+    judges_report: Optional[Dict[str, Any]] = None,
+    cooldown_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     cfg = _load_json(CONFIG_FILE) or {}
     cooldown = int((cfg.get("evolution") or {}).get("cooldownRejectedRounds", 3))
     rejected = _load_recent_rejected_ids(LEARNING_LOG_FILE, cooldown=cooldown)
+    frozen = get_frozen_defect_ids(cooldown_path)
+    blocked = rejected | frozen
     top3 = extract_top_3_defects(digest)
-    candidate = next((d for d in top3 if d["id"] not in rejected), None)
+    candidate = next((d for d in top3 if d["id"] not in blocked and d["signature"] not in frozen), None)
 
     return {
         "schemaVersion": "5.0",
@@ -199,6 +211,7 @@ def build_hypothesis(digest: Dict[str, Any], judges_report: Optional[Dict[str, A
         "fitnessBaseline": judges_report.get("fitnessScore") if isinstance(judges_report, dict) else None,
         "topDefects": top3,
         "cooldownSkippedIds": sorted(rejected),
+        "circuitBreakerFrozenIds": sorted(frozen),
         "selectedHypothesis": candidate,
         "requiresIntervention": candidate is not None,
     }
