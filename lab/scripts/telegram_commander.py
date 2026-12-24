@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
-Secure Telegram Command Center for ChessLab v5.0 (scriptRev = 510).
+Secure Telegram Command Center for ChessLab v5.0 (scriptRev = 520).
 - Reads updates via Telegram getUpdates using persisted offset in lab/state/telegram_offset.json.
 - Executes commands EXCLUSIVELY when sender chat_id matches TELEGRAM_CHAT_ID from os.environ.
   Silently ignores every unauthorized sender and NEVER replies to them.
 - NEVER hardcodes, prints, or leaks any token, secret, PAT, or API key.
+- Calls answerCallbackQuery immediately on every button press and wraps every handler in try/except.
 - Supports both text commands and interactive Arabic Inline Keyboard buttons:
-  /menu, /status, /quota, /today, /run_core8, /run_anchor83, /run_factory,
-  /run_evolve, /pause, /resume, /studio_check, /approve_pr.
-- Run commands record pending tasks in lab/state/remote_control.json and write GITHUB_OUTPUT
-  so telegram-command-center.yml executes them immediately inside the SAME workflow run
-  without requiring an extra PAT (or dispatches via workflow_dispatch when GH_PAT exists).
+  /menu, /status, /quota, /test_keys, /today, /continuous, /stop_continuous,
+  /run_core8, /run_anchor83, /run_factory, /run_evolve, /pause, /resume,
+  /studio_check, /smart_summary, /rollback, /approve_pr.
 """
 from __future__ import annotations
 
@@ -30,8 +29,9 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from ai_analyst import answer_free_question, generate_analyst_summary
-from api_quota_tracker import format_quota_report_ar, get_quota_snapshot
+from api_quota_tracker import format_ping_report_ar, format_quota_report_ar, get_quota_snapshot, ping_all_keys
 from hourly_reporter import collect_today_summary, detect_studio_update_needed, format_today_summary_ar
+from match_factory import count_unified_pool
 from state_guard import manual_rollback_to_lkg
 from telegram_notify import (
     answer_callback_query,
@@ -42,7 +42,7 @@ from telegram_notify import (
     validate_credentials,
 )
 
-SCRIPT_REV = 510
+SCRIPT_REV = 520
 SCHEMA_VERSION = "5.0"
 STATE_DIR = REPO_ROOT / "lab" / "state"
 OFFSET_FILE = STATE_DIR / "telegram_offset.json"
@@ -54,10 +54,11 @@ QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 ANCHOR_SHA_FILE = REPO_ROOT / "lab" / "data" / "anchor83.sha256"
 
 RUN_COMMAND_MAP = {
-    "/run_core8": ("core8", "benchmark-suite.yml", "تشغيل core8 (8 مباريات)"),
-    "/run_anchor83": ("anchor83", "benchmark-suite.yml", "تشغيل anchor83 (83 مباراة)"),
+    "/run_core8": ("core8", "benchmark-suite.yml", "تشغيل فحص سريع"),
+    "/run_anchor83": ("anchor83", "benchmark-suite.yml", "تشغيل المرجع الكامل"),
     "/run_factory": ("factory_run", "match-factory.yml", "تشغيل مصنع المباريات"),
     "/run_evolve": ("auto_loop_once", "auto-evolution.yml", "تشغيل جولة تطور ذاتي"),
+    "/run_batch": ("continuous_batch", "auto-evolution.yml", "تشغيل دفعة مستمرة (10 مباريات)"),
 }
 
 MENU_KEYBOARD: List[List[Dict[str, str]]] = [
@@ -66,12 +67,12 @@ MENU_KEYBOARD: List[List[Dict[str, str]]] = [
         {"text": "🔑 رصيد المفاتيح", "callback_data": "/quota"},
     ],
     [
+        {"text": "🧪 اختبار المفاتيح", "callback_data": "/test_keys"},
         {"text": "📅 ملخص اليوم", "callback_data": "/today"},
-        {"text": "🔍 فحص AI Studio", "callback_data": "/studio_check"},
     ],
     [
-        {"text": "⚡ core8", "callback_data": "/run_core8"},
-        {"text": "🏛 anchor83", "callback_data": "/run_anchor83"},
+        {"text": "♾️ تشغيل مستمر", "callback_data": "/continuous"},
+        {"text": "🛑 إيقاف المستمر", "callback_data": "/stop_continuous"},
     ],
     [
         {"text": "🏭 المصنع", "callback_data": "/run_factory"},
@@ -83,9 +84,10 @@ MENU_KEYBOARD: List[List[Dict[str, str]]] = [
     ],
     [
         {"text": "🧠 ملخص ذكي الآن", "callback_data": "/smart_summary"},
-        {"text": "↩️ تراجع LKG", "callback_data": "/rollback"},
+        {"text": "🔍 فحص AI Studio", "callback_data": "/studio_check"},
     ],
     [
+        {"text": "↩️ تراجع LKG", "callback_data": "/rollback"},
         {"text": "🔀 أحدث PR / دمج", "callback_data": "/approve_pr"},
     ],
 ]
@@ -128,6 +130,8 @@ def load_remote_control(path: Optional[Path] = None) -> Dict[str, Any]:
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
         "paused": bool(obj.get("paused")),
+        "continuousMode": bool(obj.get("continuousMode")),
+        "consecutiveChains": int(obj.get("consecutiveChains") or 0),
         "pauseReason": str(obj.get("pauseReason") or ""),
         "updatedUtc": str(obj.get("updatedUtc") or ""),
         "updatedBy": str(obj.get("updatedBy") or "init"),
@@ -245,12 +249,14 @@ def _build_status_text() -> str:
             last_run_line = f"آخر تشغيل: {r0.get('name')} — {r0.get('conclusion') or r0.get('status')}"
 
     paused_label = "متوقف مؤقتاً ⏸" if remote["paused"] else "يعمل 🟢"
+    cont_label = "مفعّل ♾️" if remote.get("continuousMode") else "موقوف"
+    pool_count = count_unified_pool()
     return "\n".join([
         f"📊 حالة النظام — المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}",
-        f"• البوت: حي ✅ | الحالة: {paused_label}",
+        f"• البوت: حي ✅ | الحالة: {paused_label} | الوضع المستمر: {cont_label}",
         f"• {last_run_line}",
-        f"• scriptRev: {SCRIPT_REV} | Anchor 83: {'موثّق ✅ (' + anchor_sha[:10] + '…)' if anchor_sha else 'غير موجود ⚠️'}",
-        f"• طابور المصنع: {int(queue.get('count') or 0)} مباراة",
+        f"• scriptRev: {SCRIPT_REV} | المرجع: {'موثّق ✅ (' + anchor_sha[:10] + '…)' if anchor_sha else 'غير موجود ⚠️'}",
+        f"• مخزن المباريات الموحّد: {pool_count} مباراة",
         f"• آخر تحديث للمانيفست: {manifest.get('updatedUtc') or 'غير متاح'}",
     ])
 
@@ -362,6 +368,36 @@ def handle_command(
     if cmd == "/quota":
         snap = get_quota_snapshot(check_openrouter_api=True)
         return format_quota_report_ar(snap), MENU_KEYBOARD, None
+
+    if cmd == "/test_keys":
+        ping_res = ping_all_keys(ledger_path=analyst_ledger_path)
+        return format_ping_report_ar(ping_res), MENU_KEYBOARD, None
+
+    if cmd == "/continuous":
+        state = load_remote_control(remote_path)
+        state["continuousMode"] = True
+        state["paused"] = False
+        state["consecutiveChains"] = 0
+        state["pauseReason"] = ""
+        state["updatedBy"] = "telegram_commander"
+        save_remote_control(state, remote_path)
+        dispatched, dispatch_note = _try_dispatch_workflow("auto-evolution.yml", "continuous_batch")
+        if dispatched:
+            return "♾️ تم تفعيل الوضع المستمر (continuousMode=true) وإطلاق جلسة دفعات جديدة فوراً (35 دقيقة / 10 مباريات لكل دفعة).", MENU_KEYBOARD, None
+        return (
+            "♾️ تم تفعيل الوضع المستمر (continuousMode=true) وتصفير عداد السلاسل.\n"
+            f"سيبدأ تلقائياً في دورة auto-evolution الحالية أو التالية ({dispatch_note}).",
+            MENU_KEYBOARD,
+            "continuous_batch",
+        )
+
+    if cmd == "/stop_continuous":
+        state = load_remote_control(remote_path)
+        state["continuousMode"] = False
+        state["consecutiveChains"] = 0
+        state["updatedBy"] = "telegram_commander"
+        save_remote_control(state, remote_path)
+        return "🛑 تم إيقاف الوضع المستمر (continuousMode=false). ستتوقف الدفعة الحالية بأمان بعد حفظ آخر مباراة.", MENU_KEYBOARD, None
 
     if cmd == "/today":
         return format_today_summary_ar(collect_today_summary()), MENU_KEYBOARD, None
@@ -491,8 +527,17 @@ def main() -> int:
             # Strictly ignore unauthorized senders with zero reply.
             continue
         if cq_id:
-            answer_callback_query(token, cq_id, "جاري التنفيذ...")
-        reply_text, kb, action = handle_command(cmd_text)
+            try:
+                answer_callback_query(token, cq_id, "تم الاستلام — جاري التنفيذ...")
+            except Exception:
+                pass
+        try:
+            reply_text, kb, action = handle_command(cmd_text)
+        except Exception as exc:
+            err_msg = mask_token(f"{type(exc).__name__}: {str(exc)[:140]}", token)
+            reply_text = f"⚠️ تعذر تنفيذ الأمر ({cmd_text[:40]}): {err_msg}"
+            kb = MENU_KEYBOARD
+            action = None
         if action:
             same_run_action = action
         if kb:
