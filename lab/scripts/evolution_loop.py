@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""
+Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 500).
+Implements the strict 8-step decision gate with noiseMargin, veto protection,
+learning_log.jsonl recording, latest_cvc.json, and status_manifest.json updates.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from audit_checks import verify_anchor_sha
+from manifest_builder import build_status_manifest
+
+CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
+LOCK_FILE = REPO_ROOT / "lab" / "state" / "lock_state.json"
+LATEST_CVC_FILE = REPO_ROOT / "lab" / "state" / "latest_cvc.json"
+LEARNING_LOG_FILE = REPO_ROOT / "lab" / "state" / "learning_log.jsonl"
+
+
+def _load_json(path: Path) -> Optional[Dict[str, Any]]:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def evaluate_gate(
+    champion_judges: Dict[str, Any],
+    challenger_judges: Dict[str, Any],
+    champion_digest: Optional[Dict[str, Any]] = None,
+    challenger_digest: Optional[Dict[str, Any]] = None,
+    noise_margin: float = 12.0,
+) -> Dict[str, Any]:
+    reasons: List[str] = []
+    j1_ok = bool((challenger_judges.get("judges") or {}).get("judge1", {}).get("passed"))
+    j3_ok = not bool((challenger_judges.get("judges") or {}).get("judge3", {}).get("veto")) and bool(
+        (challenger_judges.get("judges") or {}).get("judge3", {}).get("passed")
+    )
+    if not j1_ok:
+        reasons.append("judge1_integrity_failed")
+    if not j3_ok:
+        reasons.append("judge3_efficiency_or_protection_failed")
+
+    c_fit = float(champion_judges.get("fitnessScore") or 0.0)
+    n_fit = float(challenger_judges.get("fitnessScore") or 0.0)
+    delta = round(n_fit - c_fit, 2)
+    if n_fit < c_fit + noise_margin:
+        reasons.append(f"fitness_below_noise_margin:{delta:+.2f}<{noise_margin}")
+
+    if isinstance(champion_digest, dict) and isinstance(challenger_digest, dict):
+        if int(challenger_digest.get("crashCount") or 0) > int(champion_digest.get("crashCount") or 0):
+            reasons.append("crash_count_regression")
+        if int(challenger_digest.get("allowedMateDowngrades") or 0) > int(champion_digest.get("allowedMateDowngrades") or 0):
+            reasons.append("allowed_mate_regression")
+        if str(challenger_digest.get("schemaVersion")) != "5.0":
+            reasons.append("schema_version_mismatch")
+
+    accepted = len(reasons) == 0
+    return {
+        "accepted": accepted,
+        "decision": "ACCEPTED" if accepted else "REJECTED",
+        "championFitness": c_fit,
+        "challengerFitness": n_fit,
+        "delta": delta,
+        "noiseMargin": noise_margin,
+        "failedGate": None if accepted else reasons[0],
+        "reasons": reasons or ["all_four_gates_passed"],
+    }
+
+
+def _next_round_number() -> int:
+    if not LEARNING_LOG_FILE.is_file():
+        return 1
+    max_r = 0
+    for line in LEARNING_LOG_FILE.read_text(encoding="utf-8").splitlines():
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                max_r = max(max_r, int(obj.get("round") or 0))
+        except Exception:
+            continue
+    return max_r + 1
+
+
+def main() -> int:
+    enabled = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
+    if not enabled:
+        print("AUTO_LOOP_DISABLED: AUTO_LOOP_ENABLED != 'true'.")
+        build_status_manifest(extra_note="تم إيقاف الحلقة التلقائية لأن AUTO_LOOP_ENABLED != true")
+        return 0
+
+    lock = _load_json(LOCK_FILE) or {}
+    if lock.get("emergencyStop") is True:
+        print("EMERGENCY_STOP_ACTIVE: aborting evolution loop safely.")
+        build_status_manifest(extra_note="توقف طوارئ مفعل في lock_state.json")
+        return 0
+
+    anchor_ok, anchor_sha, _ = verify_anchor_sha(REPO_ROOT)
+    if not anchor_ok:
+        print("ANCHOR83_MISMATCH: aborting evolution loop.")
+        build_status_manifest(extra_note="فشل مطابقة بصمة Anchor 83 SHA-256")
+        return 1
+
+    cfg = _load_json(CONFIG_FILE) or {}
+    noise_margin = float(os.environ.get("NOISE_MARGIN") or (cfg.get("evolution") or {}).get("noiseMargin", 12.0))
+    merge_mode = os.environ.get("AUTO_MERGE_MODE", "pr").strip().lower()
+    hyp_id = os.environ.get("HYPOTHESIS_ID", "manual_round").strip()
+    branch = os.environ.get("CHALLENGER_BRANCH", "challenger/manual").strip()
+
+    champ_j = _load_json(Path(os.environ.get("CHAMPION_JUDGES_PATH", "")))
+    chall_j = _load_json(Path(os.environ.get("CHALLENGER_JUDGES_PATH", "")))
+    champ_d = _load_json(Path(os.environ.get("CHAMPION_DIGEST_PATH", "")))
+    chall_d = _load_json(Path(os.environ.get("CHALLENGER_DIGEST_PATH", "")))
+
+    if not champ_j or not chall_j:
+        print("CVC_SKIP: champion or challenger judges report missing.")
+        build_status_manifest(extra_note="لا تتوفر تقارير قضاة مكتملة للمقارنة بعد")
+        return 0
+
+    res = evaluate_gate(champ_j, chall_j, champ_d, chall_d, noise_margin=noise_margin)
+    round_num = _next_round_number()
+    final_status = ("MERGED" if merge_mode == "auto_merge" else "PR_OPENED") if res["accepted"] else "REJECTED"
+
+    record = {
+        "schemaVersion": "5.0",
+        "scriptRev": 500,
+        "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "round": round_num,
+        "kind": "champion_vs_challenger",
+        "hypothesisId": hyp_id,
+        "challengerBranch": branch,
+        "mergeMode": merge_mode,
+        "decision": final_status,
+        "accepted": res["accepted"],
+        "championFitness": res["championFitness"],
+        "challengerFitness": res["challengerFitness"],
+        "delta": res["delta"],
+        "noiseMargin": noise_margin,
+        "failedGate": res["failedGate"],
+        "reasons": res["reasons"],
+        "anchorSha256": anchor_sha,
+    }
+    LATEST_CVC_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LATEST_CVC_FILE.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with LEARNING_LOG_FILE.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+    build_status_manifest(extra_note=f"الجولة {round_num}: {final_status} (فارق {res['delta']:+.2f})")
+    print(f"CVC_DONE: round={round_num} decision={final_status} delta={res['delta']:+.2f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
