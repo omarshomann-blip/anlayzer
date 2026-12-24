@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 4 Surgical Patch Writer for ChessLab v5.0 (scriptRev = 500).
+Phase 4 Surgical Patch Writer for ChessLab v5.0 (scriptRev = 510).
 - Strictly BLOCKED from reading lab/data/holdout/ (raises SecurityError).
 - Enforces lab/config/PROTECTED_PATHS.txt allowlist.
 - Supports AI provider fallback order from os.environ ONLY:
@@ -28,6 +28,7 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from api_quota_tracker import call_with_fallback
 from judges import find_protected_violations
 from smart_observer import SecurityError, assert_not_holdout
 
@@ -123,55 +124,56 @@ def main() -> int:
         print(f"PATCH_WRITER_BLOCKED: {reason}")
         return 1
 
-    provider, api_key = select_active_provider()
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
     branch_name = f"challenger/{ts}-{_slugify(sel.get('id', 'fix'))}"
+    prompt = (
+        "Return ONLY a concise JSON object with keys {\"summary\",\"file\",\"old\",\"new\"}. "
+        "Never modify protected paths or delete existing functionality.\n"
+        f"Hypothesis: {json.dumps(sel, ensure_ascii=False)}"
+    )
+    provider_used, raw_reply, attempts = call_with_fallback(prompt)
     out_meta = {
+        "schemaVersion": "5.0",
+        "scriptRev": 510,
         "branch": branch_name,
         "hypothesisId": sel.get("id"),
-        "provider": provider or "none",
+        "provider": provider_used or "none",
+        "providerAttempts": attempts,
         "allowedFiles": allowed_files,
-        "status": "NO_PROVIDER_CONFIGURED" if not provider else "READY_FOR_APPLY",
+        "status": "NO_PROVIDER_CONFIGURED" if not provider_used else "READY_FOR_APPLY",
     }
 
-    if provider and api_key:
-        prompt = (
-            "Return ONLY a concise JSON object with keys {\"summary\",\"file\",\"old\",\"new\"}. "
-            "Never modify protected paths or delete existing functionality.\n"
-            f"Hypothesis: {json.dumps(sel, ensure_ascii=False)}"
-        )
-        raw_reply = _call_provider_minimal(provider, api_key, prompt)
-        if raw_reply:
-            out_meta["providerResponded"] = True
-            # Note: automatic file mutation is strictly gated to small exact string replacement
-            m = re.search(r"\{[\s\S]*\}", raw_reply)
-            if m:
-                try:
-                    patch_obj = json.loads(m.group(0))
-                    target = str(patch_obj.get("file") or "")
-                    old_s = str(patch_obj.get("old") or "")
-                    new_s = str(patch_obj.get("new") or "")
-                    if target in allowed_files and old_s and new_s and old_s != new_s:
-                        delta_lines = len(old_s.splitlines()) + len(new_s.splitlines())
-                        ok_p, p_reason = validate_patch_target([target], max_lines, delta_lines)
-                        if not ok_p:
-                            out_meta["status"] = f"REJECTED:{p_reason}"
-                        else:
-                            tp = assert_not_holdout(str(REPO_ROOT / target))
-                            if tp.is_file():
-                                content = tp.read_text(encoding="utf-8")
-                                if content.count(old_s) == 1:
-                                    tp.write_text(content.replace(old_s, new_s, 1), encoding="utf-8")
-                                    syn_ok, syn_msg = verify_python_syntax()
-                                    if not syn_ok:
-                                        tp.write_text(content, encoding="utf-8")
-                                        out_meta["status"] = f"SYNTAX_REVERTED:{syn_msg}"
-                                    else:
-                                        out_meta["status"] = "PATCH_APPLIED"
+    if provider_used and raw_reply:
+        out_meta["providerResponded"] = True
+        # Note: automatic file mutation is strictly gated to small exact string replacement
+        m = re.search(r"\{[\s\S]*\}", raw_reply)
+        if m:
+            try:
+                patch_obj = json.loads(m.group(0))
+                target = str(patch_obj.get("file") or "")
+                old_s = str(patch_obj.get("old") or "")
+                new_s = str(patch_obj.get("new") or "")
+                if target in allowed_files and old_s and new_s and old_s != new_s:
+                    delta_lines = len(old_s.splitlines()) + len(new_s.splitlines())
+                    ok_p, p_reason = validate_patch_target([target], max_lines, delta_lines)
+                    if not ok_p:
+                        out_meta["status"] = f"REJECTED:{p_reason}"
+                    else:
+                        tp = assert_not_holdout(str(REPO_ROOT / target))
+                        if tp.is_file():
+                            content = tp.read_text(encoding="utf-8")
+                            if content.count(old_s) == 1:
+                                tp.write_text(content.replace(old_s, new_s, 1), encoding="utf-8")
+                                syn_ok, syn_msg = verify_python_syntax()
+                                if not syn_ok:
+                                    tp.write_text(content, encoding="utf-8")
+                                    out_meta["status"] = f"SYNTAX_REVERTED:{syn_msg}"
                                 else:
-                                    out_meta["status"] = "OLD_SNIPPET_NOT_UNIQUE"
-                except Exception:
-                    out_meta["status"] = "INVALID_PROVIDER_JSON"
+                                    out_meta["status"] = "PATCH_APPLIED"
+                            else:
+                                out_meta["status"] = "OLD_SNIPPET_NOT_UNIQUE"
+            except Exception:
+                out_meta["status"] = "INVALID_PROVIDER_JSON"
 
     meta_path = REPO_ROOT / "lab" / "state" / "last_patch.json"
     meta_path.parent.mkdir(parents=True, exist_ok=True)
