@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-24 deterministic integrity, invariant, and schema 5.0 audit checks (scriptRev = 510).
+24 deterministic integrity, invariant, and schema 5.0 audit checks (scriptRev = 520).
 Produces expectationFlags and structured pass/fail check records for judges.py.
 """
 from __future__ import annotations
