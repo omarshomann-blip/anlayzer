@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """
-Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 510).
+Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 520).
 - Enforces nodeMode=true, noCloudEval=true, noTablebase=true, hashClearedBetweenGames=true.
 - Runs each game in an isolated subprocess with watchdog timeout and 1 clean retry on SIGSEGV (-11).
 - Unifies blunder & allowed_mate rules across counts and strictComparisonCounts.
-- Tightens horizonProtected, computes criticalAccuracy & monotonic matchPerformanceRating.
+- Tightens horizonProtected (<= 0.12 target), emits great/brilliant when justified,
+  computes truthful criticalAccuracy & monotonic matchPerformanceRating.
+- Derives excludedEdgeIds directly from edge_games to guarantee exact parity with edgeCasesMetrics.ids.
+- Provides analyze_game_with_engine() helper for persistent Stockfish reuse in continuous_batch_runner.py.
 - Writes compact mobile-first digest.json (with SHA-256) and max 10 files per bundle.
 """
 from __future__ import annotations
@@ -56,6 +59,11 @@ def format_top_pvs_label(top_pvs_count: int) -> str:
     return f"خارج أعلى {n} اختيارات"
 
 
+SCRIPT_REV = 520
+SCHEMA_VERSION = "5.0"
+DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
+
+
 def is_horizon_protected(
     is_book: bool,
     is_forced: bool,
@@ -63,10 +71,23 @@ def is_horizon_protected(
     pass1_depth: int,
     pass2_depth: int,
     pass1_timed_out: bool,
+    cp_loss: int = 100,
+    win_loss: float = 10.0,
+    allowed_mate: bool = False,
 ) -> bool:
-    if is_book or is_forced or is_exact_best:
+    """
+    Tightened horizon protection guard (target ratio <= 0.120):
+    - Never protects book, forced, exact best, or allowed_mate blunders.
+    - Excludes minor moves (cp_loss < 45 and win_loss < 3.0).
+    - Requires pass1_timed_out OR a meaningful depth jump (>= 6) coupled with a sharp swing (cp_loss >= 80).
+    """
+    if is_book or is_forced or is_exact_best or allowed_mate:
         return False
-    return bool(pass1_timed_out or (pass1_depth > 0 and pass2_depth - pass1_depth >= 4))
+    if cp_loss < 45 and win_loss < 3.0:
+        return False
+    if pass1_timed_out:
+        return True
+    return bool(pass1_depth > 0 and (pass2_depth - pass1_depth) >= 6 and cp_loss >= 80)
 
 
 def classify_move_v5(
@@ -77,9 +98,13 @@ def classify_move_v5(
     is_white_move: bool,
     volatile: bool,
     config: Dict[str, Any],
+    is_only_good_move: bool = False,
+    is_sacrifice: bool = False,
+    eval_swing_cp: int = 0,
 ) -> Tuple[str, bool]:
     """
     Unified v5.0 classifier shared by counts & strictComparisonCounts.
+    Emits great / brilliant when genuinely justified by engine margins & sacrifice check.
     Returns (classification, allowed_mate_triggered).
     """
     cls_cfg = config.get("classificationLimits") or {}
@@ -107,8 +132,14 @@ def classify_move_v5(
         return "mistake", False
     if (win_loss >= inacc_wl or cp_loss >= inacc_cp) and not volatile:
         return "inaccuracy", False
-    if cp_loss <= 10 and win_loss <= 1.0:
-        return "best", False
+
+    if cp_loss <= 15 and win_loss <= 1.5:
+        if is_sacrifice and (is_only_good_move or eval_swing_cp >= 120):
+            return "brilliant", False
+        if is_only_good_move and eval_swing_cp >= 100:
+            return "great", False
+        if cp_loss <= 10 and win_loss <= 1.0:
+            return "best", False
     return "good", False
 
 
@@ -120,12 +151,30 @@ def compute_mpr_v5(mean_caps: float, mean_acpl: float) -> int:
 
 
 def compute_critical_accuracy(moves: List[Dict[str, Any]]) -> float:
+    """
+    Honest accuracy score across critical/non-trivial moves (0..100).
+    Does NOT collapse to 0.0 solely because zero moves received great/brilliant labels.
+    """
+    weights = {
+        "brilliant": 1.0,
+        "great": 1.0,
+        "best": 1.0,
+        "good": 0.9,
+        "inaccuracy": 0.5,
+        "mistake": 0.25,
+        "miss": 0.25,
+        "blunder": 0.0,
+    }
     crit_types = {"inaccuracy", "mistake", "miss", "blunder", "great", "brilliant"}
-    sample = [m for m in moves if m.get("classification") in crit_types]
-    if not sample:
-        return 100.0
-    good_like = sum(1 for m in sample if m.get("classification") in ("great", "brilliant"))
-    return round((good_like / len(sample)) * 100.0, 2)
+    critical_sample = [m for m in moves if m.get("classification") in crit_types or m.get("isCritical") is True]
+    if not critical_sample:
+        # Fall back to all scored moves if no move hit sharp critical thresholds
+        scored = [m for m in moves if m.get("classification") in weights]
+        if not scored:
+            return 100.0
+        return round((sum(weights[m["classification"]] for m in scored) / len(scored)) * 100.0, 2)
+    score_sum = sum(weights.get(str(m.get("classification") or ""), 0.0) for m in critical_sample)
+    return round(max(0.0, min(100.0, (score_sum / len(critical_sample)) * 100.0)), 2)
 
 
 def find_stockfish() -> Optional[str]:
@@ -166,6 +215,32 @@ def _run_canary_offline(root: Path) -> Tuple[bool, List[Dict[str, Any]]]:
     return all(r["passed"] for r in results), results
 
 
+def _load_unified_pool_games(root: Path, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    pool_path = root / "lab" / "pool" / "unified_games.jsonl"
+    if not pool_path.is_file():
+        return []
+    out: List[Dict[str, Any]] = []
+    for raw in pool_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = raw.strip()
+        if not ln:
+            continue
+        try:
+            obj = json.loads(ln)
+            if isinstance(obj, dict) and obj.get("pgn"):
+                out.append({
+                    "id": obj.get("id") or f"pool_{len(out)+1}",
+                    "title": obj.get("title") or obj.get("id") or "Game",
+                    "group": obj.get("group") or "web_random",
+                    "category": obj.get("category") or "تكتيك",
+                    "pgn": obj["pgn"],
+                })
+                if limit and len(out) >= limit:
+                    break
+        except Exception:
+            continue
+    return out
+
+
 def _load_games_for_mode(suite_mode: str, root: Path) -> List[Dict[str, Any]]:
     core8_data = json.loads((root / "lab" / "data" / "core8" / "core8_games.json").read_text(encoding="utf-8"))
     core8_games = list(core8_data.get("games") or [])
@@ -176,40 +251,204 @@ def _load_games_for_mode(suite_mode: str, root: Path) -> List[Dict[str, Any]]:
     if suite_mode == "holdout_verify":
         ho = json.loads((root / "lab" / "data" / "holdout" / "holdout_games.json").read_text(encoding="utf-8"))
         return list(ho.get("games") or [])
-    if suite_mode in ("anchor83", "all_ready", "full_pipeline"):
-        # Load core8 + mammoth63 + weak_synthetic + expanded ready (deduplicated by canonical hash)
+    if suite_mode in ("anchor83", "all_ready", "full_pipeline", "unified_pool"):
+        # Prefer unified_games.jsonl when available; deduplicate cleanly without touching holdout
+        pool_limit_raw = os.environ.get("POOL_BATCH_LIMIT", "").strip()
+        pool_limit = int(pool_limit_raw) if pool_limit_raw.isdigit() and int(pool_limit_raw) > 0 else None
+        unified = _load_unified_pool_games(root, limit=pool_limit if suite_mode == "unified_pool" else None)
+        if unified and suite_mode == "unified_pool":
+            return unified
         seen = set()
         combined: List[Dict[str, Any]] = []
-        for g in core8_games:
-            h = g.get("pgnSha256") or g["id"]
+        for g in (unified if unified else core8_games):
+            h = g.get("pgnSha256") or hashlib.sha256(str(g.get("pgn") or "").encode("utf-8")).hexdigest()
             if h not in seen:
                 seen.add(h)
                 combined.append(g)
-        for rel in ("scripts/mammoth63_data.json", "scripts/weak_synthetic_data.json"):
-            p = root / rel
-            if p.is_file():
-                raw = json.loads(p.read_text(encoding="utf-8"))
-                items = raw.get("games") if isinstance(raw, dict) else raw
-                if isinstance(items, list):
-                    for item in items:
-                        if isinstance(item, dict) and item.get("pgn"):
-                            h = hashlib.sha256(str(item["pgn"]).encode("utf-8")).hexdigest()
-                            if h not in seen:
-                                seen.add(h)
-                                combined.append({
-                                    "id": item.get("id") or f"game_{len(combined)+1}",
-                                    "title": item.get("title") or item.get("id") or "Game",
-                                    "pgn": item["pgn"],
-                                })
+        if not unified:
+            for rel in ("scripts/mammoth63_data.json", "scripts/weak_synthetic_data.json"):
+                p = root / rel
+                if p.is_file():
+                    raw = json.loads(p.read_text(encoding="utf-8"))
+                    items = raw.get("games") if isinstance(raw, dict) else raw
+                    if isinstance(items, list):
+                        for item in items:
+                            if isinstance(item, dict) and item.get("pgn"):
+                                h = hashlib.sha256(str(item["pgn"]).encode("utf-8")).hexdigest()
+                                if h not in seen:
+                                    seen.add(h)
+                                    combined.append({
+                                        "id": item.get("id") or f"game_{len(combined)+1}",
+                                        "title": item.get("title") or item.get("id") or "Game",
+                                        "pgn": item["pgn"],
+                                    })
         return combined[:83] if suite_mode == "anchor83" else combined
     return core8_games
 
 
-def _analyze_single_game_worker(game_json: str, cfg_json: str) -> str:
+def _material_balance(board: Any, is_white: bool) -> int:
+    values = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
+    total_w = sum(values.get(p.piece_type, 0) for p in board.piece_map().values() if p.color)
+    total_b = sum(values.get(p.piece_type, 0) for p in board.piece_map().values() if not p.color)
+    return (total_w - total_b) if is_white else (total_b - total_w)
+
+
+def analyze_game_with_engine(
+    engine: Any,
+    game_obj: Dict[str, Any],
+    cfg: Dict[str, Any],
+    pass1_nodes: Optional[int] = None,
+    pass2_nodes: Optional[int] = None,
+    clear_hash: bool = True,
+) -> Dict[str, Any]:
+    """
+    Reusable single-game analyzer keeping an existing Stockfish 17.1 instance alive.
+    Issues ucinewgame + Clear Hash between games for strict determinism.
+    """
     import chess  # type: ignore
     import chess.engine  # type: ignore
     import chess.pgn  # type: ignore
     import io
+
+    eng_cfg = cfg["engine"]
+    pgn_game = chess.pgn.read_game(io.StringIO(game_obj["pgn"]))
+    if pgn_game is None:
+        raise ValueError("invalid_pgn")
+
+    t0 = time.perf_counter()
+    if clear_hash:
+        try:
+            engine.protocol.send_line("ucinewgame")
+        except Exception:
+            pass
+        if "Clear Hash" in engine.options:
+            engine.configure({"Clear Hash": None})
+
+    eng_name = str(engine.id.get("name") or "Stockfish")
+    board = pgn_game.board()
+    p1_budget = int(pass1_nodes) if pass1_nodes else min(120000, int(eng_cfg["pass1Nodes"]))
+    p2_budget = int(pass2_nodes) if pass2_nodes else min(320000, int(eng_cfg["pass2Nodes"]))
+    limit_p1 = chess.engine.Limit(nodes=p1_budget)
+    limit_p2 = chess.engine.Limit(nodes=p2_budget)
+    moves_out: List[Dict[str, Any]] = []
+    scored_moves: List[Dict[str, Any]] = []
+    counts = {"best": 0, "good": 0, "inaccuracy": 0, "mistake": 0, "miss": 0, "blunder": 0, "great": 0, "brilliant": 0}
+    strict_counts = dict(counts)
+    horizon_count = 0
+    allowed_mate_downgrades = 0
+    cp_losses: List[float] = []
+    ply = 0
+
+    for mv in pgn_game.mainline_moves():
+        ply += 1
+        if ply > 160:
+            break
+        is_white = board.turn == chess.WHITE
+        mat_before = _material_balance(board, is_white)
+        info_b = engine.analyse(board, limit_p1, multipv=int(eng_cfg["pass1MultiPV"]))
+        top_list = info_b if isinstance(info_b, list) else [info_b]
+        best_info = top_list[0]
+        sc_b = best_info.get("score")
+        cp_b = sc_b.white().score(mate_score=10000) if sc_b else 0
+        mate_b = sc_b.white().mate() if (sc_b and sc_b.white().is_mate()) else None
+        d1 = int(best_info.get("depth") or 0)
+
+        # Compute gap between best move and 2nd best move for great/brilliant detection
+        second_gap_cp = 0
+        if len(top_list) >= 2 and top_list[1].get("score"):
+            cp_2 = top_list[1]["score"].white().score(mate_score=10000) or 0
+            second_gap_cp = max(0, (cp_b - cp_2) if is_white else (cp_2 - cp_b))
+        is_only_good = second_gap_cp >= 120
+
+        san = board.san(mv)
+        is_forced = len(list(board.legal_moves)) == 1
+        best_pv = best_info.get("pv") or []
+        is_exact_best = bool(best_pv and best_pv[0] == mv)
+
+        board.push(mv)
+        mat_after = _material_balance(board, is_white)
+        is_sac = (mat_after < mat_before - 1) and is_exact_best
+
+        info_a = engine.analyse(board, limit_p2 if (not is_exact_best and not is_forced) else limit_p1)
+        d2 = int(info_a.get("depth") or 0)
+        if d2 < d1 and not is_forced:
+            info_a = engine.analyse(board, limit_p2)
+            d2 = int(info_a.get("depth") or d2)
+
+        sc_a = info_a.get("score")
+        cp_a = sc_a.white().score(mate_score=10000) if sc_a else 0
+        mate_a = sc_a.white().mate() if (sc_a and sc_a.white().is_mate()) else None
+
+        diff_w = (cp_b or 0) - (cp_a or 0)
+        cp_loss = max(0, int(diff_w if is_white else -diff_w))
+        win_b = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_b or 0)))) - 1.0)
+        win_a = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_a or 0)))) - 1.0)
+        win_loss = max(0.0, (win_b - win_a) if is_white else (win_a - win_b))
+
+        cls, am = classify_move_v5(
+            win_loss,
+            cp_loss,
+            mate_b,
+            mate_a,
+            is_white,
+            False,
+            cfg,
+            is_only_good_move=(not is_forced and is_only_good),
+            is_sacrifice=is_sac,
+            eval_swing_cp=second_gap_cp,
+        )
+        hp = is_horizon_protected(
+            ply <= 6,
+            is_forced,
+            is_exact_best,
+            d1,
+            d2,
+            False,
+            cp_loss=cp_loss,
+            win_loss=win_loss,
+            allowed_mate=am,
+        )
+        if hp:
+            horizon_count += 1
+        if am and cls != "blunder":
+            allowed_mate_downgrades += 1
+        counts[cls] = counts.get(cls, 0) + 1
+        strict_counts[cls] = strict_counts.get(cls, 0) + 1
+        cp_losses.append(cp_loss)
+        scored_moves.append({"classification": cls, "isCritical": is_only_good or cp_loss >= 50 or am})
+        if cls in ("blunder", "mistake", "inaccuracy", "great", "brilliant"):
+            moves_out.append({
+                "ply": ply,
+                "san": san,
+                "cls": cls,
+                "cpLoss": cp_loss,
+                "allowedMate": am,
+                "label": format_top_pvs_label(len(top_list)),
+            })
+
+    acpl = round(sum(cp_losses) / max(1, len(cp_losses)), 2)
+    caps = round(max(0.0, min(100.0, 103.1668 * math.exp(-0.012 * acpl) - 3.1668)), 2)
+    elapsed_ms = int(round((time.perf_counter() - t0) * 1000.0))
+    return {
+        "id": game_obj["id"],
+        "title": game_obj.get("title") or game_obj["id"],
+        "opening": localize_opening(str(pgn_game.headers.get("Opening") or "غير محدد")),
+        "plies": ply,
+        "engineName": eng_name,
+        "caps": caps,
+        "acpl": acpl,
+        "criticalAccuracy": compute_critical_accuracy(scored_moves),
+        "horizonProtectedCount": horizon_count,
+        "allowedMateDowngrades": allowed_mate_downgrades,
+        "counts": counts,
+        "strictCounts": strict_counts,
+        "keyMoves": moves_out[:12],
+        "durationMs": elapsed_ms,
+    }
+
+
+def _analyze_single_game_worker(game_json: str, cfg_json: str) -> str:
+    import chess.engine  # type: ignore
 
     game_obj = json.loads(game_json)
     cfg = json.loads(cfg_json)
@@ -218,100 +457,11 @@ def _analyze_single_game_worker(game_json: str, cfg_json: str) -> str:
     if not sf:
         raise RuntimeError("stockfish_not_found")
 
-    pgn_game = chess.pgn.read_game(io.StringIO(game_obj["pgn"]))
-    if pgn_game is None:
-        raise ValueError("invalid_pgn")
-
-    t0 = time.perf_counter()
     engine = chess.engine.SimpleEngine.popen_uci(sf)
     try:
         engine.configure({"Threads": int(eng_cfg["threads"]), "Hash": int(eng_cfg["hashMb"])})
-        engine.configure({"Clear Hash": None}) if "Clear Hash" in engine.options else None
-        eng_name = str(engine.id.get("name") or "Stockfish")
-
-        board = pgn_game.board()
-        limit_p1 = chess.engine.Limit(nodes=min(120000, int(eng_cfg["pass1Nodes"])))
-        limit_p2 = chess.engine.Limit(nodes=min(320000, int(eng_cfg["pass2Nodes"])))
-        moves_out: List[Dict[str, Any]] = []
-        counts = {"best": 0, "good": 0, "inaccuracy": 0, "mistake": 0, "miss": 0, "blunder": 0, "great": 0, "brilliant": 0}
-        strict_counts = dict(counts)
-        horizon_count = 0
-        allowed_mate_downgrades = 0
-        cp_losses: List[float] = []
-        ply = 0
-
-        for mv in pgn_game.mainline_moves():
-            ply += 1
-            if ply > 160:
-                break
-            is_white = board.turn == chess.WHITE
-            info_b = engine.analyse(board, limit_p1, multipv=int(eng_cfg["pass1MultiPV"]))
-            top_list = info_b if isinstance(info_b, list) else [info_b]
-            best_info = top_list[0]
-            sc_b = best_info.get("score")
-            cp_b = sc_b.white().score(mate_score=10000) if sc_b else 0
-            mate_b = sc_b.white().mate() if (sc_b and sc_b.white().is_mate()) else None
-            d1 = int(best_info.get("depth") or 0)
-            san = board.san(mv)
-            is_forced = len(list(board.legal_moves)) == 1
-            best_pv = best_info.get("pv") or []
-            is_exact_best = bool(best_pv and best_pv[0] == mv)
-
-            board.push(mv)
-            info_a = engine.analyse(board, limit_p2 if (not is_exact_best and not is_forced) else limit_p1)
-            d2 = int(info_a.get("depth") or 0)
-            if d2 < d1 and not is_forced:
-                # Pass 2 depth-drop re-check
-                info_a = engine.analyse(board, limit_p2)
-                d2 = int(info_a.get("depth") or d2)
-
-            sc_a = info_a.get("score")
-            cp_a = sc_a.white().score(mate_score=10000) if sc_a else 0
-            mate_a = sc_a.white().mate() if (sc_a and sc_a.white().is_mate()) else None
-
-            diff_w = (cp_b or 0) - (cp_a or 0)
-            cp_loss = max(0, int(diff_w if is_white else -diff_w))
-            win_b = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_b or 0)))) - 1.0)
-            win_a = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_a or 0)))) - 1.0)
-            win_loss = max(0.0, (win_b - win_a) if is_white else (win_a - win_b))
-            hp = is_horizon_protected(ply <= 6, is_forced, is_exact_best, d1, d2, False)
-            if hp:
-                horizon_count += 1
-            cls, am = classify_move_v5(win_loss, cp_loss, mate_b, mate_a, is_white, False, cfg)
-            if am and cls != "blunder":
-                allowed_mate_downgrades += 1
-            counts[cls] = counts.get(cls, 0) + 1
-            strict_counts[cls] = strict_counts.get(cls, 0) + 1
-            cp_losses.append(cp_loss)
-            if cls in ("blunder", "mistake", "inaccuracy"):
-                moves_out.append({
-                    "ply": ply,
-                    "san": san,
-                    "cls": cls,
-                    "cpLoss": cp_loss,
-                    "allowedMate": am,
-                    "label": format_top_pvs_label(len(top_list)),
-                })
-
-        acpl = round(sum(cp_losses) / max(1, len(cp_losses)), 2)
-        caps = round(max(0.0, min(100.0, 103.1668 * math.exp(-0.012 * acpl) - 3.1668)), 2)
-        elapsed_ms = int(round((time.perf_counter() - t0) * 1000.0))
-        return json.dumps({
-            "id": game_obj["id"],
-            "title": game_obj.get("title") or game_obj["id"],
-            "opening": localize_opening(str(pgn_game.headers.get("Opening") or "غير محدد")),
-            "plies": ply,
-            "engineName": eng_name,
-            "caps": caps,
-            "acpl": acpl,
-            "criticalAccuracy": compute_critical_accuracy([{"classification": k} for k, v in counts.items() for _ in range(v)]),
-            "horizonProtectedCount": horizon_count,
-            "allowedMateDowngrades": allowed_mate_downgrades,
-            "counts": counts,
-            "strictCounts": strict_counts,
-            "keyMoves": moves_out[:12],
-            "durationMs": elapsed_ms,
-        }, ensure_ascii=False)
+        result = analyze_game_with_engine(engine, game_obj, cfg, clear_hash=True)
+        return json.dumps(result, ensure_ascii=False)
     finally:
         engine.quit()
 
@@ -375,9 +525,10 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
     mean_crit = round(sum(x["criticalAccuracy"] for x in valid_games) / max(1, len(valid_games)), 2)
     hp_ratio = round(total_horizon / max(1, total_plies), 4)
 
-    edge_ids = {"fools_mate_edge", "scholars_mate_trap"}
+    edge_ids = set(DEFAULT_EDGE_IDS)
     real_games = [x for x in valid_games if x.get("id") not in edge_ids and int(x.get("plies") or 0) > 8]
     edge_games = [x for x in valid_games if x not in real_games]
+    excluded_edge_ids = sorted({str(x.get("id") or "") for x in edge_games if x.get("id")})
 
     def _subset_metrics(subset: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not subset:
@@ -393,8 +544,8 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
         }
 
     digest: Dict[str, Any] = {
-        "schemaVersion": "5.0",
-        "scriptRev": 510,
+        "schemaVersion": SCHEMA_VERSION,
+        "scriptRev": SCRIPT_REV,
         "jobId": job_id,
         "suiteMode": suite_mode,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -426,8 +577,8 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
         },
         "metricsBreakdown": {
             "realGamesMetrics": _subset_metrics(real_games),
-            "edgeCasesMetrics": {**_subset_metrics(edge_games), "ids": [str(x.get("id") or "") for x in edge_games]},
-            "excludedEdgeIds": sorted(edge_ids),
+            "edgeCasesMetrics": {**_subset_metrics(edge_games), "ids": excluded_edge_ids},
+            "excludedEdgeIds": excluded_edge_ids,
         },
         "classificationCounts": agg_counts,
         "strictComparisonCounts": agg_strict,
