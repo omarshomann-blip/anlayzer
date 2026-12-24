@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "jobId": "initial_v5_state",
+  "suiteMode": "core8",
+  "timestampUtc": "2026-12-23T18:20:00Z",
+  "engineName": "Stockfish 17.1 (بانتظار أول تشغيل)",
+  "overallStatus": "IDLE",
+  "anchorOk": true,
+  "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
+  "expectedGames": 0,
+  "completedGames": 0,
+  "crashCount": 0,
+  "allowedMateDowngrades": 0,
+  "bundleFileCount": 0,
+  "isolation": {
+    "nodeMode": true,
+    "pass1Nodes": 750000,
+    "pass2Nodes": 2000000,
+    "noCloudEval": true,
+    "noTablebase": true,
+    "hashClearedBetweenGames": true
+  },
+  "summaryMetrics": {
+    "meanCaps": 0,
+    "meanAcpl": 0,
+    "criticalAccuracy": 0,
+    "matchPerformanceRating": 0,
+    "horizonProtectedCount": 0,
+    "horizonProtectedRatio": 0,
+    "arabicLocalizationComplete": true
+  },
+  "classificationCounts": {
+    "best": 0,
+    "good": 0,
+    "inaccuracy": 0,
+    "mistake": 0,
+    "miss": 0,
+    "blunder": 0,
+    "great": 0,
+    "brilliant": 0
+  },
+  "strictComparisonCounts": {
+    "best": 0,
+    "good": 0,
+    "inaccuracy": 0,
+    "mistake": 0,
+    "miss": 0,
+    "blunder": 0,
+    "great": 0,
+    "brilliant": 0
+  },
+  "timing": {
+    "totalDurationMs": 0,
+    "gamesSumMs": 0,
+    "overheadMs": 0,
+    "timingReconcileOk": true
+  },
+  "auditChecks": {
+    "totalCount": 24,
+    "passedCount": 0,
+    "allPassed": false,
+    "checks": []
+  },
+  "gamesSummary": []
+}
