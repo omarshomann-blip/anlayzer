@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 510,
+  "providers": [
+    "gemini",
+    "groq",
+    "openrouter"
+  ],
+  "daysUtc": {},
+  "daysCairo": {},
+  "providerSummary": {
+    "gemini": {
+      "status": "unknown",
+      "lastErrorCode": null,
+      "lastErrorDetail": "",
+      "cooldownUntilUtc": "",
+      "lastUsedUtc": "",
+      "lastSuccessUtc": ""
+    },
+    "groq": {
+      "status": "unknown",
+      "lastErrorCode": null,
+      "lastErrorDetail": "",
+      "cooldownUntilUtc": "",
+      "lastUsedUtc": "",
+      "lastSuccessUtc": ""
+    },
+    "openrouter": {
+      "status": "unknown",
+      "lastErrorCode": null,
+      "lastErrorDetail": "",
+      "cooldownUntilUtc": "",
+      "lastUsedUtc": "",
+      "lastSuccessUtc": ""
+    }
+  },
+  "updatedUtc": ""
+}
