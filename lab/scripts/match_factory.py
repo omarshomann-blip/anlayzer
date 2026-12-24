@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 3 scheduled Match Factory for ChessLab v5.0 (scriptRev = 500).
+Phase 3 scheduled Match Factory for ChessLab v5.0 (scriptRev = 510).
 Fetches legal public PGNs (plus optional PLAYER_USERNAME), validates every move via python-chess,
 deduplicates against seen_hashes.json, Anchor 83, and Holdout (zero data leakage),
 classifies games, and writes a capped batch to lab/data/queue/pending_games.json.
@@ -74,7 +74,7 @@ def ingest_pgn_text(pgn_text: str, source: str, max_add: int = 20) -> Dict[str, 
     import chess.pgn  # type: ignore
 
     pgn_hashes, fen_hashes = _load_protected_hashes()
-    queue = _load_json(QUEUE_FILE, {"schemaVersion": "5.0", "scriptRev": 500, "count": 0, "games": []})
+    queue = _load_json(QUEUE_FILE, {"schemaVersion": "5.0", "scriptRev": 510, "count": 0, "games": []})
     items: List[Dict[str, Any]] = list(queue.get("games") or [])
     added = 0
     skipped = 0
@@ -131,7 +131,7 @@ def ingest_pgn_text(pgn_text: str, source: str, max_add: int = 20) -> Dict[str, 
     QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
     QUEUE_FILE.write_text(json.dumps({
         "schemaVersion": "5.0",
-        "scriptRev": 500,
+        "scriptRev": 510,
         "count": len(items),
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "games": items,
