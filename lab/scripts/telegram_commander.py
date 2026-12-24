@@ -32,6 +32,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from ai_analyst import answer_free_question, generate_analyst_summary
 from api_quota_tracker import format_quota_report_ar, get_quota_snapshot
 from hourly_reporter import collect_today_summary, detect_studio_update_needed, format_today_summary_ar
+from state_guard import manual_rollback_to_lkg
 from telegram_notify import (
     answer_callback_query,
     clean_credential,
@@ -82,6 +83,7 @@ MENU_KEYBOARD: List[List[Dict[str, str]]] = [
     ],
     [
         {"text": "🧠 ملخص ذكي الآن", "callback_data": "/smart_summary"},
+        {"text": "↩️ تراجع LKG", "callback_data": "/rollback"},
     ],
     [
         {"text": "🔀 أحدث PR / دمج", "callback_data": "/approve_pr"},
@@ -349,6 +351,10 @@ def handle_command(
         )
         prefix = f"🧠 إجابة ذكية ({ans['provider']}):\n" if ans.get("ok") and ans.get("provider") else ""
         return f"{prefix}{ans['answer']}", MENU_KEYBOARD, None
+
+    if cmd == "/rollback":
+        ok_rb, rb_msg = manual_rollback_to_lkg()
+        return rb_msg, MENU_KEYBOARD, None
 
     if cmd == "/status":
         return _build_status_text(), MENU_KEYBOARD, None
