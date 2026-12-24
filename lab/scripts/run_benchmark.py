@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 500).
+Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 510).
 - Enforces nodeMode=true, noCloudEval=true, noTablebase=true, hashClearedBetweenGames=true.
 - Runs each game in an isolated subprocess with watchdog timeout and 1 clean retry on SIGSEGV (-11).
 - Unifies blunder & allowed_mate rules across counts and strictComparisonCounts.
@@ -145,6 +145,9 @@ def _run_canary_offline(root: Path) -> Tuple[bool, List[Dict[str, Any]]]:
             ok = board.is_stalemate()
         if ok and case.get("expectedLegalMovesCount") is not None:
             ok = len(list(board.legal_moves)) == int(case["expectedLegalMovesCount"])
+        if ok and case.get("expectedOnlyUci"):
+            legal = [m.uci() for m in board.legal_moves]
+            ok = len(legal) == 1 and legal[0] == str(case["expectedOnlyUci"])
         if ok and case.get("expectedBestUci"):
             mv = chess.Move.from_uci(case["expectedBestUci"])
             ok = mv in board.legal_moves
@@ -374,7 +377,7 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
 
     digest: Dict[str, Any] = {
         "schemaVersion": "5.0",
-        "scriptRev": 500,
+        "scriptRev": 510,
         "jobId": job_id,
         "suiteMode": suite_mode,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -416,7 +419,11 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
             "canaryPassed": canary_ok,
             "allPassed": canary_ok and crash_count == 0,
         },
-        "canarySummary": {"passed": sum(1 for r in canary_results if r["passed"]), "total": len(canary_results)},
+        "canarySummary": {
+            "passed": sum(1 for r in canary_results if r["passed"]),
+            "total": len(canary_results),
+            "failedIds": [r["id"] for r in canary_results if not r["passed"]],
+        },
         "gamesSummary": [
             {
                 "id": x.get("id"),
