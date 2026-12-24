@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 415).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 416).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 415, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 416, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 415, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 416, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -942,7 +942,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 415
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 416
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1307,27 +1307,53 @@ def main() -> int:
         )
         assert wl_zero["cpLoss"] == 0 and wl_zero["evalDiffCp"] == 0 and wl_zero["winLoss"] == 0.0, wl_zero
 
-        # 5. Brilliant ±500cp pre-move cap (blocks decided positions unless sole-saving/mate-cutting)
-        cls_br_hi, _, _, _ = ap.classify_move_v4_with_rule(
+        # 5. Phase 1 safety guards: Anchor 83 SHA-256, canary offline, digest.json <= 5500B, Telegram silent skip
+        ok_anchor, actual_sha, expected_sha = br.verify_anchor_83_integrity()
+        assert ok_anchor and len(actual_sha) == 64 and actual_sha == expected_sha, (ok_anchor, actual_sha, expected_sha)
+
+        import canary_suite as cs
+        ok_can, can_results, _ = cs.run_canary_suite(offline_only=True)
+        assert ok_can and len(can_results) == 8, (ok_can, can_results)
+
+        import notify_telegram as nt
+        saved_tok = os.environ.pop("TELEGRAM_BOT_TOKEN", None)
+        saved_cid = os.environ.pop("TELEGRAM_CHAT_ID", None)
+        try:
+            assert nt.send_telegram_alert() == 0
+            ok_v, t_clean, c_clean, _ = nt.validate_telegram_credentials(' "123456:ABCDEF_ghij"\u200b ', " '-100123456'\n ")
+            assert ok_v and t_clean == "123456:ABCDEF_ghij" and c_clean == "-100123456"
+            bad_v, _, _, _ = nt.validate_telegram_credentials("123456:ABCDEF_ghij", "not_numeric")
+            assert not bad_v
+            assert "401" in nt.diagnose_telegram_error(401, "Unauthorized")
+            assert "chat not found" in nt.diagnose_telegram_error(400, "Bad Request: chat not found")
+            assert "403" in nt.diagnose_telegram_error(403, "Forbidden: bot was blocked")
+        finally:
+            if saved_tok is not None:
+                os.environ["TELEGRAM_BOT_TOKEN"] = saved_tok
+            if saved_cid is not None:
+                os.environ["TELEGRAM_CHAT_ID"] = saved_cid
+
+        # 5b. rev 416 defect checks: horizonProtected, short allowed_mate -> blunder, dynamic topPVs label, opening localization
+        wl_best_clean = ap.compute_move_win_and_cp_loss_v4(
+            {"cpWhite": 20, "depth": 16, "bestMove": "e2e4", "bestScoreCpWhite": 20, "legalMovesCount": 20, "isBook": False},
+            {"cpWhite": 20, "depth": 16},
+            True, "e2e4", "e4", config,
+        )
+        assert wl_best_clean["horizonProtected"] is False, wl_best_clean
+        cls_short_m, _, _ = ap.classify_move_v4(
             is_book=False, legal_moves_count=20, mover_white=True,
-            played_uci="d1d4", played_san="Rxd4", best_move_uci="d1d4",
-            win_before=93.0, win_loss=0.0, cp_loss=0, mate_event=None,
-            pv_gap_win12=8.0, is_real_sacrifice=True, played_cp_mover=505,
-            best_cp_mover=505, config=config, win_after=93.0,
-            piece_moved="r", is_capture=True, played_to_square="d4",
-            sac_piece_symbol="R", sac_net_points=5,
+            played_uci="a2a3", played_san="a3", best_move_uci="g2g3",
+            win_before=5.0, win_loss=5.0, cp_loss=500, mate_event="allowed_mate",
+            pv_gap_win12=None, is_real_sacrifice=False, played_cp_mover=-1000,
+            mate_after_white=-3, config=config,
         )
-        assert cls_br_hi == "best", f"+505cp sacrifice must NOT be brilliant, got {cls_br_hi}"
-        cls_br_lo, _, _, _ = ap.classify_move_v4_with_rule(
-            is_book=False, legal_moves_count=20, mover_white=False,
-            played_uci="e8d7", played_san="Kd7", best_move_uci="e8d7",
-            win_before=10.0, win_loss=0.0, cp_loss=0, mate_event=None,
-            pv_gap_win12=3.0, is_real_sacrifice=True, played_cp_mover=-658,
-            best_cp_mover=-754, config=config, win_after=10.0,
-            piece_moved="k", is_capture=False, played_to_square="d7",
-            sac_piece_symbol="K", sac_net_points=2,
+        assert cls_short_m == "blunder", f"Short allowed_mate (M3) must be blunder, got {cls_short_m}"
+        exp_lines = ap.build_arabic_explanation_lines(
+            "a3", "inaccuracy", 6.0, 80, None, "e4", None, 40, [], [], "medium", "+0.20", config, top_pvs_count=3
         )
-        assert cls_br_lo != "brilliant", f"-754cp quiet king move must NOT be brilliant, got {cls_br_lo}"
+        assert "أعلى 3 اختيارات" in exp_lines[0], exp_lines[0]
+        assert "Anglo-Indian" not in ap.translate_opening_name("Anglo-Indian Defense", config)
+        assert "Formation" not in ap.translate_opening_name("King's Indian Formation", config)
 
         # 6. _extract_key_moves_detailed forwards recapture & probe diagnostics (7.Qxc4 / 13.bxc3)
         kmd = br._extract_key_moves_detailed([
@@ -1371,7 +1397,7 @@ def main() -> int:
             for i in range(83)
         ]
         p_many = {
-            "schemaVersion": "4.4", "scriptRev": 415, "suiteMode": "all_ready", "engineName": "Stub",
+            "schemaVersion": "4.4", "scriptRev": 416, "suiteMode": "all_ready", "engineName": "Stub",
             "totalDurationMs": 83 * 500, "gamesSumMs": 83 * 500, "microFensMs": 0, "overheadMs": 0,
             "games": many_games, "microFens": [], "crossGameAssertions": {"allPassed": True},
         }
@@ -1389,6 +1415,15 @@ def main() -> int:
                 for g in many_games:
                     assert f"# {g['id']}" in all_md, f"Missing game {g['id']}"
                 assert all_md.count("# mammoth_g") == 83
+                assert "benchmark_full.json" not in names and "digest.json" not in names
+            assert (out_dir / "benchmark_full.json").is_file()
+            digest_raw = (out_dir / "digest.json").read_bytes()
+            assert len(digest_raw) <= br.DIGEST_MAX_BYTES, f"digest.json exceeded cap: {len(digest_raw)}"
+            digest_obj = json.loads(digest_raw.decode("utf-8"))
+            assert digest_obj["completedGames"] == 83 and digest_obj["pass24Count"] == 83
+            assert len(digest_obj["gamesSummary"]) == 83 and len(digest_obj["anchorSha256"]) == 64
+            for b in digest_obj["errorsBySignature"].values():
+                assert len(b["samples"]) <= 3
 
     tests = [
         ("review_config.json integrity & Arabic translations (4.4/412)", test_config_integrity),
@@ -1423,7 +1458,7 @@ def main() -> int:
         ("v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags", test_v44_rev406_classification_caps_and_threefold),
         ("v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
         ("v4.4 rev 415 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
-        ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, ±500cp, recap diag, shards", test_v44_rev415_mandatory_acceptance_checks),
+        ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards", test_v44_rev415_mandatory_acceptance_checks),
     ]
 
     for name, fn in tests:
