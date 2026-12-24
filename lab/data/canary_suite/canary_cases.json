@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 500,
+  "cases": [
+    {
+      "id": "canary_forced_mate_1",
+      "category": "mate_in_1",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+      "expectedBestUci": "d1d8",
+      "expectedMateIn": 1
+    },
+    {
+      "id": "canary_mate_in_2_to_5",
+      "category": "mate_in_2_to_5",
+      "fen": "k7/8/2K5/8/8/8/8/1R5Q w - - 0 1",
+      "expectedBestUci": "h1h8",
+      "expectedMateIn": 2
+    },
+    {
+      "id": "canary_valid_sacrifice",
+      "category": "valid_sacrifice",
+      "fen": "rnbq1rk1/ppp2ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
+      "moveUci": "d3h7",
+      "mustBeLegalCapture": true
+    },
+    {
+      "id": "canary_clear_blunder_vs_sac",
+      "category": "blunder",
+      "fen": "rnbqkbnr/ppp2ppp/8/3pp3/4P3/5Q2/PPPP1PPP/RNB1KBNR w KQkq - 0 3",
+      "playedUci": "f3g4",
+      "minCpLoss": 500
+    },
+    {
+      "id": "canary_stalemate_draw",
+      "category": "stalemate",
+      "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1",
+      "expectStalemate": true
+    },
+    {
+      "id": "canary_underpromotion_legal",
+      "category": "underpromotion",
+      "fen": "7k/4P1R1/8/8/8/8/8/6K1 w - - 0 1",
+      "moveUci": "e7e8n",
+      "mustBeLegal": true,
+      "expectPromotionPiece": "n"
+    },
+    {
+      "id": "canary_forced_only_move",
+      "category": "forced_move",
+      "fen": "6k1/7R/6K1/8/8/8/8/8 b - - 0 1",
+      "expectedLegalMovesCount": 1,
+      "expectedOnlyUci": "g8f8"
+    },
+    {
+      "id": "canary_book_opening_move",
+      "category": "book_move",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "moveUci": "e2e4",
+      "mustBeLegal": true
+    },
+    {
+      "id": "canary_kqk_win_valid",
+      "category": "forced_mate",
+      "fen": "8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1",
+      "minEvalCpWhite": 500
+    }
+  ]
+}
