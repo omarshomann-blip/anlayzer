@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 415).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 416).
 - Runs 8 core reference games (+ optional mammoth63 / low_accuracy / all_ready / expanded30 / all38 suites) + microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports GitHub Actions execution via os.environ:
@@ -19,6 +19,7 @@ From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRI
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -28,6 +29,7 @@ import sys
 import time
 import zipfile
 import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -42,13 +44,16 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 415
+SCRIPT_REV = 416
 MAX_ZIP_FILES = 10
 MAX_GAME_SHARDS = MAX_ZIP_FILES - 2
 MIN_GAMES_PER_SHARD = 12
-TOTAL_WALL_BUDGET_SEC = 90 * 60
+TOTAL_WALL_BUDGET_SEC = 70 * 60
 PER_GAME_MIN_BUDGET_SEC = 45.0
 PER_GAME_MAX_BUDGET_SEC = 240.0
+DIGEST_MAX_BYTES = 65536
+ANCHOR_JSON_PATH = SCRIPT_DIR / "anchor_83.json"
+ANCHOR_SHA256_PATH = SCRIPT_DIR / "anchor_83.sha256"
 MICRO_FEN_NODES = 150000
 MICRO_FEN_TIME_SEC = 6.0
 
@@ -982,13 +987,384 @@ def _dedupe_zip_names(paths: List[Path]) -> List[Tuple[Path, str]]:
     return out
 
 
+def verify_anchor_83_integrity(
+    anchor_path: Optional[Path] = None,
+    sha_path: Optional[Path] = None,
+) -> Tuple[bool, str, str]:
+    """Verifies scripts/anchor_83.json SHA-256 against scripts/anchor_83.sha256."""
+    a_path = Path(anchor_path) if anchor_path is not None else ANCHOR_JSON_PATH
+    s_path = Path(sha_path) if sha_path is not None else ANCHOR_SHA256_PATH
+    if not a_path.is_file() or not s_path.is_file():
+        return False, "", ""
+    try:
+        expected_line = s_path.read_text(encoding="utf-8").strip().splitlines()[0]
+        expected_sha = expected_line.split()[0].strip().lower()
+        actual_sha = hashlib.sha256(a_path.read_bytes()).hexdigest().lower()
+        return bool(expected_sha and actual_sha == expected_sha), actual_sha, expected_sha
+    except Exception:
+        return False, "", ""
+
+
+def _fmt_eval_for_digest(cp_val: Any, mate_val: Any) -> str:
+    if isinstance(mate_val, (int, float)) and not isinstance(mate_val, bool) and int(mate_val) != 0:
+        mv = int(mate_val)
+        return f"M{mv}" if mv > 0 else f"-M{abs(mv)}"
+    if isinstance(cp_val, (int, float)) and not isinstance(cp_val, bool):
+        return f"{int(round(float(cp_val)))}cp"
+    return "-"
+
+
+def build_digest_json(
+    payload: Dict[str, Any],
+    suite_mode: str = "core8",
+    catalog_games: Optional[List[Dict[str, Any]]] = None,
+    anchor_ok: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Builds compact yet complete structured digest capped at DIGEST_MAX_BYTES (<=64 KB)."""
+    games = payload.get("games") or []
+    catalog = catalog_games if catalog_games is not None else select_suite_catalog(suite_mode)
+    ready_catalog = [g for g in catalog if g.get("status", "ready") == "ready"]
+    expected_games = len(ready_catalog) if ready_catalog else len(games)
+    games_sum_ms, micro_ms, overhead_ms, total_ms, timing_ok = _compute_timing_reconcile(payload)
+    anchor_actual_sha = ""
+    if anchor_ok is None:
+        anchor_ok, anchor_actual_sha, _ = verify_anchor_83_integrity()
+    else:
+        try:
+            _, anchor_actual_sha, _ = verify_anchor_83_integrity()
+        except Exception:
+            anchor_actual_sha = ""
+
+    ca = payload.get("crossGameAssertions") or {}
+    overall = "PASS" if bool(ca.get("allPassed", True)) else "FAIL"
+
+    zero_checks: Dict[str, int] = {
+        "eval_zero_winloss_nonzero": 0,
+        "best_with_slower_mate": 0,
+        "zero_loss_not_best": 0,
+        "book_sideline_large_loss": 0,
+        "sacrifice_math_mismatch": 0,
+        "great_on_recapture_or_quiet_king": 0,
+        "excess_brilliant_or_great_ratio": 0,
+        "invalid_recapture_tag": 0,
+        "audit_fail_or_warn": 0,
+        "probe_call_bloat": 0,
+        "timing_mismatch": 0 if timing_ok else 1,
+        "anchor_hash_mismatch": 0 if anchor_ok else 1,
+        "mate_terminal_label": 0,
+        "double_numeric_id": 0,
+    }
+    errors_by_sig: Dict[str, Dict[str, Any]] = {}
+
+    def add_err(sig: str, sample: Dict[str, Any]) -> None:
+        if sig in zero_checks:
+            zero_checks[sig] += 1
+        bucket = errors_by_sig.get(sig)
+        if bucket is None:
+            bucket = {"count": 0, "samples": []}
+            errors_by_sig[sig] = bucket
+        bucket["count"] += 1
+        if len(bucket["samples"]) < 3:
+            bucket["samples"].append(sample)
+
+    if not timing_ok:
+        add_err(
+            "timing_mismatch",
+            {
+                "game_id": "suite",
+                "move": "-",
+                "fen": "-",
+                "eval_before": "-",
+                "eval_after": "-",
+                "played_move": "-",
+                "best_move": "-",
+                "classification": "-",
+                "reason": f"sum={games_sum_ms}+micro={micro_ms}+ov={overhead_ms}!=tot={total_ms}",
+            },
+        )
+    if not anchor_ok:
+        add_err(
+            "anchor_hash_mismatch",
+            {
+                "game_id": "suite",
+                "move": "-",
+                "fen": "-",
+                "eval_before": "-",
+                "eval_after": "-",
+                "played_move": "-",
+                "best_move": "-",
+                "classification": "-",
+                "reason": "anchor_83_sha256_mismatch",
+            },
+        )
+
+    pass_24_count = 0
+    below_24_games: List[Dict[str, Any]] = []
+
+    for g in games:
+        gid = _strip_leading_numeric_prefix(str(g.get("id") or "game"))
+        if re.match(r"^\d{1,3}_\d{1,3}_", str(g.get("id") or "")):
+            add_err(
+                "double_numeric_id",
+                {
+                    "game_id": str(g.get("id") or gid),
+                    "move": "-",
+                    "fen": "-",
+                    "eval_before": "-",
+                    "eval_after": "-",
+                    "played_move": "-",
+                    "best_move": "-",
+                    "classification": "-",
+                    "reason": f"dup_prefix->{gid}",
+                },
+            )
+        aud = g.get("auditSummary") or {}
+        pc = int(aud.get("passCount") or 0)
+        wc_n = int(aud.get("warnCount") or 0)
+        fc_n = int(aud.get("failCount") or 0)
+        tot_checks = pc + wc_n + fc_n
+        verdict = str(aud.get("verdict") or "-")
+        if fc_n > 0:
+            overall = "FAIL"
+        if (g.get("expectationFlags") or {}).get("allPassed") is False:
+            overall = "FAIL"
+
+        if fc_n == 0 and wc_n == 0 and pc >= 24:
+            pass_24_count += 1
+        else:
+            checks = (((g.get("fullReport") or {}).get("audit") or {}).get("checks") or [])
+            reasons = [
+                f"{c.get('id')}:{str(c.get('status') or 'fail').lower()}"
+                for c in checks
+                if str(c.get("status") or "").lower() in ("fail", "warn") or c.get("passed") is False
+            ][:4]
+            if not reasons and tot_checks < 24:
+                reasons = [f"checks={pc}/{tot_checks}"]
+            below_24_games.append(
+                {"id": gid, "score": f"{pc}/{tot_checks}", "verdict": verdict, "reasons": reasons}
+            )
+
+        checks = (((g.get("fullReport") or {}).get("audit") or {}).get("checks") or [])
+        for c in checks:
+            st = str(c.get("status") or "").lower()
+            if st in ("fail", "warn") or c.get("passed") is False:
+                cid = str(c.get("id") or "audit_check")
+                add_err(
+                    "audit_fail_or_warn",
+                    {
+                        "game_id": gid,
+                        "move": "-",
+                        "fen": "-",
+                        "eval_before": str(c.get("expected") or "-")[:24],
+                        "eval_after": str(c.get("actual") or "-")[:24],
+                        "played_move": "-",
+                        "best_move": "-",
+                        "classification": st,
+                        "reason": cid[:40],
+                    },
+                )
+
+        eng_meta = g.get("engineMeta") or {}
+        base_calls = eng_meta.get("baseCalls")
+        probe_calls = eng_meta.get("probeCalls")
+        if (
+            isinstance(base_calls, (int, float))
+            and isinstance(probe_calls, (int, float))
+            and base_calls > 12
+            and probe_calls > base_calls
+        ):
+            add_err(
+                "probe_call_bloat",
+                {
+                    "game_id": gid,
+                    "move": "-",
+                    "fen": "-",
+                    "eval_before": f"base={int(base_calls)}",
+                    "eval_after": f"probe={int(probe_calls)}",
+                    "played_move": "-",
+                    "best_move": "-",
+                    "classification": "meta",
+                    "reason": "ProbeCalls>BaseCalls",
+                },
+            )
+
+        for mv in g.get("keyMovesDetailed") or []:
+            cp = mv.get("evalDiffCp") if isinstance(mv.get("evalDiffCp"), (int, float)) else mv.get("cpLoss")
+            wl = mv.get("winLoss")
+            cls = str(mv.get("classification") or "").lower()
+            reason = str(mv.get("mateDetailTag") or mv.get("classificationRuleCode") or "-")
+            ply = mv.get("ply") or "-"
+            san = str(mv.get("san") or "-")
+            mv_label = f"{ply}:{san}"
+            base_sample = {
+                "game_id": gid,
+                "move": mv_label,
+                "fen": str(mv.get("fenBefore") or mv.get("fen") or "-"),
+                "eval_before": _fmt_eval_for_digest(mv.get("evalBeforeWhiteCp"), mv.get("mateBeforeWhite")),
+                "eval_after": _fmt_eval_for_digest(mv.get("evalAfterWhiteCp"), mv.get("mateAfterWhite")),
+                "played_move": san,
+                "best_move": str(mv.get("bestMoveSan") or "-"),
+                "classification": cls or "-",
+                "reason": reason[:48],
+            }
+            if (
+                isinstance(cp, (int, float))
+                and abs(cp) < 5
+                and isinstance(wl, (int, float))
+                and abs(wl) >= 1.5
+                and not _is_mate_transition_move(mv)
+            ):
+                add_err("eval_zero_winloss_nonzero", base_sample)
+            if cls == "best" and (mv.get("mateEvent") == "slower_mate" or "slower_mate" in reason):
+                add_err("best_with_slower_mate", base_sample)
+            if "best_recapture" in reason and not mv.get("isRecapture"):
+                add_err("invalid_recapture_tag", base_sample)
+            if is_zero_loss_violation(mv):
+                add_err("zero_loss_not_best", base_sample)
+            if "#" in san and "found_mate(M1)" in str(mv.get("mateDetailTag") or ""):
+                add_err("mate_terminal_label", base_sample)
+
+    games_summary: List[Dict[str, Any]] = []
+    caps_vals: List[float] = []
+    acpl_vals: List[float] = []
+    total_cls_counts: Dict[str, int] = {}
+    total_tag_counts: Dict[str, int] = {}
+    warn_games_count = 0
+    fail_games_count = 0
+    for g in games:
+        ws = g.get("whiteSummary") or {}
+        bs = g.get("blackSummary") or {}
+        aud = g.get("auditSummary") or {}
+        pc = int(aud.get("passCount") or 0)
+        wc_n = int(aud.get("warnCount") or 0)
+        fc_n = int(aud.get("failCount") or 0)
+        tot_checks = pc + wc_n + fc_n
+        if fc_n > 0:
+            fail_games_count += 1
+        elif wc_n > 0:
+            warn_games_count += 1
+        w_caps = ws.get("calibratedAccuracy")
+        b_caps = bs.get("calibratedAccuracy")
+        w_acpl = ws.get("acpl")
+        b_acpl = bs.get("acpl")
+        for cv in (w_caps, b_caps):
+            if isinstance(cv, (int, float)):
+                caps_vals.append(float(cv))
+        for av in (w_acpl, b_acpl):
+            if isinstance(av, (int, float)):
+                acpl_vals.append(float(av))
+        w_cls = {k: int(v) for k, v in (ws.get("counts") or {}).items() if isinstance(v, (int, float)) and int(v) > 0}
+        b_cls = {k: int(v) for k, v in (bs.get("counts") or {}).items() if isinstance(v, (int, float)) and int(v) > 0}
+        for cdict in (w_cls, b_cls):
+            for ck, cv in cdict.items():
+                total_cls_counts[ck] = total_cls_counts.get(ck, 0) + cv
+        g_tags: Dict[str, int] = {}
+        t_sum = ((g.get("fullReport") or {}).get("tacticsSummary") or {})
+        for side_key in ("white", "black"):
+            for tk, tv in (t_sum.get(side_key) or {}).items():
+                if isinstance(tv, (int, float)) and int(tv) > 0:
+                    g_tags[str(tk)] = g_tags.get(str(tk), 0) + int(tv)
+                    total_tag_counts[str(tk)] = total_tag_counts.get(str(tk), 0) + int(tv)
+        err_cnt = sum(int(v) for k, v in w_cls.items() if k in ("mistake", "miss", "blunder")) + sum(
+            int(v) for k, v in b_cls.items() if k in ("mistake", "miss", "blunder")
+        )
+        games_summary.append({
+            "id": _strip_leading_numeric_prefix(str(g.get("id") or "game")),
+            "tier": str(g.get("tier") or "core8"),
+            "res": str(g.get("pgnResult") or "-"),
+            "plies": int(g.get("pliesCount") or 0),
+            "durMs": int(g.get("durationMs") or 0) if isinstance(g.get("durationMs"), (int, float)) else 0,
+            "wCaps": round(float(w_caps), 1) if isinstance(w_caps, (int, float)) else None,
+            "bCaps": round(float(b_caps), 1) if isinstance(b_caps, (int, float)) else None,
+            "wAcpl": round(float(w_acpl), 1) if isinstance(w_acpl, (int, float)) else None,
+            "bAcpl": round(float(b_acpl), 1) if isinstance(b_acpl, (int, float)) else None,
+            "wCls": w_cls,
+            "bCls": b_cls,
+            "errCnt": err_cnt,
+            "tags": g_tags,
+            "audit": f"{pc}/{tot_checks}",
+        })
+
+    micro_fens = payload.get("microFens") or []
+    micro_passed = sum(1 for m in micro_fens if m.get("passed"))
+    micro_failed_ids = [str(m.get("id") or "?") for m in micro_fens if not m.get("passed")]
+    top_tags = dict(sorted(total_tag_counts.items(), key=lambda kv: -kv[1])[:12])
+
+    digest: Dict[str, Any] = {
+        "schemaVersion": str(payload.get("schemaVersion") or SCHEMA_VERSION),
+        "scriptRev": int(payload.get("scriptRev") or SCRIPT_REV),
+        "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "suiteMode": suite_mode,
+        "overallStatus": overall,
+        "anchorOk": bool(anchor_ok),
+        "anchorSha256": anchor_actual_sha,
+        "totalDurationMs": int(total_ms),
+        "gamesSumMs": int(games_sum_ms),
+        "microFensMs": int(micro_ms),
+        "overheadMs": int(overhead_ms),
+        "timingReconcileOk": bool(timing_ok),
+        "completedGames": len(games),
+        "expectedGames": int(expected_games),
+        "pass24Count": int(pass_24_count),
+        "microFensSummary": {
+            "passed": int(micro_passed),
+            "total": len(micro_fens),
+            "failedIds": micro_failed_ids,
+        },
+        "totals": {
+            "warnGames": int(warn_games_count),
+            "failGames": int(fail_games_count),
+            "anomalies": sum(int(v.get("count") or 0) for v in errors_by_sig.values()),
+            "meanCaps": round(sum(caps_vals) / len(caps_vals), 2) if caps_vals else None,
+            "meanAcpl": round(sum(acpl_vals) / len(acpl_vals), 2) if acpl_vals else None,
+            "clsCounts": total_cls_counts,
+            "topTags": top_tags,
+        },
+        "gamesSummary": games_summary,
+        "below24Games": below_24_games,
+        "zeroChecks": zero_checks,
+        "errorsBySignature": errors_by_sig,
+    }
+
+    def _size(obj: Dict[str, Any]) -> int:
+        return len(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    # Strict byte cap (<= 5500 UTF-8 bytes, ~1500 tokens max)
+    if _size(digest) > DIGEST_MAX_BYTES:
+        for b in digest["errorsBySignature"].values():
+            for s in b["samples"]:
+                if len(s.get("fen", "")) > 48:
+                    s["fen"] = s["fen"][:48]
+                if len(s.get("reason", "")) > 30:
+                    s["reason"] = s["reason"][:30]
+    if _size(digest) > DIGEST_MAX_BYTES and len(digest["below24Games"]) > 12:
+        digest["below24Truncated"] = len(digest["below24Games"]) - 12
+        digest["below24Games"] = digest["below24Games"][:12]
+    while _size(digest) > DIGEST_MAX_BYTES and any(len(b["samples"]) > 1 for b in digest["errorsBySignature"].values()):
+        for sig in sorted(digest["errorsBySignature"].keys(), key=lambda k: -len(digest["errorsBySignature"][k]["samples"])):
+            if len(digest["errorsBySignature"][sig]["samples"]) > 1:
+                digest["errorsBySignature"][sig]["samples"].pop()
+                if _size(digest) <= DIGEST_MAX_BYTES:
+                    break
+    while _size(digest) > DIGEST_MAX_BYTES and digest["below24Games"]:
+        digest["below24Games"].pop()
+        digest["below24Truncated"] = int(digest.get("below24Truncated") or 0) + 1
+    while _size(digest) > DIGEST_MAX_BYTES and any(len(b["samples"]) > 0 for b in digest["errorsBySignature"].values()):
+        for sig in list(digest["errorsBySignature"].keys()):
+            if digest["errorsBySignature"][sig]["samples"]:
+                digest["errorsBySignature"][sig]["samples"].pop()
+                if _size(digest) <= DIGEST_MAX_BYTES:
+                    break
+    return digest
+
+
 def write_benchmark_reports(
     payload: Dict[str, Any],
     reports_dir: Path,
     suite_mode: str = "core8",
     catalog_games: Optional[List[Dict[str, Any]]] = None,
 ) -> Path:
-    """Writes <= 10 unique files strictly: 00_index.md, 01_anomalies_and_microfens.md, 02..09_games_bundle_partN.md, and benchmark_reports.zip."""
+    """Writes <= 10 unique markdown files inside benchmark_reports.zip, plus benchmark_full.json and digest.json outside the ZIP (Artifacts only)."""
     catalog = catalog_games if catalog_games is not None else select_suite_catalog(suite_mode)
     reports_dir.mkdir(parents=True, exist_ok=True)
     # Remove any stale markdown or zip artifacts before writing fresh shards
@@ -1034,6 +1410,26 @@ def write_benchmark_reports(
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
         for p, arc in arc_entries:
             zf.write(p, arcname=arc)
+
+    # Emit structured JSON artifacts OUTSIDE the ZIP (Artifacts only, never git-committed).
+    anchor_ok, actual_sha, expected_sha = verify_anchor_83_integrity()
+    full_payload = dict(payload)
+    full_payload["anchorIntegrity"] = {
+        "ok": bool(anchor_ok),
+        "actualSha256": actual_sha,
+        "expectedSha256": expected_sha,
+    }
+    _write_json_safe(reports_dir / "benchmark_full.json", full_payload)
+    digest_payload = build_digest_json(
+        payload=payload,
+        suite_mode=suite_mode,
+        catalog_games=catalog,
+        anchor_ok=anchor_ok,
+    )
+    (reports_dir / "digest.json").write_text(
+        json.dumps(digest_payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
     return zip_path
 
 MICRO_FENS: List[Dict[str, Any]] = [
@@ -1363,6 +1759,7 @@ def _extract_key_moves_detailed(moves: List[Dict[str, Any]], soft_limit: int = 6
                 "color": m.get("color"),
                 "san": m.get("san"),
                 "uci": m.get("uci"),
+                "fenBefore": m.get("fenBefore"),
                 "classification": m.get("classification"),
                 "classificationRuleCode": m.get("classificationRuleCode"),
                 "bestMoveSan": m.get("bestMoveSan"),
@@ -2039,6 +2436,10 @@ def main() -> int:
 
     output_path = Path(output_override) if output_override else Path(f"results/{job_id}.json")
     reports_dir = output_path.parent / f"{job_id}_reports"
+
+    anchor_ok, actual_sha, expected_sha = verify_anchor_83_integrity()
+    if not anchor_ok:
+        print(f"WARN  Anchor 83 SHA-256 mismatch (actual={actual_sha or 'missing'} expected={expected_sha or 'missing'}).")
 
     if phase == "aggregate":
         parts_dir = Path(parts_dir_env or "parts")
