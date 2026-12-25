@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Auto-Evolution & Continuous Session Loop (rev 531)
+name: ChessLab v5.0 Auto-Evolution & Continuous Session Loop (rev 532)
 
 on:
   schedule:
@@ -30,7 +30,7 @@ jobs:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
         run: |
           python3 - <<'PY'
-          import json, os, pathlib
+          import json, os, pathlib, time
           auto_on = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
           rc_p = pathlib.Path("lab/state/remote_control.json")
           rc = json.loads(rc_p.read_text("utf-8")) if rc_p.is_file() else {}
@@ -38,13 +38,15 @@ jobs:
           cont = bool(rc.get("continuousEnabled", rc.get("continuousMode", False)))
           chains = int(rc.get("consecutiveChains") or 0)
           run_mode = "continuous" if cont else "single_check"
+          start_epoch = int(time.time())
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"enabled={'true' if (auto_on or cont) else 'false'}\n")
               fh.write(f"paused={'true' if paused else 'false'}\n")
               fh.write(f"continuous={'true' if cont else 'false'}\n")
               fh.write(f"chains={chains}\n")
               fh.write(f"run_mode={run_mode}\n")
-          print(f"GATE: enabled={auto_on or cont} paused={paused} continuous={cont} chains={chains} run_mode={run_mode}")
+              fh.write(f"start_epoch={start_epoch}\n")
+          print(f"GATE: enabled={auto_on or cont} paused={paused} continuous={cont} chains={chains} run_mode={run_mode} start_epoch={start_epoch}")
           PY
 
       - name: Set up Python 3.11
@@ -75,7 +77,7 @@ jobs:
             JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/prev_digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/prev_judges.json" python lab/scripts/judges.py || true
           fi
 
-      - name: Run core8 baseline & Smart Observer (rev 531)
+      - name: Run core8 baseline & Smart Observer (rev 532)
         if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         id: bench
         env:
@@ -104,6 +106,7 @@ jobs:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
           AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
           EVOLUTION_SESSION_MODE: ${{ steps.gate.outputs.run_mode }}
+          SESSION_START_EPOCH: ${{ steps.gate.outputs.start_epoch }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
@@ -114,7 +117,6 @@ jobs:
           CHALLENGER_JUDGES_PATH: results/chall_${{ github.run_id }}/judges.json
           CHAMPION_DIGEST_PATH: results/champ_${{ github.run_id }}/prev_digest.json
           CHALLENGER_DIGEST_PATH: results/chall_${{ github.run_id }}/digest.json
-          REMOVE_REPLY_KEYBOARD: '1'
         run: |
           python -m py_compile lab/scripts/*.py
           python lab/scripts/evolution_loop.py 2>&1 | tee -a /tmp/chesslab_run.log
@@ -140,9 +142,9 @@ jobs:
         run: |
           git config user.name "chesslab-v5-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add lab/pool/unified_games.jsonl lab/state/status_manifest.json lab/state/digest.json lab/state/latest_digest.json lab/state/tuned_params.json lab/state/auto_merge_ledger.json lab/state/hourly_audit.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/current_batch.json lab/state/active_run_watchdog.json lab/state/remote_control.json lab/state/archive/ lab/reports/batches/ || true
+          git add lab/pool/unified_games.jsonl lab/state/status_manifest.json lab/state/digest.json lab/state/latest_digest.json lab/state/tuned_params.json lab/state/baseline_by_cap.json lab/state/auto_merge_ledger.json lab/state/hourly_audit.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/current_batch.json lab/state/active_run_watchdog.json lab/state/remote_control.json lab/state/archive/ lab/reports/batches/ || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(auto-evolution): record session outcome (v5.0 rev 531) [skip ci]"
+            git commit -m "chore(auto-evolution): record session outcome (v5.0 rev 532) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
@@ -155,11 +157,10 @@ jobs:
           NOTIFY_EVENT: 'error'
           NOTIFY_DIGEST_PATH: results/chall_${{ github.run_id }}/digest.json
           NOTIFY_ATTACH_DIGEST: '1'
-          REMOVE_REPLY_KEYBOARD: '1'
           JOB_STATUS: ${{ job.status }}
         run: |
           TAIL_LOG=""
           if [ -f /tmp/chesslab_run.log ]; then
             TAIL_LOG="$(tail -n 25 /tmp/chesslab_run.log | tr '\n' ' ' | cut -c1-900)"
           fi
-          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="auto_evolution (${{ steps.gate.outputs.run_mode }}) rev 531 | status=${JOB_STATUS} | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
+          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="auto_evolution (${{ steps.gate.outputs.run_mode }}) rev 532 | status=${JOB_STATUS} | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
