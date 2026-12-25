@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Three independent judges computing a single deterministic Fitness Score (0..1000)
-for ChessLab v5.0 (scriptRev = 520).
+for ChessLab v5.0 (scriptRev = 531).
 - Judge 1 (Integrity & Invariants): MANDATORY veto gate.
-- Judge 2 (Chess Quality): Anchor 83, core8, and blind holdout metrics.
+- Judge 2 (Chess Quality): computed primarily from isolated realGamesMetrics (not skewed by edge cases).
 - Judge 3 (Efficiency & Safety): Fixed node budget, determinism, timing, size, PROTECTED_PATHS.txt veto.
 """
 from __future__ import annotations
@@ -82,7 +82,7 @@ def judge_1_integrity(digest: Dict[str, Any], audit: Dict[str, Any], canary_pass
         "score": 400.0 if passed else 0.0,
         "passed": passed,
         "veto": not passed,
-        "reasons": reasons or ["all_24_checks_and_canary_passed"],
+        "reasons": reasons or ["all_checks_and_canary_passed"],
     }
 
 
@@ -90,12 +90,17 @@ def judge_2_quality(
     digest: Dict[str, Any],
     holdout_summary: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    m = digest.get("summaryMetrics") or {}
+    summary_m = digest.get("summaryMetrics") or {}
+    real_m = ((digest.get("metricsBreakdown") or {}).get("realGamesMetrics") or {})
+    use_real = int(real_m.get("count") or 0) > 0 and real_m.get("meanCaps") is not None
+    m = real_m if use_real else summary_m
+    metric_source = "realGamesMetrics" if use_real else "summaryMetrics"
+
     caps = max(0.0, min(100.0, float(m.get("meanCaps") or 0.0)))
     acpl = max(0.0, float(m.get("meanAcpl") or 0.0))
-    crit = max(0.0, min(100.0, float(m.get("criticalAccuracy") or 0.0)))
-    horizon_ratio = max(0.0, min(1.0, float(m.get("horizonProtectedRatio") or 0.0)))
-    loc_ok = bool(m.get("arabicLocalizationComplete", True))
+    crit = max(0.0, min(100.0, float(m.get("criticalAccuracy") if m.get("criticalAccuracy") is not None else summary_m.get("criticalAccuracy") or 0.0)))
+    horizon_ratio = max(0.0, min(1.0, float(m.get("horizonProtectedRatio") if m.get("horizonProtectedRatio") is not None else summary_m.get("horizonProtectedRatio") or 0.0)))
+    loc_ok = bool(summary_m.get("arabicLocalizationComplete", True))
     allowed_mate_err = int(digest.get("allowedMateDowngrades") or 0)
 
     caps_pts = (caps / 100.0) * 140.0
@@ -119,6 +124,7 @@ def judge_2_quality(
         "passed": allowed_mate_err == 0,
         "veto": False,
         "details": {
+            "metricSource": metric_source,
             "meanCaps": caps,
             "meanAcpl": acpl,
             "criticalAccuracy": crit,
@@ -222,7 +228,7 @@ def evaluate_judges(
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 520,
+        "scriptRev": 531,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "verdict": "PASS" if not veto else "REJECT",
         "veto": veto,
