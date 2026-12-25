@@ -33,7 +33,7 @@ from smart_observer import assert_not_holdout, extract_top_3_defects
 from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 ANALYST_PROVIDER_ORDER: Tuple[str, ...] = FAST_PROVIDER_ORDER
 MAX_SUMMARY_LINES = 5
