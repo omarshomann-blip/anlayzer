@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Three independent judges computing a single deterministic Fitness Score (0..1000)
-for ChessLab v5.0 (scriptRev = 531).
+for ChessLab v5.0 (scriptRev = 532).
 - Judge 1 (Integrity & Invariants): MANDATORY veto gate.
 - Judge 2 (Chess Quality): computed primarily from isolated realGamesMetrics (not skewed by edge cases).
 - Judge 3 (Efficiency & Safety): Fixed node budget, determinism, timing, size, PROTECTED_PATHS.txt veto.
@@ -228,7 +228,7 @@ def evaluate_judges(
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 531,
+        "scriptRev": 532,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "verdict": "PASS" if not veto else "REJECT",
         "veto": veto,
