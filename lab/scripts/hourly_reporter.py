@@ -39,7 +39,7 @@ from smart_observer import extract_top_3_defects
 from state_guard import safe_write_json
 from telegram_notify import clean_credential, mask_token, send_event_alert
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 EXPECTED_SCHEMA_VERSION = "5.0"
 REQUIRED_DIGEST_KEYS = (
     "schemaVersion",
@@ -61,6 +61,7 @@ REQUIRED_LAB_FILES = (
     "lab/scripts/telegram_notify.py",
     "lab/scripts/telegram_commander.py",
     "lab/scripts/hourly_reporter.py",
+    "lab/scripts/hourly_auditor.py",
     "lab/scripts/api_quota_tracker.py",
     "lab/scripts/ai_analyst.py",
     "lab/scripts/state_guard.py",
@@ -78,7 +79,7 @@ REQUIRED_LAB_FILES = (
 STATE_DIR = REPO_ROOT / "lab" / "state"
 QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 MANIFEST_FILE = STATE_DIR / "status_manifest.json"
-DIGEST_FILE = STATE_DIR / "latest_digest.json"
+DIGEST_FILE = (STATE_DIR / "digest.json") if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
 HYPOTHESIS_FILE = STATE_DIR / "hypothesis.json"
 LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
 REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
