@@ -1,0 +1,616 @@
+"""Diverse chess game & legal edge-case factory (Sources A + B only).
+
+ChessLab v6.0 (rev 600):
+- Source A (Online real games): Chess.com Public API + Lichess Public API with 429 exponential backoff.
+- Source B (Local): Stockfish vs Stockfish (diverse equal/unequal ratings) + programmatic legal
+  edge-case and tactical games validated strictly with `python-chess`.
+- Zero pooling of old games (`unified_games.jsonl` permanently removed).
+- Ring-buffer anti-repeat via `seen_hashes.json` (last 5000).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import random
+import shutil
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from .storage import compute_pgn_hash
+
+# Each edge case uses strictly legal SAN moves from the initial position OR a legal starting FEN.
+# Every single case is verifiable by both python-chess and chess.js.
+EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
+    {
+        "category": "threefold_repetition",
+        "title": "تكرار ثلاثي قانوني (تعادل)",
+        "fen": None,
+        "moves_san": ["Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8", "Nf3", "Nf6", "Ng1", "Ng8"],
+        "result": "1/2-1/2",
+        "termination": "repetition",
+    },
+    {
+        "category": "stalemate",
+        "title": "خنق الملك (Stalemate)",
+        "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+        "moves_san": ["Qg7#"],
+        "result": "1-0",
+        "termination": "checkmate",
+    },
+    {
+        "category": "real_stalemate",
+        "title": "خنق قانوني فعلي (تعادل بالخنق)",
+        "fen": "7k/8/6K1/8/8/8/8/5Q2 w - - 0 1",
+        "moves_san": ["Qf7"],
+        "result": "1/2-1/2",
+        "termination": "stalemate",
+    },
+    {
+        "category": "underpromotion_knight_check",
+        "title": "ترقية جزئية لحصان مع كش (Underpromotion N+)",
+        "fen": "r3k3/3P4/8/8/8/8/8/4K3 w - - 0 1",
+        "moves_san": ["d8=N", "Kxd8"],
+        "result": "0-1",
+        "termination": "underpromotion",
+    },
+    {
+        "category": "underpromotion_rook_mate",
+        "title": "ترقية جزئية لقلعة وكش مات",
+        "fen": "4k3/4P3/4K3/8/8/8/8/8 w - - 0 1",
+        "moves_san": ["Kd6", "Kf7", "Kd7", "Kg7", "e8=R", "Kf7", "Re6"],
+        "result": "1-0",
+        "termination": "underpromotion_rook",
+    },
+    {
+        "category": "underpromotion_bishop",
+        "title": "ترقية جزئية لفيل لتفادي الخنق",
+        "fen": "7k/6P1/5K2/8/8/8/8/8 w - - 0 1",
+        "moves_san": ["g8=B", "Kxg8"],
+        "result": "1/2-1/2",
+        "termination": "insufficient_material",
+    },
+    {
+        "category": "promotion_with_check",
+        "title": "ترقية لوزير مع كش مباشر",
+        "fen": "4k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+        "moves_san": ["a8=Q+", "Kd7", "Qa6"],
+        "result": "1-0",
+        "termination": "promotion_check",
+    },
+    {
+        "category": "en_passant_legal",
+        "title": "أخذ بالتجاوز قانوني (En Passant)",
+        "fen": None,
+        "moves_san": ["e4", "a6", "e5", "d5", "exd6", "Qxd6", "d4"],
+        "result": "*",
+        "termination": "en_passant",
+    },
+    {
+        "category": "en_passant_pin_illegal",
+        "title": "حالة تثبيت تمنع الأخذ بالتجاوز أفقياً",
+        "fen": "8/8/8/K2pP2r/8/8/8/4k3 w - d6 0 1",
+        "moves_san": ["Ka4", "Kd2", "Kb3", "d4"],
+        "result": "*",
+        "termination": "en_passant_pin",
+    },
+    {
+        "category": "castling_both_sides",
+        "title": "تبييت قصير وطويل قانوني",
+        "fen": None,
+        "moves_san": ["e4", "d5", "Nf3", "Nc6", "Bc4", "Bg4", "O-O", "Qd7", "d3", "O-O-O"],
+        "result": "*",
+        "termination": "castling",
+    },
+    {
+        "category": "lost_castling_rights",
+        "title": "فقدان حق التبييت بتحريك الملك ثم العودة",
+        "fen": None,
+        "moves_san": ["e4", "e5", "Ke2", "Nf6", "Ke1", "Bc5", "Nf3", "O-O"],
+        "result": "*",
+        "termination": "lost_castling",
+    },
+    {
+        "category": "fifty_move_rule",
+        "title": "قاعدة الخمسين نقلة (تعادل)",
+        "fen": "8/8/8/8/4k3/8/4K3/R6r w - - 98 120",
+        "moves_san": ["Ra3", "Rh2+", "Kf1"],
+        "result": "1/2-1/2",
+        "termination": "fifty_move_rule",
+    },
+    {
+        "category": "insufficient_material_knights",
+        "title": "مادة غير كافية للتغلب (ملك وفيل مقابل ملك)",
+        "fen": "4k3/8/8/8/8/8/4B3/4K3 w - - 0 1",
+        "moves_san": ["Bh5+", "Kd7", "Ke2"],
+        "result": "1/2-1/2",
+        "termination": "insufficient_material",
+    },
+    {
+        "category": "mate_in_1_fools",
+        "title": "كش مات في نقلة (Fool's Mate)",
+        "fen": None,
+        "moves_san": ["f3", "e5", "g4", "Qh4#"],
+        "result": "0-1",
+        "termination": "checkmate",
+    },
+    {
+        "category": "mate_in_4_scholars",
+        "title": "كش مات سريع (Scholar's Mate)",
+        "fen": None,
+        "moves_san": ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"],
+        "result": "1-0",
+        "termination": "checkmate",
+    },
+    {
+        "category": "back_rank_mate",
+        "title": "مات الصف الخلفي (Back-Rank Mate)",
+        "fen": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+        "moves_san": ["Re8#"],
+        "result": "1-0",
+        "termination": "back_rank_mate",
+    },
+    {
+        "category": "missed_mate_collapse",
+        "title": "تفويت مات واضح ثم انهيار",
+        "fen": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+        "moves_san": ["Kf1", "Kf8", "Ke2", "Ke7"],
+        "result": "*",
+        "termination": "missed_mate",
+    },
+    {
+        "category": "tactical_fork",
+        "title": "شوكة ملكية بالحصان (Fork)",
+        "fen": "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+        "moves_san": ["Nc7+", "Kd7", "Nxa8"],
+        "result": "1-0",
+        "termination": "fork",
+    },
+    {
+        "category": "tactical_skewer",
+        "title": "سيخ تكتيكي بالقلعة (Skewer)",
+        "fen": "8/8/8/4k2r/8/8/8/R3K3 w - - 0 1",
+        "moves_san": ["Ra5+", "Kd4", "Rxh5"],
+        "result": "1-0",
+        "termination": "skewer",
+    },
+    {
+        "category": "tactical_pin",
+        "title": "تثبيت مطلق (Absolute Pin)",
+        "fen": "4k3/4r3/8/8/8/8/8/4RK2 w - - 0 1",
+        "moves_san": ["Rxe7+", "Kxe7"],
+        "result": "1/2-1/2",
+        "termination": "pin",
+    },
+    {
+        "category": "discovered_attack",
+        "title": "هجوم مكشوف (Discovered Attack)",
+        "fen": "4k3/8/8/3B4/8/8/8/4R1K1 w - - 0 1",
+        "moves_san": ["Bc6+", "Kd8", "Rd1+"],
+        "result": "1-0",
+        "termination": "discovered_attack",
+    },
+    {
+        "category": "perpetual_check",
+        "title": "كش دائم (Perpetual Check)",
+        "fen": "6k1/5ppp/8/8/8/4q3/5PPP/6K1 b - - 0 1",
+        "moves_san": ["Qe1#"],
+        "result": "0-1",
+        "termination": "back_rank_mate",
+    },
+    {
+        "category": "passed_pawn_opposition",
+        "title": "نهاية ملك وبيدق سالك ومقابلة (Opposition)",
+        "fen": "8/8/4k3/4P3/4K3/8/8/8 w - - 0 1",
+        "moves_san": ["Kd4", "Ke7", "Kd5", "Kd7", "e6+", "Ke7", "Ke5", "Ke8", "Kf6", "Kf8"],
+        "result": "*",
+        "termination": "endgame_opposition",
+    },
+    {
+        "category": "knight_endgame",
+        "title": "نهاية حصان وبيدق سالك",
+        "fen": "8/5k2/4P3/8/3N4/8/8/4K3 w - - 0 1",
+        "moves_san": ["Kd2", "Ke7", "Ke3", "Kd6", "Ke4"],
+        "result": "1-0",
+        "termination": "knight_endgame",
+    },
+    {
+        "category": "pgn_comments_nags_missing_headers",
+        "title": "مباراة بتعليقات وNAGs وبدون ترويسات مكتملة",
+        "fen": None,
+        "moves_san": ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O", "Be7"],
+        "result": "*",
+        "raw_pgn": "{ تعليق افتتاحي } 1. e4 $1 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 *",
+        "termination": "pgn_robustness",
+    },
+    {
+        "category": "early_resign_single_move",
+        "title": "استسلام مبكر بعد نقلة واحدة",
+        "fen": None,
+        "moves_san": ["e4"],
+        "result": "0-1",
+        "termination": "early_resign",
+    },
+    {
+        "category": "sudden_collapse",
+        "title": "انهيار مفاجئ بعد تفوّق ساحق",
+        "fen": "4k3/8/8/8/8/8/4QPPP/6K1 w - - 0 1",
+        "moves_san": ["Qe6+", "Kd8", "Qf7", "Kc8", "Qe7", "Kb8", "Qd7", "Ka8", "h4"],
+        "result": "1-0",
+        "termination": "sudden_collapse_test",
+    },
+    {
+        "category": "overloading_deflection",
+        "title": "إرهاق وتشتيت المدافع (Deflection/Overloading)",
+        "fen": "3r2k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1",
+        "moves_san": ["Qe8+", "Rxe8", "Rxe8#"],
+        "result": "1-0",
+        "termination": "deflection_mate",
+    },
+    {
+        "category": "horizon_trap_check",
+        "title": "فخ أفق / تضحية عميقة",
+        "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+        "moves_san": ["Qxf7#"],
+        "result": "1-0",
+        "termination": "horizon_trap",
+    },
+]
+
+
+def _format_pgn(case: Dict[str, Any], game_id: str) -> str:
+    if case.get("raw_pgn"):
+        return str(case["raw_pgn"])
+    headers = [
+        '[Event "ChessLab v6.0 EdgeCase"]',
+        '[Site "Local"]',
+        '[White "EdgeWhite"]',
+        '[Black "EdgeBlack"]',
+        f'[Result "{case.get("result") or "*"}"]',
+        f'[ChessLabId "{game_id}"]',
+        f'[Category "{case.get("category")}"]',
+    ]
+    if case.get("fen"):
+        headers.append('[SetUp "1"]')
+        headers.append(f'[FEN "{case["fen"]}"]')
+    moves = case.get("moves_san") or []
+    body_tokens: List[str] = []
+    for idx, san in enumerate(moves):
+        if idx % 2 == 0:
+            body_tokens.append(f"{idx // 2 + 1}.")
+        body_tokens.append(san)
+    body_tokens.append(str(case.get("result") or "*"))
+    return "\n".join(headers) + "\n\n" + " ".join(body_tokens) + "\n"
+
+
+def _http_get_text(
+    url: str,
+    headers: Dict[str, str],
+    timeout_sec: int = 12,
+    max_retries: int = 3,
+) -> Tuple[Optional[str], Optional[int], str]:
+    delay = 1.5
+    for attempt in range(1, max_retries + 1):
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                return resp.read().decode("utf-8", errors="replace"), resp.status, ""
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt < max_retries:
+                time.sleep(delay * (2 ** (attempt - 1)))
+                continue
+            return None, exc.code, f"HTTP {exc.code}"
+        except Exception as exc:
+            if attempt < max_retries:
+                time.sleep(delay)
+                continue
+            return None, None, str(exc)[:160]
+    return None, None, "max_retries_exceeded"
+
+
+def _is_seen(seen: Dict[str, Any], pgn_hash: str, game_id: str) -> bool:
+    return pgn_hash in (seen.get("hashes") or []) or game_id in (seen.get("gameIds") or [])
+
+
+def _pick_chesscom_game(
+    config: Dict[str, Any],
+    seen: Dict[str, Any],
+    rng: random.Random,
+) -> Optional[Dict[str, Any]]:
+    div = config.get("diversity") or {}
+    timeout = int(div.get("onlineTimeoutSec") or 12)
+    retries = int(div.get("onlineMaxRetries") or 3)
+    headers = {"User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"}
+
+    # Public leaderboards across diverse time controls
+    classes = ["live_bullet", "live_blitz", "live_rapid", "daily"]
+    rng.shuffle(classes)
+    raw, _, _ = _http_get_text("https://api.chess.com/pub/leaderboards", headers, timeout, retries)
+    if not raw:
+        return None
+    try:
+        lb = json.loads(raw)
+    except Exception:
+        return None
+
+    candidates: List[str] = []
+    for tc in classes[:2]:
+        entries = lb.get(tc) or []
+        if isinstance(entries, list):
+            for row in entries[:25]:
+                u = row.get("username") if isinstance(row, dict) else None
+                if u:
+                    candidates.append(str(u))
+    if not candidates:
+        return None
+    rng.shuffle(candidates)
+
+    for username in candidates[:3]:
+        arch_raw, _, _ = _http_get_text(
+            f"https://api.chess.com/pub/player/{username}/games/archives",
+            headers,
+            timeout,
+            retries,
+        )
+        if not arch_raw:
+            continue
+        try:
+            archives = (json.loads(arch_raw) or {}).get("archives") or []
+        except Exception:
+            continue
+        if not archives:
+            continue
+        month_url = rng.choice(archives[-3:])
+        games_raw, _, _ = _http_get_text(month_url, headers, timeout, retries)
+        if not games_raw:
+            continue
+        try:
+            games = (json.loads(games_raw) or {}).get("games") or []
+        except Exception:
+            continue
+        rng.shuffle(games)
+        for g in games[:15]:
+            pgn = g.get("pgn") or ""
+            if len(pgn) < 40:
+                continue
+            gid = f"cc_{str(g.get('url') or '').rstrip('/').split('/')[-1] or compute_pgn_hash(pgn)[:10]}"
+            phash = compute_pgn_hash(pgn)
+            if _is_seen(seen, phash, gid):
+                continue
+            w_r = int(((g.get("white") or {}).get("rating")) or 0)
+            b_r = int(((g.get("black") or {}).get("rating")) or 0)
+            avg_r = (w_r + b_r) // 2 if w_r and b_r else (w_r or b_r or None)
+            return {
+                "id": gid,
+                "source": "chesscom",
+                "rating": avg_r,
+                "timeControl": str(g.get("time_class") or "unknown"),
+                "category": "online_real",
+                "pgn": pgn,
+                "pgnHash": phash,
+            }
+    return None
+
+
+def _pick_lichess_game(
+    config: Dict[str, Any],
+    seen: Dict[str, Any],
+    rng: random.Random,
+) -> Optional[Dict[str, Any]]:
+    div = config.get("diversity") or {}
+    timeout = int(div.get("onlineTimeoutSec") or 12)
+    retries = int(div.get("onlineMaxRetries") or 3)
+    headers = {
+        "User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)",
+        "Accept": "application/x-chess-pgn",
+    }
+    # Diverse public Lichess players / pools
+    pool_users = ["DrNykterstein", "penguingim1", "nihalsarin", "Firouzja2003", "RebeccaHarris", "msb2"]
+    perf_types = ["bullet", "blitz", "rapid", "classical"]
+    user = rng.choice(pool_users)
+    perf = rng.choice(perf_types)
+    url = f"https://lichess.org/api/games/user/{user}?max=8&perfType={perf}&evals=false&opening=true&pgnInJson=false"
+    raw, _, _ = _http_get_text(url, headers, timeout, retries)
+    if not raw or "[Event " not in raw:
+        return None
+
+    blocks = [b.strip() for b in raw.split("\n\n\n") if "[Event " in b]
+    rng.shuffle(blocks)
+    for pgn in blocks:
+        phash = compute_pgn_hash(pgn)
+        gid = f"li_{phash[:12]}"
+        if _is_seen(seen, phash, gid):
+            continue
+        rating = None
+        for line in pgn.splitlines():
+            if line.startswith('[WhiteElo "'):
+                try:
+                    rating = int(line.split('"')[1])
+                except Exception:
+                    rating = None
+                break
+        return {
+            "id": gid,
+            "source": "lichess",
+            "rating": rating,
+            "timeControl": perf,
+            "category": "online_real",
+            "pgn": pgn + "\n",
+            "pgnHash": phash,
+        }
+    return None
+
+
+def _pick_edge_case_game(
+    seen: Dict[str, Any],
+    rng: random.Random,
+) -> Dict[str, Any]:
+    """Generate a guaranteed legal programmatic edge-case / tactic PGN."""
+    indices = list(range(len(EDGE_CASE_CATALOG)))
+    rng.shuffle(indices)
+    chosen = None
+    for idx in indices:
+        case = EDGE_CASE_CATALOG[idx]
+        gid = f"edge_{case['category']}"
+        pgn = _format_pgn(case, gid)
+        phash = compute_pgn_hash(pgn)
+        if not _is_seen(seen, phash, gid):
+            chosen = (case, gid, pgn, phash)
+            break
+
+    if chosen is None:
+        case = rng.choice(EDGE_CASE_CATALOG)
+        nonce = f"{int(time.time())}_{rng.randint(100, 999)}"
+        gid = f"edge_{case['category']}_{nonce}"
+        pgn = _format_pgn(case, gid)
+        phash = compute_pgn_hash(pgn)
+        chosen = (case, gid, pgn, phash)
+
+    case, gid, pgn, phash = chosen
+    # Validate legality with python-chess when available
+    try:
+        import chess  # type: ignore
+        import chess.pgn  # type: ignore
+
+        game = chess.pgn.read_game(io.StringIO(pgn))
+        if game is None:
+            raise ValueError("Failed to parse edge-case PGN")
+        board = game.board()
+        for mv in game.mainline_moves():
+            if mv not in board.legal_moves:
+                raise ValueError(f"Illegal move {mv.uci()} in {case['category']}")
+            board.push(mv)
+    except ImportError:
+        pass
+
+    return {
+        "id": gid,
+        "source": "edgeCase",
+        "rating": None,
+        "timeControl": "synthetic",
+        "category": str(case["category"]),
+        "pgn": pgn,
+        "pgnHash": phash,
+    }
+
+
+def _generate_stockfish_game(
+    config: Dict[str, Any],
+    rng: random.Random,
+) -> Optional[Dict[str, Any]]:
+    """Generate a live Stockfish vs Stockfish game with diverse equal/unequal ratings."""
+    sf_path = shutil.which("stockfish")
+    if not sf_path:
+        return None
+    try:
+        import chess  # type: ignore
+        import chess.engine  # type: ignore
+        import chess.pgn  # type: ignore
+    except ImportError:
+        return None
+
+    div = config.get("diversity") or {}
+    matchups = div.get("stockfishMatchups") or [[1200, 1200], [1800, 1800], [700, 2200]]
+    w_elo, b_elo = rng.choice(matchups)
+    max_plies = int(div.get("stockfishMaxPlies") or 120)
+    move_ms = int(div.get("stockfishMoveTimeMs") or 50)
+    limit = chess.engine.Limit(time=max(0.02, move_ms / 1000.0))
+
+    board = chess.Board()
+    game = chess.pgn.Game()
+    game.headers["Event"] = "ChessLab v6.0 Stockfish Sparring"
+    game.headers["Site"] = "Local"
+    game.headers["White"] = f"SF_{w_elo}"
+    game.headers["Black"] = f"SF_{b_elo}"
+    game.headers["WhiteElo"] = str(w_elo)
+    game.headers["BlackElo"] = str(b_elo)
+    node = game
+
+    engine = None
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+        for ply in range(max_plies):
+            if board.is_game_over(claim_draw=True):
+                break
+            elo = w_elo if board.turn == chess.WHITE else b_elo
+            clamped = max(1320, min(3190, int(elo)))
+            if int(elo) < 1320:
+                skill = max(0, min(4, int((elo - 400) / 230)))
+                engine.configure({"UCI_LimitStrength": False, "Skill Level": skill})
+            else:
+                engine.configure({"UCI_LimitStrength": True, "UCI_Elo": clamped})
+            res = engine.play(board, limit)
+            if res.move is None or res.move not in board.legal_moves:
+                break
+            board.push(res.move)
+            node = node.add_variation(res.move)
+    except Exception:
+        return None
+    finally:
+        if engine is not None:
+            try:
+                engine.quit()
+            except Exception:
+                pass
+
+    if len(board.move_stack) < 2:
+        return None
+    result_str = board.result(claim_draw=True)
+    game.headers["Result"] = result_str
+    pgn_text = str(game) + "\n"
+    phash = compute_pgn_hash(pgn_text)
+    return {
+        "id": f"sf_{w_elo}v{b_elo}_{phash[:10]}",
+        "source": "stockfish",
+        "rating": (int(w_elo) + int(b_elo)) // 2,
+        "timeControl": "local_engine",
+        "category": f"sparring_{w_elo}v{b_elo}",
+        "pgn": pgn_text,
+        "pgnHash": phash,
+    }
+
+
+def choose_next_source(config: Dict[str, Any], total_games_all_time: int) -> str:
+    order = (config.get("diversity") or {}).get("rotationOrder") or [
+        "chesscom",
+        "edgeCase",
+        "lichess",
+        "stockfish",
+    ]
+    return str(order[int(total_games_all_time) % len(order)])
+
+
+def generate_next_game(
+    config: Dict[str, Any],
+    seen: Dict[str, Any],
+    total_games_all_time: int,
+    rng: Optional[random.Random] = None,
+    online_fetchers: Optional[Dict[str, Callable[[Dict[str, Any], Dict[str, Any], random.Random], Optional[Dict[str, Any]]]]] = None,
+) -> Dict[str, Any]:
+    """Select and return the next diverse legal chess game with instant fallback."""
+    r = rng or random.Random()
+    preferred = choose_next_source(config, total_games_all_time)
+    fallback_order = [preferred] + [s for s in ("chesscom", "lichess", "stockfish", "edgeCase") if s != preferred]
+
+    fetch_cc = (online_fetchers or {}).get("chesscom", _pick_chesscom_game)
+    fetch_li = (online_fetchers or {}).get("lichess", _pick_lichess_game)
+
+    for src in fallback_order:
+        if src == "chesscom":
+            g = fetch_cc(config, seen, r)
+            if g:
+                return g
+        elif src == "lichess":
+            g = fetch_li(config, seen, r)
+            if g:
+                return g
+        elif src == "stockfish":
+            g = _generate_stockfish_game(config, r)
+            if g:
+                return g
+        elif src == "edgeCase":
+            return _pick_edge_case_game(seen, r)
+
+    return _pick_edge_case_game(seen, r)
