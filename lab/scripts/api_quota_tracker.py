@@ -31,17 +31,68 @@ if str(SCRIPT_DIR) not in sys.path:
 from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token, send_event_alert
 
-SCRIPT_REV = 520
+import hashlib
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
 LEDGER_FILE = REPO_ROOT / "lab" / "state" / "api_quota_ledger.json"
 CAIRO_TZ = timezone(timedelta(hours=2))
 PROVIDERS = ("gemini", "groq", "openrouter")
+FAST_PROVIDER_ORDER: Tuple[str, ...] = ("groq", "openrouter", "gemini")
+DEEP_PROVIDER_ORDER: Tuple[str, ...] = ("gemini",)
 ENV_KEY_MAP = {
     "gemini": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
 }
 MODEL_CACHE_HOURS = 24
+
+
+def get_gemini_api_keys() -> List[str]:
+    """
+    Reads GEMINI_API_KEYS (comma-separated pool) first; falls back to single GEMINI_API_KEY.
+    Never logs or prints raw key values.
+    """
+    raw_multi = (os.environ.get("GEMINI_API_KEYS") or "").strip()
+    keys: List[str] = []
+    if raw_multi:
+        for part in raw_multi.split(","):
+            val = part.strip().strip('"').strip("'").strip()
+            if val and val not in keys:
+                keys.append(val)
+    single = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'").strip()
+    if not keys and single:
+        keys.append(single)
+    return keys
+
+
+def _key_slot_id(api_key: str) -> str:
+    return "k_" + hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:10]
+
+
+def _pick_rotated_gemini_keys(ledger: Dict[str, Any], now: Optional[datetime] = None) -> List[Tuple[str, str]]:
+    """
+    Returns available Gemini (slot_id, api_key) pairs ordered round-robin, skipping only
+    keys currently in HTTP 429 cooldown (or marked invalid_401).
+    """
+    keys = get_gemini_api_keys()
+    if not keys:
+        return []
+    cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    gk_map = ledger.get("geminiKeys") if isinstance(ledger.get("geminiKeys"), dict) else {}
+    start_idx = int(ledger.get("geminiRotationIndex") or 0) % len(keys)
+    ordered: List[Tuple[str, str]] = []
+    for offset in range(len(keys)):
+        idx = (start_idx + offset) % len(keys)
+        k = keys[idx]
+        sid = _key_slot_id(k)
+        meta = gk_map.get(sid) if isinstance(gk_map.get(sid), dict) else {}
+        if meta.get("status") == "invalid_401":
+            continue
+        cd = _parse_iso(str(meta.get("cooldownUntil") or ""))
+        if cd and cur < cd:
+            continue
+        ordered.append((sid, k))
+    return ordered
 FALLBACK_MODELS: Dict[str, List[str]] = {
     "gemini": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
     "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-qwq-32b"],
@@ -110,9 +161,12 @@ def _empty_ledger() -> Dict[str, Any]:
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
         "providers": list(PROVIDERS),
+        "days": {},
         "daysUtc": {},
         "daysCairo": {},
         "workingModels": {},
+        "geminiKeys": {},
+        "geminiRotationIndex": 0,
         "providerSummary": {
             p: {
                 "status": "unknown",
@@ -138,12 +192,16 @@ def load_ledger(path: Optional[Path] = None) -> Dict[str, Any]:
     base.update(data)
     base["schemaVersion"] = SCHEMA_VERSION
     base["scriptRev"] = SCRIPT_REV
+    if not isinstance(base.get("days"), dict):
+        base["days"] = {}
     if not isinstance(base.get("daysUtc"), dict):
         base["daysUtc"] = {}
     if not isinstance(base.get("daysCairo"), dict):
         base["daysCairo"] = {}
     if not isinstance(base.get("workingModels"), dict):
         base["workingModels"] = {}
+    if not isinstance(base.get("geminiKeys"), dict):
+        base["geminiKeys"] = {}
     ps = base.get("providerSummary")
     if not isinstance(ps, dict):
         ps = {}
@@ -156,7 +214,7 @@ def load_ledger(path: Optional[Path] = None) -> Dict[str, Any]:
 
 def save_ledger(ledger: Dict[str, Any], path: Optional[Path] = None) -> None:
     target = path or LEDGER_FILE
-    for bucket_name in ("daysUtc", "daysCairo"):
+    for bucket_name in ("days", "daysUtc", "daysCairo"):
         bucket = ledger.get(bucket_name)
         if isinstance(bucket, dict) and len(bucket) > 30:
             for old_key in sorted(bucket.keys())[:-30]:
@@ -509,6 +567,28 @@ def record_api_call(
         if ps.get("status") not in ("invalid_401", "exhausted_402"):
             ps["status"] = "available"
 
+    # Canonical single-source-of-truth schema: days.<YYYY-MM-DD>.providers.<provider>
+    days_map = ledger.setdefault("days", {})
+    cday = days_map.setdefault(utc_day, {})
+    cprovs = cday.setdefault("providers", {})
+    centry = cprovs.setdefault(provider, {
+        "requests": 0,
+        "ok": 0,
+        "lastStatus": "unknown",
+        "activeModel": "",
+        "cooldownUntil": "",
+    })
+    centry["requests"] = int(centry.get("requests") or 0) + 1
+    if ok:
+        centry["ok"] = int(centry.get("ok") or 0) + 1
+    centry["lastStatus"] = status_str
+    if model:
+        centry["activeModel"] = str(model)[:80]
+    if ok:
+        centry["cooldownUntil"] = ""
+    elif status_code == 429:
+        centry["cooldownUntil"] = ps.get("cooldownUntilUtc") or ""
+
     save_ledger(ledger, path)
     if ok and model:
         cache_working_model(provider, model, ledger_path=path, now=now)
@@ -710,6 +790,46 @@ def format_attempts_detail_ar(attempts: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _record_gemini_key_outcome(
+    ledger_path: Optional[Path],
+    slot_id: str,
+    ok: bool,
+    status_code: int,
+    headers: Any = None,
+    now: Optional[datetime] = None,
+) -> None:
+    if not slot_id:
+        return
+    ledger = load_ledger(ledger_path)
+    gk_map = ledger.setdefault("geminiKeys", {})
+    meta = gk_map.setdefault(slot_id, {"requests": 0, "ok": 0, "status": "available", "cooldownUntil": ""})
+    meta["requests"] = int(meta.get("requests") or 0) + 1
+    base_dt = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    if ok:
+        meta["ok"] = int(meta.get("ok") or 0) + 1
+        meta["status"] = "available"
+        meta["cooldownUntil"] = ""
+    elif status_code == 429:
+        rl = _extract_rate_headers(headers)
+        retry_s = 600
+        try:
+            ra = rl.get("retry-after", "")
+            if ra.isdigit():
+                retry_s = max(60, min(3600, int(ra)))
+        except Exception:
+            pass
+        meta["status"] = "rate_limited_429"
+        meta["cooldownUntil"] = (base_dt + timedelta(seconds=retry_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    elif status_code == 401:
+        meta["status"] = "invalid_401"
+    else:
+        # 404/400/5xx/0 never disable the key
+        if meta.get("status") != "invalid_401":
+            meta["status"] = "available"
+    ledger["geminiRotationIndex"] = int(ledger.get("geminiRotationIndex") or 0) + 1
+    save_ledger(ledger, ledger_path)
+
+
 def call_with_fallback(
     prompt: str,
     ledger_path: Optional[Path] = None,
@@ -719,8 +839,8 @@ def call_with_fallback(
     now: Optional[datetime] = None,
 ) -> Tuple[Optional[str], Optional[str], List[Dict[str, Any]]]:
     """
-    Tries providers sequentially with live model discovery & exact HTTP error diagnostics.
-    Returns (provider_used, reply_text, attempts).
+    Tries providers sequentially with live model discovery, round-robin GEMINI_API_KEYS rotation
+    (cooling down ONLY keys that return HTTP 429), and exact redacted HTTP diagnostics.
     """
     caller = call_fn or (lambda prov, key, pr: _default_http_call(prov, key, pr, ledger_path=ledger_path))
     notifier = notify_fn or (lambda ev, msg: send_event_alert(ev, msg))
@@ -729,6 +849,55 @@ def call_with_fallback(
     _, cairo_day = today_keys(now)
 
     for provider in order:
+        if provider == "gemini":
+            rotated = _pick_rotated_gemini_keys(ledger, now=now)
+            if not rotated:
+                all_g = get_gemini_api_keys()
+                reason = "missing_key" if not all_g else "all_gemini_keys_cooling_down"
+                attempts.append({"provider": "gemini", "skipped": True, "reason": reason})
+                continue
+            gemini_succeeded = False
+            for slot_id, g_key in rotated:
+                ok, code, text, tokens, hdrs, err_or_model = caller("gemini", g_key, prompt)
+                model_used = err_or_model[6:].strip() if (ok and err_or_model.startswith("model=")) else ""
+                err_detail = "" if ok else err_or_model
+                _record_gemini_key_outcome(ledger_path, slot_id, ok, code, headers=hdrs, now=now)
+                all_cooling = (not ok and code == 429 and slot_id == rotated[-1][0])
+                rec_code = code if (ok or code != 429 or all_cooling) else 400
+                ledger = record_api_call(
+                    provider="gemini",
+                    ok=ok,
+                    status_code=code if (ok or all_cooling or code in (401, 402, 404, 400, 0) or 500 <= code <= 599) else rec_code,
+                    tokens=tokens,
+                    headers=hdrs,
+                    error_detail=err_detail,
+                    model=model_used,
+                    path=ledger_path,
+                    now=now,
+                )
+                safe_err = sanitize_error_snippet(err_detail, g_key, 120) if not ok else ""
+                attempts.append({
+                    "provider": "gemini",
+                    "keySlot": slot_id,
+                    "ok": ok,
+                    "statusCode": code,
+                    "model": model_used,
+                    "error": safe_err,
+                })
+                if not ok:
+                    print(f"API_PROVIDER_FAIL: provider=gemini slot={slot_id} HTTP={code} detail={safe_err}")
+                if ok and text is not None:
+                    gemini_succeeded = True
+                    return "gemini", text, attempts
+                if code == 429:
+                    # Rotate immediately to next Gemini key in pool
+                    continue
+                if code not in (401, 402):
+                    # Transient 404/400/5xx/0 on one key: try next key only if available
+                    continue
+            if not gemini_succeeded:
+                continue
+
         env_name = ENV_KEY_MAP.get(provider, "")
         api_key = os.environ.get(env_name, "").strip()
         if not api_key:
@@ -749,12 +918,8 @@ def call_with_fallback(
             continue
 
         ok, code, text, tokens, hdrs, err_or_model = caller(provider, api_key, prompt)
-        model_used = ""
-        err_detail = ""
-        if ok and err_or_model.startswith("model="):
-            model_used = err_or_model[6:].strip()
-        elif not ok:
-            err_detail = err_or_model
+        model_used = err_or_model[6:].strip() if (ok and err_or_model.startswith("model=")) else ""
+        err_detail = "" if ok else err_or_model
 
         ledger = record_api_call(
             provider=provider,
@@ -813,7 +978,13 @@ def ping_all_keys(
     ok_count = 0
     for p in PROVIDERS:
         env_name = ENV_KEY_MAP[p]
-        api_key = os.environ.get(env_name, "").strip()
+        if p == "gemini":
+            gkeys = get_gemini_api_keys()
+            api_key = gkeys[0] if gkeys else ""
+            if len(gkeys) > 1:
+                env_name = f"GEMINI_API_KEYS ({len(gkeys)})"
+        else:
+            api_key = os.environ.get(env_name, "").strip()
         if not api_key:
             results.append({"provider": p, "envName": env_name, "configured": False, "ok": False, "statusCode": 0, "model": "", "latencyMs": 0, "error": "المفتاح غير مضبوط"})
             continue
@@ -875,7 +1046,7 @@ def get_quota_snapshot(
 
     for p in PROVIDERS:
         env_name = ENV_KEY_MAP[p]
-        has_key = bool(os.environ.get(env_name, "").strip())
+        has_key = bool(get_gemini_api_keys()) if p == "gemini" else bool(os.environ.get(env_name, "").strip())
         ps = (ledger.get("providerSummary") or {}).get(p) or {}
         day_c = cairo_bucket.get(p) or _empty_provider_day()
         day_u = utc_bucket.get(p) or _empty_provider_day()
