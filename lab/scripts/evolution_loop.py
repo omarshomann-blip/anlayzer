@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 531).
+Phase 5 Champion vs Challenger Evolution Loop Orchestrator for ChessLab v5.0 (scriptRev = 532).
 - Supports continuous multi-hypothesis sessions (up to 35 min or 3 auto-merges/24h)
   when continuousEnabled=true in lab/state/remote_control.json — NEVER stops after first rejected round!
 - Rejects no-op evaluations (identical digest SHA or unchanged active tuned_params) with explicit reason
@@ -39,7 +39,7 @@ from state_guard import (
 )
 from telegram_notify import send_event_alert
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 DEFAULT_NOISE_MARGIN_REAL = 3.5
 DEFAULT_MAX_SESSION_MINUTES = 35
@@ -49,6 +49,7 @@ CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
 LOCK_FILE = REPO_ROOT / "lab" / "state" / "lock_state.json"
 REMOTE_CONTROL_FILE = REPO_ROOT / "lab" / "state" / "remote_control.json"
 TUNED_PARAMS_FILE = REPO_ROOT / "lab" / "state" / "tuned_params.json"
+BASELINE_BY_CAP_FILE = REPO_ROOT / "lab" / "state" / "baseline_by_cap.json"
 LATEST_CVC_FILE = REPO_ROOT / "lab" / "state" / "latest_cvc.json"
 DIGEST_FILE = REPO_ROOT / "lab" / "state" / "digest.json"
 LEGACY_DIGEST_FILE = REPO_ROOT / "lab" / "state" / "latest_digest.json"
@@ -84,6 +85,93 @@ def _get_noise_margin(cfg: Dict[str, Any], tp_data: Optional[Dict[str, Any]] = N
             pass
     evo = cfg.get("evolution") or {}
     return float(evo.get("noiseMarginRealGames", DEFAULT_NOISE_MARGIN_REAL))
+
+
+def _extract_cp_loss_cap(digest: Optional[Dict[str, Any]], tp_data: Optional[Dict[str, Any]] = None) -> Optional[int]:
+    if isinstance(digest, dict):
+        tp_used = digest.get("tunedParamsUsed")
+        if isinstance(tp_used, dict):
+            raw = tp_used.get("cpLossCap")
+            if raw is None and isinstance(tp_used.get("values"), dict):
+                raw = tp_used["values"].get("cpLossCap")
+            if raw is not None:
+                try:
+                    return int(float(raw))
+                except (TypeError, ValueError):
+                    pass
+    if isinstance(tp_data, dict):
+        params = tp_data.get("params")
+        if isinstance(params, dict) and params.get("cpLossCap") is not None:
+            try:
+                return int(float(params["cpLossCap"]))
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def _compute_session_duration_sec(local_t0: float) -> float:
+    raw_epoch = os.environ.get("SESSION_START_EPOCH", "").strip()
+    if raw_epoch:
+        try:
+            start_epoch = float(raw_epoch)
+            if start_epoch > 1_000_000_000:
+                return max(1.0, time.time() - start_epoch)
+        except ValueError:
+            pass
+    return max(0.0, time.monotonic() - local_t0)
+
+
+def load_baseline_for_cap(cp_loss_cap: Optional[int], path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    if cp_loss_cap is None:
+        return None
+    data = _load_json(path or BASELINE_BY_CAP_FILE) or {}
+    entry = (data.get("baselines") or {}).get(str(int(cp_loss_cap)))
+    return entry if isinstance(entry, dict) else None
+
+
+def save_baseline_for_cap(
+    cp_loss_cap: Optional[int],
+    digest: Optional[Dict[str, Any]],
+    judges: Optional[Dict[str, Any]] = None,
+    path: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    if cp_loss_cap is None or not isinstance(digest, dict):
+        return None
+    target = path or BASELINE_BY_CAP_FILE
+    data = _load_json(target) or {}
+    baselines = data.get("baselines") if isinstance(data.get("baselines"), dict) else {}
+    mb = digest.get("metricsBreakdown") or {}
+    real_m = mb.get("realGamesMetrics") or {}
+    sum_m = digest.get("summaryMetrics") or {}
+    entry = {
+        "cpLossCap": int(cp_loss_cap),
+        "savedAtUtc": _now_iso(),
+        "scriptRev": SCRIPT_REV,
+        "fitnessScore": float((judges or {}).get("fitnessScore") or 0.0) if isinstance(judges, dict) else None,
+        "realGames": {
+            "count": real_m.get("count"),
+            "meanCaps": real_m.get("meanCaps"),
+            "meanAcpl": real_m.get("meanAcpl"),
+            "criticalAccuracy": real_m.get("criticalAccuracy"),
+            "horizonProtectedRatio": real_m.get("horizonProtectedRatio"),
+        },
+        "summaryMetrics": {
+            "meanCaps": sum_m.get("meanCaps"),
+            "meanAcpl": sum_m.get("meanAcpl"),
+        },
+        "contentSha256": digest.get("contentSha256"),
+    }
+    baselines[str(int(cp_loss_cap))] = entry
+    safe_write_json(
+        target,
+        {
+            "schemaVersion": SCHEMA_VERSION,
+            "scriptRev": SCRIPT_REV,
+            "updatedAtUtc": _now_iso(),
+            "baselines": baselines,
+        },
+    )
+    return entry
 
 
 def verify_hypothesis_mutates_param(
@@ -141,7 +229,14 @@ def evaluate_gate(
     if not j3_ok:
         reasons.append("judge3_efficiency_or_protection_failed")
 
-    if "no_op_identical_digest" not in reasons and n_fit < c_fit + noise_margin:
+    # Check cpLossCap parity so different caps never trigger inflated ACPL/CAPS deltas
+    c_cap = _extract_cp_loss_cap(champion_digest)
+    n_cap = _extract_cp_loss_cap(challenger_digest)
+    baseline_mismatch = c_cap is not None and n_cap is not None and c_cap != n_cap
+    if baseline_mismatch:
+        reasons.append(f"baseline_cap_mismatch:{c_cap}->{n_cap}")
+
+    if "no_op_identical_digest" not in reasons and not baseline_mismatch and n_fit < c_fit + noise_margin:
         reasons.append(f"fitness_below_noise_margin:{delta:+.2f}<{noise_margin}")
 
     if isinstance(champion_digest, dict) and isinstance(challenger_digest, dict):
@@ -157,7 +252,8 @@ def evaluate_gate(
             reasons.append("canary_regression")
         if (challenger_digest.get("expectationFlags") or {}).get("canaryPassed") is False:
             reasons.append("canary_failed")
-        reasons.extend(check_subset_regression_guard(champion_digest, challenger_digest))
+        if not baseline_mismatch:
+            reasons.extend(check_subset_regression_guard(champion_digest, challenger_digest))
 
     accepted = len(reasons) == 0
     return {
@@ -167,6 +263,9 @@ def evaluate_gate(
         "challengerFitness": n_fit,
         "delta": delta,
         "noiseMargin": noise_margin,
+        "baselineMismatch": baseline_mismatch,
+        "championCpLossCap": c_cap,
+        "challengerCpLossCap": n_cap,
         "failedGate": None if accepted else reasons[0],
         "reasons": reasons or ["all_gates_passed"],
     }
@@ -201,9 +300,12 @@ def _generate_session_ai_summary(
     ledger_path: Optional[Path] = None,
 ) -> Tuple[str, Optional[str]]:
     prompt = (
-        "أنت محلل جلسة تطور ذاتي في ChessLab v5.0 (rev 531).\n"
-        "اكتب بالعربية الفصحى المختصرة جداً (بحد أقصى 4 أسطر قصيرة، بلا مقدمات أو Markdown أو اختراع أرقام):\n"
-        "لخّص ما تحقق أو رُفض في الجلسة، أخطر عيب متبقٍ، وهل تُترك الحلقة تكمل أم يحتاج الأمر تدخلاً من Google AI Studio.\n"
+        f"أنت محلل جلسة تطور ذاتي في ChessLab v5.0 (rev {SCRIPT_REV}).\n"
+        "قواعد إلزامية صارمة:\n"
+        "- اكتب بالعربية الفصحى المختصرة جداً (بحد أقصى 4 أسطر قصيرة، بلا مقدمات أو Markdown أو اختراع أرقام).\n"
+        "- قارن أرقام الجلسة الحالية بأرقام الجلسة/خط الأساس السابق (previousBaseline) وتحقق من تطابق cpLossCap قبل وصف أي رقم بأنه 'انهيار' أو تراجع خطير.\n"
+        "- إذا تغيّر cpLossCap أو غاب خط الأساس المطابق فاذكر ذلك بوضوح بدلاً من تضخيم الفارق.\n"
+        "- لخّص ما تحقق أو رُفض في الجلسة، أخطر عيب متبقٍ، وهل تُترك الحلقة تكمل أم يحتاج الأمر تدخلاً من Google AI Studio.\n"
         f"بيانات الجلسة:\n{json.dumps(session_payload, ensure_ascii=False)}"
     )
     provider, raw_reply, _ = call_with_fallback(
@@ -271,11 +373,15 @@ def build_consolidated_session_report(
         f"• tuned_params.json: {'مفعّل ومُسجّل ✅' if tp_loaded else 'غير مسجّل ⚠️'} (cpLossCap={tp_used.get('cpLossCap', '-')})",
     ])
 
+    cur_cap = _extract_cp_loss_cap(d)
+    prev_baseline = load_baseline_for_cap(cur_cap)
     ai_payload = {
         "mode": mode,
         "durationMin": mins,
         "roundsExecuted": len(timeline),
         "stopReason": stop_reason,
+        "cpLossCap": cur_cap,
+        "previousBaseline": prev_baseline,
         "timeline": [
             {"id": x.get("hypothesisId"), "decision": x.get("decision"), "delta": x.get("delta"), "reason": x.get("failedGate")}
             for x in timeline[:6]
@@ -393,7 +499,7 @@ def run_continuous_evolution_session(
         timeline.append(record)
         # Continue looping even when decision == "REJECTED"!
 
-    elapsed_sec = max(0.0, time.monotonic() - t0)
+    elapsed_sec = _compute_session_duration_sec(t0)
     cur_digest = digest if digest is not None else (_load_json(DIGEST_FILE) or _load_json(LEGACY_DIGEST_FILE) or {})
     report_text = build_consolidated_session_report(
         mode="continuous",
@@ -404,7 +510,7 @@ def run_continuous_evolution_session(
         call_fn=call_fn,
     )
     if send_report:
-        send_event_alert("session_report", report_text, remove_reply_keyboard=True)
+        send_event_alert("session_report", report_text)
     build_status_manifest(extra_note=f"جلسة متتابعة ({len(timeline)} جولات): {stop_reason}")
     return {
         "mode": "continuous",
@@ -444,7 +550,7 @@ def main() -> int:
     anchor_ok, anchor_sha, _ = verify_anchor_sha(REPO_ROOT)
     if not anchor_ok:
         print("ANCHOR83_MISMATCH: aborting evolution loop.")
-        send_event_alert("error", "توقفت جولة التطور الذاتي بسبب عدم تطابق بصمة Anchor 83.", error_line="ANCHOR83_MISMATCH", remove_reply_keyboard=True)
+        send_event_alert("error", "توقفت جولة التطور الذاتي بسبب عدم تطابق بصمة Anchor 83.", error_line="ANCHOR83_MISMATCH")
         build_status_manifest(extra_note="فشل مطابقة بصمة Anchor 83 SHA-256")
         return 1
 
@@ -454,7 +560,7 @@ def main() -> int:
     merge_mode = os.environ.get("AUTO_MERGE_MODE", "pr").strip().lower()
     hyp_id = os.environ.get("HYPOTHESIS_ID", "manual_round").strip()
     branch = os.environ.get("CHALLENGER_BRANCH", "challenger/manual").strip()
-    session_mode = os.environ.get("EVOLUTION_SESSION_MODE", "continuous" if cont_enabled else "single").strip().lower()
+    session_mode = "continuous" if cont_enabled else os.environ.get("EVOLUTION_SESSION_MODE", "single").strip().lower()
 
     champ_j_path = os.environ.get("CHAMPION_JUDGES_PATH", "").strip()
     chall_j_path = os.environ.get("CHALLENGER_JUDGES_PATH", "").strip()
@@ -467,8 +573,9 @@ def main() -> int:
     if selected_hyp and hyp_id == "manual_round":
         hyp_id = str(selected_hyp.get("id") or hyp_id)
 
-    if session_mode == "continuous" and not (champ_j and chall_j and champ_j_path != chall_j_path):
-        # Continuous multi-hypothesis evaluation mode
+    active_cap = _extract_cp_loss_cap(chall_d or champ_d, tp_data)
+    if session_mode == "continuous":
+        # Continuous multi-hypothesis evaluation mode (always active when continuousEnabled=true)
         def _eval_from_env(hyp: Dict[str, Any], _meta: Dict[str, Any]) -> Dict[str, Any]:
             c_params = ((champ_d or {}).get("tunedParamsUsed") or {}).get("values") if isinstance(champ_d, dict) else None
             n_params = (tp_data.get("params") if isinstance(tp_data, dict) else None)
@@ -501,6 +608,7 @@ def main() -> int:
             send_report=(os.environ.get("SUPPRESS_ROUND_ALERTS", "0") != "1"),
             digest=chall_d or champ_d,
         )
+        save_baseline_for_cap(active_cap, chall_d or champ_d, chall_j or champ_j)
         print(f"CVC_SESSION_DONE: rounds={res_sess['roundsExecuted']} merges={res_sess['mergesInSession']} stop={res_sess['stopReason']}")
         return 0
 
@@ -570,16 +678,17 @@ def main() -> int:
     )
     build_status_manifest(extra_note=f"الجولة {round_num}: {final_status} (فارق {res['delta']:+.2f})")
 
+    save_baseline_for_cap(active_cap, chall_d or champ_d, chall_j or champ_j)
     # Send ONE consolidated Arabic report (with AI summary) instead of scattered spam
     if os.environ.get("SUPPRESS_ROUND_ALERTS", "0") != "1":
         report_text = build_consolidated_session_report(
             mode=session_mode,
-            duration_sec=max(0.0, time.monotonic() - t0),
+            duration_sec=_compute_session_duration_sec(t0),
             timeline=[record],
             digest=chall_d or champ_d,
             stop_reason="انتهت الجولة" if final_status != "REJECTED" else f"رُفضت الفرضية ({res['failedGate']})",
         )
-        send_event_alert("session_report", report_text, remove_reply_keyboard=True)
+        send_event_alert("session_report", report_text)
 
     print(f"CVC_DONE: round={round_num} decision={final_status} delta={res['delta']:+.2f} gate={res['failedGate'] or 'ok'}")
     return 0
