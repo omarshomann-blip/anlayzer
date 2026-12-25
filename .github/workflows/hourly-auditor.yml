@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Hourly Comprehensive AI Auditor (rev 531)
+name: ChessLab v5.0 Hourly Comprehensive AI Auditor (rev 532)
 
 on:
   schedule:
@@ -35,6 +35,7 @@ jobs:
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
           GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -o pipefail
           python lab/scripts/hourly_auditor.py 2>&1 | tee /tmp/hourly_audit.log
@@ -46,7 +47,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/state/hourly_audit.json lab/state/remote_control.json lab/state/api_quota_ledger.json || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(hourly-auditor): record verdict (v5.0 rev 531) [skip ci]"
+            git commit -m "chore(hourly-auditor): record verdict (v5.0 rev 532) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
@@ -57,6 +58,28 @@ jobs:
           STATE_GUARD_ACTION: 'update_lkg'
           PUSH_LKG_TAG: '1'
         run: python lab/scripts/state_guard.py || true
+
+      - name: Send instant Telegram report on manual workflow_dispatch (including PASS)
+        if: always() && github.event_name == 'workflow_dispatch' && job.status == 'success'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NOTIFY_EVENT: 'hourly_report'
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          SUMMARY_MSG=$(python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("lab/state/hourly_audit.json")
+          d = json.loads(p.read_text("utf-8")) if p.is_file() else {}
+          verdict = d.get("verdict", "UNKNOWN")
+          summary = d.get("summary", "لا يوجد ملخص.")
+          det = d.get("deterministicPassed", "-")
+          ai = d.get("aiReviewed", "-")
+          ts = d.get("checkedAtUtc", "-")
+          print(f"مراجعة ساعية فورية (يدوية) | الحكم: {verdict}\nالملخص: {summary}\nحتمي: {det} | AI: {ai}\nالوقت: {ts}")
+          PY
+          )
+          NOTIFY_MESSAGE="${SUMMARY_MSG}" python lab/scripts/telegram_notify.py || true
 
       - name: Send Telegram alert on workflow failure (always)
         if: always() && job.status != 'success'
@@ -70,4 +93,4 @@ jobs:
           if [ -f /tmp/hourly_audit.log ]; then
             TAIL_LOG="$(tail -n 25 /tmp/hourly_audit.log | tr '\n' ' ' | cut -c1-900)"
           fi
-          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="hourly-auditor | status=${JOB_STATUS} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
+          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="hourly-auditor rev 532 | status=${JOB_STATUS} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
