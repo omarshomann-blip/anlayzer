@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Telegram Watchdog & Hourly Report (rev 530 — Webhook Safe)
+name: ChessLab v5.0 Telegram Watchdog & Hourly Report (rev 531 — Webhook Safe)
 
 on:
   workflow_dispatch:
@@ -50,7 +50,7 @@ jobs:
           set -o pipefail
           python lab/scripts/hourly_reporter.py 2>&1 | tee /tmp/cmd_run.log
 
-      - name: Rebuild status_manifest.json (rev 530)
+      - name: Rebuild status_manifest.json (rev 531)
         if: always()
         env:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
@@ -63,7 +63,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/state/api_quota_ledger.json lab/state/ai_analyst_state.json lab/state/last_hourly_report.json lab/state/active_run_watchdog.json lab/state/status_manifest.json || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(telegram-report): sync state rev 530 [skip ci]"
+            git commit -m "chore(telegram-report): sync state rev 531 [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
