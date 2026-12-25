@@ -32,7 +32,7 @@ from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token, send_event_alert
 
 import hashlib
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 LEDGER_FILE = REPO_ROOT / "lab" / "state" / "api_quota_ledger.json"
 CAIRO_TZ = timezone(timedelta(hours=2))
