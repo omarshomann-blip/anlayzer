@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 MAX_DOCUMENT_BYTES = 49 * 1024 * 1024
 MAX_TEXT_LEN = 3900
@@ -259,8 +259,8 @@ def send_event_alert(
     text = build_message_text(event, None, message, error_line=error_line)
     if inline_keyboard:
         return send_message_with_keyboard(token, chat_id, text, inline_keyboard)
-    markup = {"remove_keyboard": True} if remove_reply_keyboard else None
-    return send_message(token, chat_id, text, reply_markup=markup)
+    # Never send remove_keyboard so Cloudflare Worker's persistent Reply Keyboard stays visible.
+    return send_message(token, chat_id, text, reply_markup=None)
 
 
 def _event_label_ar(event: str) -> str:
@@ -362,12 +362,11 @@ def main() -> int:
     error_line = os.environ.get("NOTIFY_ERROR_LINE", "").strip()
     job_status = os.environ.get("JOB_STATUS", "").strip()
     explicit_attach = os.environ.get("NOTIFY_ATTACH_DIGEST", "").strip() == "1"
-    remove_kb = os.environ.get("REMOVE_REPLY_KEYBOARD", "").strip() == "1"
     digest = _load_json(digest_path)
     text = build_message_text(event, digest, extra, error_line=error_line)
 
-    markup = {"remove_keyboard": True} if remove_kb else None
-    sent_ok, _, _ = send_message(token, chat_id, text, reply_markup=markup)
+    # Never send remove_keyboard so Cloudflare Worker's persistent Reply Keyboard stays visible.
+    sent_ok, _, _ = send_message(token, chat_id, text, reply_markup=None)
     if not sent_ok:
         return 1 if fail_hard else 0
 
