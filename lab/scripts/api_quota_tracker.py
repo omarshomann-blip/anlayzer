@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-API Quota Tracker, Live Model Discovery & Smart Provider Fallback for ChessLab v5.0 (scriptRev = 520).
+API Quota Tracker, Live Model Discovery & Smart Provider Fallback for ChessLab v5.0 (scriptRev = 530).
 - Dynamically fetches live available models from each provider API (Gemini, Groq, OpenRouter),
   with smart fallback lists and 24-hour caching in lab/state/api_quota_ledger.json.
 - Never masks real errors behind a vague "all 3 keys exhausted" message: records & prints
@@ -45,6 +45,7 @@ ENV_KEY_MAP = {
     "openrouter": "OPENROUTER_API_KEY",
 }
 MODEL_CACHE_HOURS = 24
+DEFAULT_USER_AGENT = "Mozilla/5.0 ChessLab/1.0"
 
 
 def get_gemini_api_keys() -> List[str]:
@@ -95,12 +96,13 @@ def _pick_rotated_gemini_keys(ledger: Dict[str, Any], now: Optional[datetime] = 
     return ordered
 FALLBACK_MODELS: Dict[str, List[str]] = {
     "gemini": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
-    "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen-qwq-32b"],
+    "groq": ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
     "openrouter": [
         "meta-llama/llama-3.3-70b-instruct:free",
+        "qwen/qwen3-8b:free",
+        "google/gemma-3-27b-it:free",
         "google/gemini-2.0-flash-exp:free",
         "deepseek/deepseek-chat-v3-0324:free",
-        "google/gemini-2.0-flash-001",
     ],
 }
 STATUS_LABEL_AR = {
@@ -310,7 +312,9 @@ def get_cached_working_model(
     exp = _parse_iso(str(entry.get("expiresUtc") or ""))
     cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     if model and exp and cur < exp:
-        return model
+        if _is_allowed_model(provider, model):
+            return model
+        return None
     return None
 
 
@@ -322,7 +326,7 @@ def cache_working_model(
     now: Optional[datetime] = None,
 ) -> None:
     clean_m = str(model or "").strip()
-    if not clean_m:
+    if not clean_m or not _is_allowed_model(provider, clean_m):
         return
     cur = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     led = load_ledger(ledger_path)
@@ -343,68 +347,120 @@ def invalidate_cached_model(provider: str, ledger_path: Optional[Path] = None) -
     save_ledger(led, ledger_path)
 
 
+def _is_allowed_model(provider: str, model: str) -> bool:
+    name = str(model or "").strip()
+    if not name:
+        return False
+    if provider == "gemini":
+        return _rank_gemini_model(name) < 900
+    if provider == "groq":
+        return _rank_groq_model(name) < 900
+    if provider == "openrouter":
+        return _rank_openrouter_model(name) < 900
+    return True
+
+
 def _rank_gemini_model(name: str) -> int:
-    low = name.lower()
-    if any(bad in low for bad in ("embedding", "imagen", "veo", "tts", "audio", "aqa", "bison", "gecko")):
+    low = name.lower().strip()
+    if any(
+        bad in low
+        for bad in (
+            "image",
+            "imagen",
+            "veo",
+            "tts",
+            "audio",
+            "embedding",
+            "embed",
+            "vision",
+            "aqa",
+            "bison",
+            "gecko",
+            "live",
+            "robotics",
+            "computer-use",
+            "learnlm",
+        )
+    ):
         return 999
-    if "gemini-2.5-flash" in low and "lite" not in low:
+    if low == "gemini-2.5-flash":
         return 1
-    if "gemini-2.5-flash-lite" in low:
+    if low == "gemini-2.0-flash":
         return 2
-    if "gemini-2.0-flash" in low and "lite" not in low:
+    if low == "gemini-1.5-flash":
         return 3
-    if "gemini-2.0-flash" in low:
+    if low.startswith("gemini-2.5-flash") and "lite" not in low:
         return 4
-    if "gemini-1.5-flash" in low:
+    if low.startswith("gemini-2.0-flash") and "lite" not in low:
         return 5
-    if "flash" in low:
+    if low.startswith("gemini-1.5-flash"):
         return 6
+    if "gemini-2.5-flash-lite" in low:
+        return 7
+    if "gemini-2.0-flash-lite" in low:
+        return 8
+    if "flash" in low:
+        return 9
     if "gemini" in low and "pro" in low:
-        return 10
+        return 12
     return 50
 
 
 def _rank_groq_model(name: str) -> int:
-    low = name.lower()
-    if any(bad in low for bad in ("whisper", "tts", "playai", "guard", "embed", "distil-whisper")):
+    low = name.lower().strip()
+    if any(bad in low for bad in ("whisper", "tts", "playai", "guard", "embed", "image", "distil-whisper")):
         return 999
-    if "llama-3.3-70b" in low:
+    if low == "llama-3.3-70b-versatile":
         return 1
-    if "llama-3.1-8b" in low:
+    if low == "llama-3.1-8b-instant":
         return 2
-    if "qwen" in low:
+    if "llama-3.3-70b" in low:
         return 3
-    if "llama-3" in low or "llama3" in low:
+    if "llama-3.1-8b" in low:
         return 4
-    if "mixtral" in low or "gemma" in low:
+    if "qwen" in low:
+        return 5
+    if "llama-3" in low or "llama3" in low:
         return 6
+    if "mixtral" in low or "gemma" in low:
+        return 8
     return 40
 
 
 def _rank_openrouter_model(name: str) -> int:
-    low = name.lower()
+    low = name.lower().strip()
     if any(bad in low for bad in ("embed", "whisper", "tts", "image", "dall-e", "flux", "moderation")):
         return 999
+    if low == "meta-llama/llama-3.3-70b-instruct:free":
+        return 1
+    if low == "qwen/qwen3-8b:free":
+        return 2
+    if low == "google/gemma-3-27b-it:free":
+        return 3
     is_free = low.endswith(":free")
     if is_free and "llama-3.3-70b" in low:
-        return 1
-    if is_free and ("gemini-2" in low or "gemini" in low):
-        return 2
-    if is_free and ("deepseek" in low or "qwen" in low):
-        return 3
-    if is_free:
+        return 4
+    if is_free and ("qwen" in low or "gemma-3" in low):
         return 5
+    if is_free and ("gemini-2" in low or "gemini" in low):
+        return 6
+    if is_free and "deepseek" in low:
+        return 7
+    if is_free:
+        return 8
     if "google/gemini-2.0-flash" in low:
-        return 10
-    if "google/gemini" in low:
         return 12
+    if "google/gemini" in low:
+        return 14
     if "llama-3.3" in low or "deepseek-chat" in low:
-        return 15
+        return 16
     return 50
 
 
 def _http_get_json(url: str, headers: Dict[str, str], timeout: int = 12) -> Tuple[bool, int, Any, str]:
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    req_headers = dict(headers or {})
+    req_headers.setdefault("User-Agent", DEFAULT_USER_AGENT)
+    req = urllib.request.Request(url, headers=req_headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
@@ -439,7 +495,7 @@ def discover_available_models(
     if provider == "gemini":
         ok, status_code, obj, err = getter(
             f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}",
-            {"Accept": "application/json"},
+            {"Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT},
             timeout,
         )
         if ok and isinstance(obj, dict):
@@ -459,7 +515,7 @@ def discover_available_models(
     elif provider == "groq":
         ok, status_code, obj, err = getter(
             "https://api.groq.com/openai/v1/models",
-            {"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+            {"Accept": "application/json", "Authorization": f"Bearer {api_key}", "User-Agent": DEFAULT_USER_AGENT},
             timeout,
         )
         if ok and isinstance(obj, dict):
@@ -473,7 +529,7 @@ def discover_available_models(
     elif provider == "openrouter":
         ok, status_code, obj, err = getter(
             "https://openrouter.ai/api/v1/models",
-            {"Accept": "application/json", "Authorization": f"Bearer {api_key}"},
+            {"Accept": "application/json", "Authorization": f"Bearer {api_key}", "User-Agent": DEFAULT_USER_AGENT},
             timeout,
         )
         if ok and isinstance(obj, dict):
@@ -608,7 +664,11 @@ def fetch_openrouter_credits(api_key: str, timeout: int = 10) -> Dict[str, Any]:
     if not key:
         return {"ok": False, "source": "ledger", "reason": "missing_key"}
     for url in ("https://openrouter.ai/api/v1/credits", "https://openrouter.ai/api/v1/auth/key"):
-        ok, code, obj, _ = _http_get_json(url, {"Authorization": f"Bearer {key}", "Accept": "application/json"}, timeout)
+        ok, code, obj, _ = _http_get_json(
+            url,
+            {"Authorization": f"Bearer {key}", "Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT},
+            timeout,
+        )
         if not ok:
             if code in (401, 402):
                 return {"ok": False, "source": "openrouter_api", "statusCode": code, "reason": f"HTTP {code}"}
@@ -668,7 +728,12 @@ def _call_single_model(
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0.1},
             }).encode("utf-8")
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": DEFAULT_USER_AGENT},
+                method="POST",
+            )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 obj = json.loads(resp.read().decode("utf-8", errors="replace"))
                 text = str(obj["candidates"][0]["content"]["parts"][0]["text"])
@@ -683,7 +748,11 @@ def _call_single_model(
             req = urllib.request.Request(
                 url,
                 data=body,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                    "User-Agent": DEFAULT_USER_AGENT,
+                },
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -703,6 +772,7 @@ def _call_single_model(
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {api_key}",
+                    "User-Agent": DEFAULT_USER_AGENT,
                     "HTTP-Referer": "https://github.com/omarshomann-blip/anlayzer",
                     "X-Title": "ChessLab v5.0",
                 },
@@ -755,16 +825,20 @@ def _default_http_call(
     last_res: Tuple[bool, int, Optional[str], Optional[Dict[str, int]], Dict[str, str], str] = (
         False, 0, None, None, {}, disc_err or "no_models_available"
     )
+    allowed_candidates = [m for m in candidates if _is_allowed_model(provider, m)]
+    max_tries = 5 if provider == "openrouter" else 4
     tried = 0
-    for model in candidates[:4]:
+    for model in allowed_candidates[:max_tries]:
         tried += 1
         ok, code, text, tokens, hdrs, err_detail = single_fn(provider, api_key, model, prompt, timeout)
         if ok and text is not None:
             cache_working_model(provider, model, ledger_path=ledger_path)
             return True, code, text, tokens, hdrs, f"model={model}"
         last_res = (False, code, None, tokens, hdrs, f"model={model} | {sanitize_error_snippet(err_detail, api_key, 100)}")
-        # On 401/402/429 stop retrying models on same provider
-        if code in (401, 402, 429):
+        # On 401/402 stop immediately; on OpenRouter 429 is often per-free-model, so rotate to the next free model!
+        if code in (401, 402):
+            break
+        if code == 429 and provider != "openrouter":
             break
         # On 404 (bad model) invalidate cached model and immediately try the next candidate
         if code == 404 and model == cached:
@@ -980,11 +1054,82 @@ def ping_all_keys(
         env_name = ENV_KEY_MAP[p]
         if p == "gemini":
             gkeys = get_gemini_api_keys()
-            api_key = gkeys[0] if gkeys else ""
             if len(gkeys) > 1:
                 env_name = f"GEMINI_API_KEYS ({len(gkeys)})"
-        else:
-            api_key = os.environ.get(env_name, "").strip()
+            if not gkeys:
+                results.append({
+                    "provider": p,
+                    "envName": env_name,
+                    "configured": False,
+                    "ok": False,
+                    "statusCode": 0,
+                    "model": "",
+                    "latencyMs": 0,
+                    "error": "المفتاح غير مضبوط",
+                    "keyResults": [],
+                    "keysSummary": "",
+                })
+                continue
+            key_results: List[Dict[str, Any]] = []
+            any_ok = False
+            first_ok_entry: Optional[Dict[str, Any]] = None
+            first_err_entry: Optional[Dict[str, Any]] = None
+            total_ms = 0
+            for idx, g_key in enumerate(gkeys, start=1):
+                label = f"k{idx}"
+                slot_id = _key_slot_id(g_key)
+                t0 = time.perf_counter()
+                ok_k, code_k, _text_k, tokens_k, hdrs_k, err_or_model_k = caller("gemini", g_key, "Reply with the single word: OK")
+                ms_k = int(round((time.perf_counter() - t0) * 1000.0))
+                total_ms += ms_k
+                model_k = err_or_model_k[6:].strip() if (ok_k and err_or_model_k.startswith("model=")) else ""
+                safe_err_k = sanitize_error_snippet(err_or_model_k, g_key, 120) if not ok_k else ""
+                _record_gemini_key_outcome(ledger_path, slot_id, ok_k, code_k, headers=hdrs_k)
+                kr = {
+                    "label": label,
+                    "keySlot": slot_id,
+                    "ok": ok_k,
+                    "statusCode": code_k,
+                    "model": model_k,
+                    "latencyMs": ms_k,
+                    "error": safe_err_k,
+                }
+                key_results.append(kr)
+                if ok_k:
+                    any_ok = True
+                    if first_ok_entry is None:
+                        first_ok_entry = kr
+                elif first_err_entry is None:
+                    first_err_entry = kr
+            summary_entry = first_ok_entry if first_ok_entry is not None else (first_err_entry or key_results[0])
+            keys_summary = ", ".join(f"{kr['label']}:{kr['statusCode']}" for kr in key_results)
+            record_api_call(
+                provider="gemini",
+                ok=any_ok,
+                status_code=int(summary_entry["statusCode"]),
+                tokens=None,
+                headers={},
+                error_detail="" if any_ok else str(summary_entry["error"] or ""),
+                model=str(summary_entry["model"] or ""),
+                path=ledger_path,
+            )
+            if any_ok:
+                ok_count += 1
+            results.append({
+                "provider": "gemini",
+                "envName": env_name,
+                "configured": True,
+                "ok": any_ok,
+                "statusCode": int(summary_entry["statusCode"]),
+                "model": str(summary_entry["model"] or ""),
+                "latencyMs": int(round(total_ms / max(1, len(key_results)))),
+                "error": "" if any_ok else str(summary_entry["error"] or ""),
+                "keyResults": key_results,
+                "keysSummary": keys_summary,
+            })
+            continue
+
+        api_key = os.environ.get(env_name, "").strip()
         if not api_key:
             results.append({"provider": p, "envName": env_name, "configured": False, "ok": False, "statusCode": 0, "model": "", "latencyMs": 0, "error": "المفتاح غير مضبوط"})
             continue
@@ -1023,12 +1168,22 @@ def format_ping_report_ar(ping_res: Dict[str, Any]) -> str:
     for r in ping_res.get("results") or []:
         if not r["configured"]:
             lines.append(f"• {r['envName']}: غير مضبوط في Secrets")
-        elif r["ok"]:
+            continue
+        keys_sum = str(r.get("keysSummary") or "").strip()
+        key_results = r.get("keyResults") or []
+        if r["ok"]:
             m = r.get("model") or "auto"
-            lines.append(f"• {r['envName']}: يعمل ✅ | HTTP {r['statusCode']} | موديل: {m} | {r['latencyMs']}ms")
+            if keys_sum:
+                ok_k = sum(1 for kr in key_results if kr.get("ok"))
+                lines.append(f"• {r['envName']}: يعمل ✅ ({ok_k}/{len(key_results)}) | {keys_sum} | موديل: {m} | {r['latencyMs']}ms")
+            else:
+                lines.append(f"• {r['envName']}: يعمل ✅ | HTTP {r['statusCode']} | موديل: {m} | {r['latencyMs']}ms")
         else:
             code = r.get("statusCode", 0)
-            lines.append(f"• {r['envName']}: فشل ❌ | HTTP {code} ({STATUS_LABEL_AR.get(_status_label_from_code(code, False), code)}) | {r.get('error') or 'بدون تفاصيل'}")
+            if keys_sum:
+                lines.append(f"• {r['envName']}: فشل ❌ | {keys_sum} ({STATUS_LABEL_AR.get(_status_label_from_code(code, False), code)}) | {r.get('error') or 'بدون تفاصيل'}")
+            else:
+                lines.append(f"• {r['envName']}: فشل ❌ | HTTP {code} ({STATUS_LABEL_AR.get(_status_label_from_code(code, False), code)}) | {r.get('error') or 'بدون تفاصيل'}")
     return "\n".join(lines)
 
 
