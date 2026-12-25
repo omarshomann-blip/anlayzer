@@ -1,14 +1,14 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 531,
+  "scriptRev": 532,
   "verdict": "PASS",
-  "summary": "النظام في حالة خمول (IDLE) مع نجاح كامل لاختبارات الكناري (9/9). التغييرات الأخيرة تتركز في ملفات إدارة الحصص (API Quota) والسجلات التدقيقية، ولا توجد مؤشرات على تراجع في الأداء أو خلل منطقي في البيانات الحالية.",
+  "summary": "النظام في حالة مستقرة (IDLE) بعد التأسيس المرجعي. جميع اختبارات الكناري (9/9) اجتازت بنجاح. التعديلات الأخيرة تقتصر على تحسينات في سير عمل النشر (CI/CD) ولا توجد أخطاء برمجية أو تراجعات في الأداء مرصودة.",
   "suspicions": [],
-  "affectedCommit": "3f7cb1bf69",
-  "aiStudioPrompt": "Analyze the recent changes in api_quota_ledger.json (+100 lines) to ensure the quota tracking logic remains consistent with the new schema version 5.0 and doesn't introduce bottlenecks during high-concurrency game processing.",
+  "affectedCommit": "cfea11ca87",
+  "aiStudioPrompt": "Analyze the impact of the recent CI/CD workflow changes in .github/workflows/deploy-worker.yml on the deployment pipeline stability.",
   "recommendedAction": "none",
   "deterministicPassed": true,
   "deterministicFailures": [],
   "aiReviewed": true,
-  "checkedAtUtc": "2026-12-25T11:47:48Z"
+  "checkedAtUtc": "2026-12-25T13:35:15Z"
 }
