@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 530,
+  "verdict": "CRITICAL",
+  "summary": "فشلت فحوصات حتمية: tuned_params_missing",
+  "suspicions": [
+    "tuned_params_missing"
+  ],
+  "affectedCommit": "",
+  "aiStudioPrompt": "أوقف المراجع الشامل المختبر rev530 بسبب فشل الفحوصات الحتمية:\n- tuned_params_missing\nأصلح الأسباب دون لمس anchor83 أو holdout.",
+  "recommendedAction": "pause_and_inspect",
+  "deterministicPassed": false,
+  "deterministicFailures": [
+    "tuned_params_missing"
+  ],
+  "aiReviewed": false,
+  "checkedAtUtc": "2026-12-25T08:47:17Z"
+}
