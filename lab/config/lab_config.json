@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 530,
+  "scriptRev": 531,
   "approvedSuiteModes": [
     "test_telegram",
     "smoke",
@@ -39,6 +39,12 @@
     "mistakeMinCpLoss": 100,
     "inaccuracyMinWinLoss": 5.0,
     "inaccuracyMinCpLoss": 50,
+    "cpLossCap": 1000,
+    "missMinWinLoss": 12.0,
+    "missMinCpLoss": 130,
+    "brilliantMaxCpLoss": 25,
+    "brilliantMinEvalSwingCp": 100,
+    "realGameCapsFloorWarn": 35.0,
     "maxHorizonProtectedRatio": 0.12,
     "criticalAccuracyIncludeTypes": [
       "inaccuracy",
@@ -51,6 +57,9 @@
   },
   "evolution": {
     "noiseMargin": 12.0,
+    "noiseMarginRealGames": 3.5,
+    "maxSessionMinutes": 35,
+    "suppressScatteredAlerts": true,
     "fitnessScaleMax": 1000,
     "cooldownRejectedRounds": 2,
     "maxPatchChangedLines": 120,
