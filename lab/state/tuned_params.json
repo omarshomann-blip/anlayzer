@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "5.0",
+  "scriptRev": 531,
+  "updatedAtUtc": "2026-12-25T00:00:00Z",
+  "updatedBy": "init_rev531",
+  "params": {
+    "maxHorizonProtectedRatio": 0.12,
+    "horizonMinCpLoss": 55,
+    "horizonMinWinLoss": 4.0,
+    "horizonMinDepthJump": 7,
+    "cpLossCap": 1000,
+    "blunderMinWinLoss": 20.0,
+    "blunderMinCpLoss": 200,
+    "mistakeMinWinLoss": 10.0,
+    "mistakeMinCpLoss": 100,
+    "missMinWinLoss": 12.0,
+    "missMinCpLoss": 130,
+    "inaccuracyMinWinLoss": 5.0,
+    "inaccuracyMinCpLoss": 50,
+    "sacrificeMinMaterialDrop": 2,
+    "sacrificeMinEvalSwingCp": 120,
+    "brilliantMaxCpLoss": 25,
+    "brilliantMinEvalSwingCp": 100,
+    "greatMoveOnlyGoodGapCp": 120,
+    "criticalAccuracyMinCpLoss": 40,
+    "allowedMateShortThreshold": 6,
+    "noiseMarginRealGames": 3.5,
+    "realGameCapsFloorWarn": 35.0
+  },
+  "bounds": {
+    "maxHorizonProtectedRatio": {
+      "min": 0.05,
+      "max": 0.12
+    },
+    "horizonMinCpLoss": {
+      "min": 35,
+      "max": 120
+    },
+    "horizonMinWinLoss": {
+      "min": 2.0,
+      "max": 12.0
+    },
+    "horizonMinDepthJump": {
+      "min": 4,
+      "max": 12
+    },
+    "cpLossCap": {
+      "min": 400,
+      "max": 1500
+    },
+    "blunderMinWinLoss": {
+      "min": 15.0,
+      "max": 30.0
+    },
+    "blunderMinCpLoss": {
+      "min": 150,
+      "max": 300
+    },
+    "mistakeMinWinLoss": {
+      "min": 7.0,
+      "max": 15.0
+    },
+    "mistakeMinCpLoss": {
+      "min": 75,
+      "max": 150
+    },
+    "missMinWinLoss": {
+      "min": 8.0,
+      "max": 25.0
+    },
+    "missMinCpLoss": {
+      "min": 80,
+      "max": 300
+    },
+    "inaccuracyMinWinLoss": {
+      "min": 3.0,
+      "max": 8.0
+    },
+    "inaccuracyMinCpLoss": {
+      "min": 30,
+      "max": 80
+    },
+    "sacrificeMinMaterialDrop": {
+      "min": 1,
+      "max": 5
+    },
+    "sacrificeMinEvalSwingCp": {
+      "min": 80,
+      "max": 250
+    },
+    "brilliantMaxCpLoss": {
+      "min": 5,
+      "max": 60
+    },
+    "brilliantMinEvalSwingCp": {
+      "min": 50,
+      "max": 220
+    },
+    "greatMoveOnlyGoodGapCp": {
+      "min": 80,
+      "max": 220
+    },
+    "criticalAccuracyMinCpLoss": {
+      "min": 20,
+      "max": 80
+    },
+    "allowedMateShortThreshold": {
+      "min": 3,
+      "max": 10
+    },
+    "noiseMarginRealGames": {
+      "min": 1.0,
+      "max": 12.0
+    },
+    "realGameCapsFloorWarn": {
+      "min": 20.0,
+      "max": 60.0
+    }
+  }
+}
