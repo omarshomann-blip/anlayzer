@@ -37,7 +37,7 @@ from telegram_notify import (
     validate_credentials,
 )
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 STATE_DIR = REPO_ROOT / "lab" / "state"
 OFFSET_FILE = STATE_DIR / "telegram_offset.json"
@@ -45,6 +45,8 @@ REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
 PENDING_DISPATCH_FILE = STATE_DIR / "pending_dispatch.json"
 MANIFEST_FILE = STATE_DIR / "status_manifest.json"
 DIGEST_FILE = (STATE_DIR / "digest.json") if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
+HOURLY_AUDIT_FILE = STATE_DIR / "hourly_audit.json"
+TUNED_PARAMS_FILE = STATE_DIR / "tuned_params.json"
 QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 ANCHOR_SHA_FILE = REPO_ROOT / "lab" / "data" / "anchor83.sha256"
 
@@ -253,12 +255,16 @@ def _build_status_text() -> str:
             last_run_line = f"آخر تشغيل: {r0.get('name')} — {r0.get('conclusion') or r0.get('status')}"
 
     paused_label = "متوقف مؤقتاً ⏸" if remote["paused"] else "يعمل 🟢"
-    cont_label = "مفعّل ♾️" if remote.get("continuousMode") else "موقوف"
+    cont_label = "مفعّل ♾️" if remote.get("continuousEnabled") else "موقوف"
     pool_count = count_unified_pool()
+    ha = _load_json(HOURLY_AUDIT_FILE)
+    tp = _load_json(TUNED_PARAMS_FILE)
+    tp_txt = f"مفعّل (cap={((tp.get('params') or {}).get('cpLossCap', '-'))})" if isinstance(tp.get("params"), dict) else "مفقود ⚠️"
     return "\n".join([
         f"📊 حالة النظام — المختبر v{SCHEMA_VERSION} rev{SCRIPT_REV}",
         f"• البوت: حي ✅ | الحالة: {paused_label} | الوضع المستمر: {cont_label}",
         f"• {last_run_line}",
+        f"• المراجع الساعي: {ha.get('verdict') or 'UNKNOWN'} | tuned_params: {tp_txt}",
         f"• scriptRev: {SCRIPT_REV} | المرجع: {'موثّق ✅ (' + anchor_sha[:10] + '…)' if anchor_sha else 'غير موجود ⚠️'}",
         f"• مخزن المباريات الموحّد: {pool_count} مباراة",
         f"• آخر تحديث للمانيفست: {manifest.get('updatedUtc') or 'غير متاح'}",
@@ -534,8 +540,12 @@ def main() -> int:
         kb = MENU_KEYBOARD
         action = None
 
+    remove_kb = os.environ.get("REMOVE_REPLY_KEYBOARD", "").strip() == "1"
     if ok:
-        if kb:
+        if remove_kb:
+            # Always clear legacy bottom Reply Keyboard so only Cloudflare Worker's Inline Keyboard remains
+            send_message(token, chat_id, reply_text, reply_markup={"remove_keyboard": True})
+        elif kb:
             send_message_with_keyboard(token, chat_id, reply_text, kb)
         else:
             send_message(token, chat_id, reply_text)
