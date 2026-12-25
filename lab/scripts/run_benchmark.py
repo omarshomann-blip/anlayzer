@@ -59,9 +59,55 @@ def format_top_pvs_label(top_pvs_count: int) -> str:
     return f"خارج أعلى {n} اختيارات"
 
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
 DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
+
+
+def load_tuned_params(root: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Loads lab/state/tuned_params.json and clamps every value strictly within its hard min/max bounds.
+    """
+    base_root = root or REPO_ROOT
+    tp_path = base_root / "lab" / "state" / "tuned_params.json"
+    defaults = {
+        "maxHorizonProtectedRatio": 0.12,
+        "horizonMinCpLoss": 55,
+        "horizonMinWinLoss": 4.0,
+        "horizonMinDepthJump": 7,
+        "blunderMinWinLoss": 20.0,
+        "blunderMinCpLoss": 200,
+        "mistakeMinWinLoss": 10.0,
+        "mistakeMinCpLoss": 100,
+        "inaccuracyMinWinLoss": 5.0,
+        "inaccuracyMinCpLoss": 50,
+        "sacrificeMinMaterialDrop": 2,
+        "sacrificeMinEvalSwingCp": 120,
+        "greatMoveOnlyGoodGapCp": 120,
+        "criticalAccuracyMinCpLoss": 40,
+        "allowedMateShortThreshold": 6,
+    }
+    if not tp_path.is_file():
+        return defaults
+    try:
+        raw = json.loads(tp_path.read_text(encoding="utf-8"))
+        params = raw.get("params") if isinstance(raw, dict) and isinstance(raw.get("params"), dict) else {}
+        bounds = raw.get("bounds") if isinstance(raw, dict) and isinstance(raw.get("bounds"), dict) else {}
+        out = dict(defaults)
+        for k, val in params.items():
+            if k not in out:
+                continue
+            try:
+                num = float(val)
+            except (TypeError, ValueError):
+                continue
+            b = bounds.get(k)
+            if isinstance(b, dict):
+                num = max(float(b["min"]), min(float(b["max"]), num))
+            out[k] = int(num) if isinstance(defaults[k], int) else round(num, 4)
+        return out
+    except Exception:
+        return defaults
 
 
 def is_horizon_protected(
@@ -74,20 +120,20 @@ def is_horizon_protected(
     cp_loss: int = 100,
     win_loss: float = 10.0,
     allowed_mate: bool = False,
+    min_cp_loss: int = 55,
+    min_win_loss: float = 4.0,
+    min_depth_jump: int = 7,
 ) -> bool:
     """
-    Tightened horizon protection guard (target ratio <= 0.120):
-    - Never protects book, forced, exact best, or allowed_mate blunders.
-    - Excludes minor moves (cp_loss < 45 and win_loss < 3.0).
-    - Requires pass1_timed_out OR a meaningful depth jump (>= 6) coupled with a sharp swing (cp_loss >= 80).
+    Tightened horizon protection guard driven by tuned_params.json (target ratio <= 0.120).
     """
     if is_book or is_forced or is_exact_best or allowed_mate:
         return False
-    if cp_loss < 45 and win_loss < 3.0:
+    if cp_loss < min_cp_loss and win_loss < min_win_loss:
         return False
     if pass1_timed_out:
         return True
-    return bool(pass1_depth > 0 and (pass2_depth - pass1_depth) >= 6 and cp_loss >= 80)
+    return bool(pass1_depth > 0 and (pass2_depth - pass1_depth) >= min_depth_jump and cp_loss >= max(85, min_cp_loss))
 
 
 def classify_move_v5(
@@ -385,6 +431,7 @@ def analyze_game_with_engine(
         win_a = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_a or 0)))) - 1.0)
         win_loss = max(0.0, (win_b - win_a) if is_white else (win_a - win_b))
 
+        tuned = load_tuned_params()
         cls, am = classify_move_v5(
             win_loss,
             cp_loss,
@@ -392,9 +439,21 @@ def analyze_game_with_engine(
             mate_a,
             is_white,
             False,
-            cfg,
-            is_only_good_move=(not is_forced and is_only_good),
-            is_sacrifice=is_sac,
+            {
+                **cfg,
+                "classificationLimits": {
+                    **(cfg.get("classificationLimits") or {}),
+                    "allowedMateShortThreshold": tuned["allowedMateShortThreshold"],
+                    "blunderMinWinLoss": tuned["blunderMinWinLoss"],
+                    "blunderMinCpLoss": tuned["blunderMinCpLoss"],
+                    "mistakeMinWinLoss": tuned["mistakeMinWinLoss"],
+                    "mistakeMinCpLoss": tuned["mistakeMinCpLoss"],
+                    "inaccuracyMinWinLoss": tuned["inaccuracyMinWinLoss"],
+                    "inaccuracyMinCpLoss": tuned["inaccuracyMinCpLoss"],
+                },
+            },
+            is_only_good_move=(not is_forced and second_gap_cp >= int(tuned["greatMoveOnlyGoodGapCp"])),
+            is_sacrifice=(mat_after < mat_before - max(0, int(tuned["sacrificeMinMaterialDrop"]) - 1)) and is_exact_best,
             eval_swing_cp=second_gap_cp,
         )
         hp = is_horizon_protected(
@@ -407,6 +466,9 @@ def analyze_game_with_engine(
             cp_loss=cp_loss,
             win_loss=win_loss,
             allowed_mate=am,
+            min_cp_loss=int(tuned["horizonMinCpLoss"]),
+            min_win_loss=float(tuned["horizonMinWinLoss"]),
+            min_depth_jump=int(tuned["horizonMinDepthJump"]),
         )
         if hp:
             horizon_count += 1
@@ -617,10 +679,10 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
     ).hexdigest()
     digest["auditChecks"] = run_24_audit_checks(digest, cfg, root=REPO_ROOT)
 
-    (out_dir / "digest.json").write_text(json.dumps(digest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (REPO_ROOT / "lab" / "state" / "latest_digest.json").write_text(
-        json.dumps(digest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    digest_json = json.dumps(digest, ensure_ascii=False, indent=2) + "\n"
+    (out_dir / "digest.json").write_text(digest_json, encoding="utf-8")
+    (REPO_ROOT / "lab" / "state" / "latest_digest.json").write_text(digest_json, encoding="utf-8")
+    (REPO_ROOT / "lab" / "state" / "digest.json").write_text(digest_json, encoding="utf-8")
     return digest
 
 
