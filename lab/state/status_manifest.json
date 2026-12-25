@@ -1,7 +1,7 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 530,
-  "updatedUtc": "2026-12-25T06:00:23Z",
+  "scriptRev": 532,
+  "updatedUtc": "2026-12-25T18:43:56Z",
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
   "approvedSuiteModes": [
     "test_telegram",
@@ -18,15 +18,15 @@
     "full_pipeline"
   ],
   "autoLoopEnabled": false,
-  "continuousEnabled": false,
-  "continuousMode": false,
+  "continuousEnabled": true,
+  "continuousMode": true,
   "paused": false,
   "emergencyStop": false,
-  "hourlyAuditVerdict": "UNKNOWN",
-  "unifiedPoolCount": 96,
-  "queueCount": 42,
+  "hourlyAuditVerdict": "PASS",
+  "unifiedPoolCount": 111,
+  "queueCount": 57,
   "learningLogCount": 1,
-  "latestDigestStatus": "OK",
+  "latestDigestStatus": "IDLE",
   "latestCvcDecision": "NONE",
   "latestCvcRound": 0,
   "currentBatch": {
@@ -36,7 +36,7 @@
     "totalSessionGames": 0
   },
   "quotaSummary": {
-    "gemini": "unknown",
+    "gemini": "available",
     "groq": "unknown",
     "openrouter": "unknown"
   },
@@ -52,13 +52,13 @@
       "phase": 2,
       "title": "التحقق المعزول والقضاة",
       "status": "ready",
-      "summary": "معزول برمجياً مع 24 فحصاً و3 قضاة"
+      "summary": "معزول برمجياً مع 27 فحصاً و3 قضاة"
     },
     {
       "phase": 3,
       "title": "مخزن المباريات الموحّد والمصنع",
       "status": "ready",
-      "summary": "مخزن المباريات الموحّد: 96 مباراة"
+      "summary": "مخزن المباريات الموحّد: 111 مباراة"
     },
     {
       "phase": 4,
@@ -69,7 +69,7 @@
     {
       "phase": 5,
       "title": "التشغيل المستمر والتطور الذاتي",
-      "status": "paused",
+      "status": "active",
       "summary": "NONE"
     }
   ]
