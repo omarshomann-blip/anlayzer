@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 MAX_DOCUMENT_BYTES = 49 * 1024 * 1024
 MAX_TEXT_LEN = 3900
@@ -222,11 +222,32 @@ def send_document(token: str, chat_id: str, file_path: Path, caption: str = "") 
     return _post_telegram(url, body, {"Content-Type": content_type}, token, f"sendDocument({file_path.name})", timeout=30)
 
 
+def should_attach_digest(
+    event: str,
+    digest: Optional[Dict[str, Any]] = None,
+    job_status: str = "",
+    explicit_flag: bool = False,
+) -> bool:
+    """Attach digest.json ONLY on failure, suspicion, or explicit manual request."""
+    if explicit_flag:
+        return True
+    ev = (event or "").strip().lower()
+    if ev in ("error", "hourly_audit_alert", "watchdog_alert", "digest_manual"):
+        return True
+    st = (job_status or "").strip().lower()
+    if st and st != "success":
+        return True
+    if isinstance(digest, dict) and str(digest.get("overallStatus") or "OK").upper() != "OK":
+        return True
+    return False
+
+
 def send_event_alert(
     event: str,
     message: str,
     error_line: str = "",
     inline_keyboard: Optional[list[list[Dict[str, str]]]] = None,
+    remove_reply_keyboard: bool = False,
 ) -> Tuple[bool, int, str]:
     ok, token, chat_id, reason = validate_credentials(
         os.environ.get("TELEGRAM_BOT_TOKEN", ""),
@@ -238,13 +259,16 @@ def send_event_alert(
     text = build_message_text(event, None, message, error_line=error_line)
     if inline_keyboard:
         return send_message_with_keyboard(token, chat_id, text, inline_keyboard)
-    return send_message(token, chat_id, text)
+    markup = {"remove_keyboard": True} if remove_reply_keyboard else None
+    return send_message(token, chat_id, text, reply_markup=markup)
 
 
 def _event_label_ar(event: str) -> str:
     mapping = {
         "round_started": "🚀 بدء جولة",
         "round_finished": "🏁 انتهاء جولة",
+        "session_report": "📋 تقرير الجلسة الموحد",
+        "hourly_audit_alert": "🚨 تنبيه المراجع الساعي",
         "pr_opened": "🔀 فتح طلب دمج (PR)",
         "pr_merged": "✅ دمج طلب دمج (PR)",
         "error": "⚠️ خطأ تشغيل",
@@ -336,15 +360,20 @@ def main() -> int:
     file_path = os.environ.get("NOTIFY_FILE_PATH", "").strip()
     extra = os.environ.get("NOTIFY_MESSAGE", "").strip()
     error_line = os.environ.get("NOTIFY_ERROR_LINE", "").strip()
+    job_status = os.environ.get("JOB_STATUS", "").strip()
+    explicit_attach = os.environ.get("NOTIFY_ATTACH_DIGEST", "").strip() == "1"
+    remove_kb = os.environ.get("REMOVE_REPLY_KEYBOARD", "").strip() == "1"
     digest = _load_json(digest_path)
     text = build_message_text(event, digest, extra, error_line=error_line)
 
-    sent_ok, _, _ = send_message(token, chat_id, text)
+    markup = {"remove_keyboard": True} if remove_kb else None
+    sent_ok, _, _ = send_message(token, chat_id, text, reply_markup=markup)
     if not sent_ok:
         return 1 if fail_hard else 0
 
     if not is_test:
-        if file_path:
+        attach_allowed = should_attach_digest(event, digest=digest, job_status=job_status, explicit_flag=explicit_attach)
+        if file_path and attach_allowed:
             fp = Path(file_path)
             if fp.is_file():
                 doc_ok, _, _ = send_document(token, chat_id, fp, caption=text[:220])
@@ -353,7 +382,7 @@ def main() -> int:
                     if dp.is_file() and dp.resolve() != fp.resolve():
                         print("TELEGRAM_FALLBACK: إرسال digest.json بدلاً من الملف الضخم/المتعثر.")
                         send_document(token, chat_id, dp, caption="ملخص المختبر البديل — digest.json")
-        elif digest_path:
+        elif digest_path and attach_allowed:
             dp = Path(digest_path)
             if dp.is_file():
                 send_document(token, chat_id, dp, caption="ملخص المختبر — digest.json")
