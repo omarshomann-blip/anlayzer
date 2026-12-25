@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "6.0",
+  "scriptRev": 600,
+  "timezone": "Africa/Cairo",
+  "oracle": {
+    "sweepDepth": 14,
+    "sweepNodes": 120000,
+    "sweepMultiPv": 3,
+    "deepDepth": 20,
+    "deepNodes": 800000,
+    "deepMultiPv": 4,
+    "threads": 0,
+    "hashMb": 256,
+    "criticalSwingCp": 90,
+    "mateScoreCapCp": 1000,
+    "winProbScale": 0.00368208,
+    "cpLossThresholds": {
+      "bestMaxWinLoss": 0.015,
+      "excellentMaxWinLoss": 0.035,
+      "goodMaxWinLoss": 0.07,
+      "inaccuracyMaxWinLoss": 0.13,
+      "mistakeMaxWinLoss": 0.22
+    },
+    "horizonTrapDiffCp": 140
+  },
+  "escalation": {
+    "blockerImmediateCount": 1,
+    "significantRepeatGames": 2,
+    "minorBatchThreshold": 6
+  },
+  "diversity": {
+    "rotationOrder": [
+      "chesscom",
+      "edgeCase",
+      "lichess",
+      "stockfish",
+      "chesscom",
+      "edgeCase",
+      "lichess",
+      "stockfish"
+    ],
+    "sourceWeights": {
+      "chesscom": 0.25,
+      "lichess": 0.25,
+      "stockfish": 0.25,
+      "edgeCase": 0.25
+    },
+    "ratingBuckets": [
+      [400, 800],
+      [801, 1200],
+      [1201, 1600],
+      [1601, 2000],
+      [2001, 2400],
+      [2401, 3000]
+    ],
+    "timeControls": [
+      "bullet",
+      "blitz",
+      "rapid",
+      "classical",
+      "daily"
+    ],
+    "stockfishMatchups": [
+      [700, 700],
+      [1100, 1100],
+      [1500, 1500],
+      [1900, 1900],
+      [2300, 2300],
+      [2600, 2600],
+      [500, 2200],
+      [2200, 600],
+      [1000, 1800]
+    ],
+    "stockfishMaxPlies": 140,
+    "stockfishMoveTimeMs": 60,
+    "onlineTimeoutSec": 12,
+    "onlineMaxRetries": 3,
+    "seenHashesLimit": 5000
+  },
+  "runner": {
+    "maxRunMinutes": 48,
+    "perGameTimeoutSec": 240,
+    "analyzerTimeoutSec": 180,
+    "oracleTimeoutSec": 180,
+    "sleepBetweenGamesSec": 2,
+    "maxGitPushRetries": 3,
+    "workflowFile": "chesslab-loop.yml",
+    "branch": "main"
+  },
+  "ai": {
+    "geminiModelsFallback": [
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
+      "gemini-2.0-flash",
+      "gemini-1.5-flash"
+    ],
+    "groqModelsFallback": [
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant"
+    ],
+    "openrouterModelsFallback": [
+      "meta-llama/llama-3.3-70b-instruct:free",
+      "qwen/qwen3-8b:free",
+      "google/gemma-3-27b-it:free"
+    ],
+    "httpTimeoutSec": 25,
+    "keyCooldownSec": 900,
+    "groqUserAgent": "Mozilla/5.0 ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"
+  },
+  "analyzerWatchPaths": [
+    "scripts/analyze_pgn.py",
+    "scripts/review_config.json",
+    "src/review/reviewPipeline.ts",
+    "src/review/classifier.ts",
+    "src/review/math.ts",
+    "src/review/tactics.ts",
+    "src/review/normalizer.ts",
+    "src/review/auditor.ts"
+  ],
+  "analyzerEntrypoint": "scripts/analyze_pgn.py",
+  "analyzerDepth": 16
+}
