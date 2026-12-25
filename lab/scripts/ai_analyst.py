@@ -23,18 +23,23 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from api_quota_tracker import call_with_fallback, format_attempts_detail_ar, get_quota_snapshot
+from api_quota_tracker import (
+    FAST_PROVIDER_ORDER,
+    call_with_fallback,
+    format_attempts_detail_ar,
+    get_quota_snapshot,
+)
 from smart_observer import assert_not_holdout, extract_top_3_defects
 from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
-ANALYST_PROVIDER_ORDER: Tuple[str, ...] = ("groq", "openrouter", "gemini")
+ANALYST_PROVIDER_ORDER: Tuple[str, ...] = FAST_PROVIDER_ORDER
 MAX_SUMMARY_LINES = 5
 
 STATE_DIR = REPO_ROOT / "lab" / "state"
-DIGEST_FILE = STATE_DIR / "latest_digest.json"
+DIGEST_FILE = STATE_DIR / "digest.json" if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
 LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
 LEDGER_FILE = STATE_DIR / "api_quota_ledger.json"
 UNIFIED_POOL_FILE = REPO_ROOT / "lab" / "pool" / "unified_games.jsonl"
