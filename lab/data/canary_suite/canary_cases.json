@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 520,
+  "scriptRev": 530,
   "cases": [
     {
       "id": "canary_forced_mate_1",
