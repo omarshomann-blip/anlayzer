@@ -22,7 +22,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from audit_checks import verify_anchor_sha
 from judges import check_subset_regression_guard
 from manifest_builder import build_status_manifest
-from state_guard import archive_old_logs, record_defect_attempt, safe_write_json
+from state_guard import archive_old_logs, can_auto_merge, record_auto_merge, record_defect_attempt, safe_write_json
 from telegram_notify import send_event_alert
 
 CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
@@ -72,6 +72,12 @@ def evaluate_gate(
             reasons.append("allowed_mate_regression")
         if str(challenger_digest.get("schemaVersion")) != "5.0":
             reasons.append("schema_version_mismatch")
+        ch_can = (challenger_digest.get("canarySummary") or {}).get("passed")
+        cl_can = (champion_digest.get("canarySummary") or {}).get("passed")
+        if ch_can is not None and cl_can is not None and int(cl_can) < int(ch_can):
+            reasons.append("canary_regression")
+        if (challenger_digest.get("expectationFlags") or {}).get("canaryPassed") is False:
+            reasons.append("canary_failed")
         reasons.extend(check_subset_regression_guard(champion_digest, challenger_digest))
 
     accepted = len(reasons) == 0
@@ -156,11 +162,22 @@ def main() -> int:
 
     res = evaluate_gate(champ_j, chall_j, champ_d, chall_d, noise_margin=noise_margin)
     round_num = _next_round_number()
-    final_status = ("MERGED" if merge_mode == "auto_merge" else "PR_OPENED") if res["accepted"] else "REJECTED"
+    final_status = "REJECTED"
+    if res["accepted"]:
+        if merge_mode == "auto_merge":
+            merge_ok, _, merge_reason = can_auto_merge()
+            if merge_ok:
+                final_status = "MERGED"
+                record_auto_merge(os.environ.get("GITHUB_SHA", branch), f"round {round_num} {hyp_id}")
+            else:
+                final_status = "PR_OPENED"
+                res["reasons"].append(merge_reason)
+        else:
+            final_status = "PR_OPENED"
 
     record = {
         "schemaVersion": "5.0",
-        "scriptRev": 520,
+        "scriptRev": 530,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "round": round_num,
         "kind": "champion_vs_challenger",
