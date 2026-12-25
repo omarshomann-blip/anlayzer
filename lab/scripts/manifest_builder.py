@@ -78,7 +78,7 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
             "phase": 2,
             "title": "التحقق المعزول والقضاة",
             "status": "ready" if HOLDOUT_FILE.is_file() else "warn",
-            "summary": "معزول برمجياً مع 24 فحصاً و3 قضاة",
+            "summary": "معزول برمجياً مع 27 فحصاً و3 قضاة",
         },
         {
             "phase": 3,
@@ -106,7 +106,7 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
 
     manifest: Dict[str, Any] = {
         "schemaVersion": "5.0",
-        "scriptRev": 530,
+        "scriptRev": 531,
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "anchorSha256": anchor_sha,
         "approvedSuiteModes": cfg.get("approvedSuiteModes") or [],
