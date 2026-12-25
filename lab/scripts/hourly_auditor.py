@@ -56,7 +56,7 @@ from telegram_notify import (
     validate_credentials,
 )
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 STATE_DIR = REPO_ROOT / "lab" / "state"
 REPORTS_DIR = REPO_ROOT / "lab" / "reports"
@@ -423,7 +423,7 @@ def run_hourly_audit(
     # Phase B: Deep AI audit via GEMINI_API_KEYS EXCLUSIVELY
     ctx = build_compact_ai_audit_context(root)
     prompt = (
-        "أنت مراجع جودة مستقل لمشروع ChessLab v5.0 (rev 531). "
+        "أنت مراجع جودة مستقل لمشروع ChessLab v5.0 (rev 532). "
         "راجع البيانات المضغوطة التالية وأعد JSON صارماً فقط بالحقول:\n"
         '{"verdict":"PASS|SUSPECT|CRITICAL","summary":"...","suspicions":[],"affectedCommit":"","aiStudioPrompt":"","recommendedAction":"none|pause_and_inspect"}\n'
         "استخدم SUSPECT أو CRITICAL فقط عند وجود دليل محدد في البيانات (مثل خلل منطقي في cpLoss أو تراجع غير مبرر أو تعديل خطير).\n"
