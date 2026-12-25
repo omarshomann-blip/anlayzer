@@ -1,0 +1,679 @@
+"""Two-pass deterministic Stockfish oracle verifier & numeric/Arabic consistency auditor.
+
+ChessLab v6.0 (rev 600):
+- Pass 1: Fast sweep (`MultiPV=3`, sweepDepth/nodes from config).
+- Pass 2: Adaptive deepening (`MultiPV=4`, deepDepth/nodes) on critical swings, sacrifices,
+  heavy captures, promotions, en passant, castling, checks, mates, repetition/50-move,
+  horizon traps, and analyzer disagreements.
+- Strictly separates `Win% / Expected Points` from capped CP (never allows mate jumps like Δ=+938.69).
+- Audits Arabic explanation text against concrete numeric/SAN values.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import os
+import re
+import shutil
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+
+DEFAULT_MATE_CAP_CP = 1000
+DEFAULT_WIN_SCALE = 0.00368208  # Standard Lichess/Chess.com logistic scale
+
+_ARABIC_BLUNDER_WORDS = ("فادح", "كارث", "انهيار", "أضاع المباراة", "أفقد الفوز", "خطأ فادح")
+_ARABIC_MATE_RE = re.compile(r"(?:مات\s*في|كش\s*مات\s*في|M)\s*(\d+)", re.IGNORECASE)
+_ARABIC_EVAL_RE = re.compile(r"([+\-−]\d+(?:\.\d{1,2})?)")
+
+
+def cap_cp(cp: Optional[float], mate_cap: int = DEFAULT_MATE_CAP_CP) -> float:
+    """Clamp centipawns strictly to [-mate_cap, +mate_cap] so mate scores never distort deltas."""
+    if cp is None or not math.isfinite(float(cp)):
+        return 0.0
+    val = float(cp)
+    return max(-float(mate_cap), min(float(mate_cap), val))
+
+
+def win_prob_from_score(
+    cp: Optional[float] = None,
+    mate: Optional[int] = None,
+    scale: float = DEFAULT_WIN_SCALE,
+) -> float:
+    """Convert centipawn or mate score to bounded Expected Points / Win probability [0.0, 1.0]."""
+    if mate is not None:
+        if mate > 0:
+            return 1.0
+        if mate < 0:
+            return 0.0
+        return 0.5
+    if cp is None or not math.isfinite(float(cp)):
+        return 0.5
+    clamped = max(-4000.0, min(4000.0, float(cp)))
+    return 1.0 / (1.0 + math.exp(-scale * clamped))
+
+
+def compute_safe_delta(
+    before_cp: Optional[float],
+    before_mate: Optional[int],
+    after_cp: Optional[float],
+    after_mate: Optional[int],
+    mate_cap: int = DEFAULT_MATE_CAP_CP,
+    scale: float = DEFAULT_WIN_SCALE,
+) -> Dict[str, Any]:
+    """Compute strictly separated capped CP loss and Win%/EP loss (never unbounded mate jumps)."""
+    wb = win_prob_from_score(before_cp, before_mate, scale=scale)
+    wa = win_prob_from_score(after_cp, after_mate, scale=scale)
+    win_loss = max(0.0, min(1.0, wb - wa))
+
+    eff_before = float(mate_cap) if (before_mate is not None and before_mate > 0) else (
+        -float(mate_cap) if (before_mate is not None and before_mate < 0) else cap_cp(before_cp, mate_cap)
+    )
+    eff_after = float(mate_cap) if (after_mate is not None and after_mate > 0) else (
+        -float(mate_cap) if (after_mate is not None and after_mate < 0) else cap_cp(after_cp, mate_cap)
+    )
+    cp_loss = max(0.0, min(2.0 * float(mate_cap), eff_before - eff_after))
+
+    mate_event: Optional[str] = None
+    if before_mate is not None and before_mate > 0 and (after_mate is None or after_mate <= 0):
+        mate_event = "missed_mate"
+    elif (before_mate is None or before_mate >= 0) and after_mate is not None and after_mate < 0:
+        mate_event = "allowed_mate"
+    elif before_mate is not None and before_mate > 0 and after_mate is not None and after_mate > before_mate:
+        mate_event = "delayed_mate"
+
+    return {
+        "winBefore": round(wb, 4),
+        "winAfter": round(wa, 4),
+        "winLoss": round(win_loss, 4),
+        "cpBeforeCapped": round(eff_before, 1),
+        "cpAfterCapped": round(eff_after, 1),
+        "cpLossCapped": round(cp_loss, 1),
+        "mateEvent": mate_event,
+    }
+
+
+def classify_from_win_loss(
+    win_loss: float,
+    mate_event: Optional[str],
+    is_best: bool = False,
+    is_book: bool = False,
+    is_forced: bool = False,
+    is_legal_draw_hold: bool = False,
+    thresholds: Optional[Dict[str, float]] = None,
+) -> str:
+    """Deterministic classification from bounded Win% loss with legal exemptions."""
+    if is_book:
+        return "book"
+    if is_forced:
+        return "forced"
+    if is_legal_draw_hold and mate_event is None:
+        return "best" if is_best else "good"
+    if mate_event == "allowed_mate":
+        return "blunder"
+    if mate_event == "missed_mate":
+        return "miss"
+    if is_best:
+        return "best"
+
+    t = thresholds or {}
+    best_max = float(t.get("bestMaxWinLoss", 0.015))
+    exc_max = float(t.get("excellentMaxWinLoss", 0.035))
+    good_max = float(t.get("goodMaxWinLoss", 0.07))
+    inacc_max = float(t.get("inaccuracyMaxWinLoss", 0.13))
+    mist_max = float(t.get("mistakeMaxWinLoss", 0.22))
+
+    if win_loss <= best_max:
+        return "best"
+    if win_loss <= exc_max:
+        return "excellent"
+    if win_loss <= good_max:
+        return "good"
+    if win_loss <= inacc_max:
+        return "inaccuracy"
+    if win_loss <= mist_max:
+        return "mistake"
+    return "blunder"
+
+
+def compute_caps_and_metrics(moves: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Compute CAPS-like accuracy, ACPL, critical accuracy, and horizon-protected ratio."""
+    if not moves:
+        return {
+            "caps": None,
+            "acpl": None,
+            "criticalAccuracy": None,
+            "horizonProtectedRatio": 0.0,
+        }
+    move_accs: List[float] = []
+    cp_losses: List[float] = []
+    crit_accs: List[float] = []
+    hp_count = 0
+    for mv in moves:
+        if mv.get("isBook") or mv.get("isForced"):
+            continue
+        wl = float(mv.get("winLoss") or 0.0)
+        acc = max(0.0, min(100.0, 103.1668 * math.exp(-4.35 * wl) - 3.1669))
+        move_accs.append(acc)
+        cp_losses.append(float(mv.get("cpLossCapped") or mv.get("cpLoss") or 0.0))
+        if mv.get("isCritical"):
+            crit_accs.append(acc)
+        if mv.get("horizonProtected"):
+            hp_count += 1
+    if not move_accs:
+        return {
+            "caps": 100.0,
+            "acpl": 0.0,
+            "criticalAccuracy": 100.0,
+            "horizonProtectedRatio": 0.0,
+        }
+    return {
+        "caps": round(sum(move_accs) / len(move_accs), 2),
+        "acpl": round(sum(cp_losses) / len(cp_losses), 1),
+        "criticalAccuracy": round(sum(crit_accs) / len(crit_accs), 2) if crit_accs else None,
+        "horizonProtectedRatio": round(hp_count / max(1, len(move_accs)), 4),
+    }
+
+
+def _score_to_cp_mate(score_obj: Any, pov_white: bool = True) -> Tuple[Optional[float], Optional[int]]:
+    s = score_obj.white() if pov_white else score_obj.black()
+    if s.is_mate():
+        return None, s.mate()
+    val = s.score()
+    return (float(val) if val is not None else None), None
+
+
+def _is_severity_gap(cls_a: str, cls_b: str) -> bool:
+    order = {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 0,
+        "book": 0,
+        "forced": 0,
+        "good": 1,
+        "inaccuracy": 2,
+        "mistake": 3,
+        "miss": 4,
+        "blunder": 4,
+    }
+    return abs(order.get(cls_a, 1) - order.get(cls_b, 1)) >= 2
+
+
+def audit_arabic_text_and_numbers(
+    analyzer_result: Dict[str, Any],
+    game_id: str,
+    mate_cap: int = DEFAULT_MATE_CAP_CP,
+) -> List[Dict[str, Any]]:
+    """Deterministic auditor comparing numeric metrics vs Arabic explanation text in the report."""
+    defects: List[Dict[str, Any]] = []
+    moves = analyzer_result.get("moves") or []
+
+    for mv in moves:
+        ply = mv.get("ply")
+        fen = mv.get("fenBefore") or mv.get("fen")
+        cls = str(mv.get("classification") or "")
+        wl_raw = mv.get("winLoss")
+        cp_raw = mv.get("evalDiffCp")
+        explanation = str(mv.get("classificationReasonAr") or mv.get("explanationAr") or "")
+
+        # 1. Detect mate-delta leak (e.g. Δ=+938.69 or > mate_cap*2 cp jumps)
+        for fld in ("evalDiffCp", "cpLoss", "delta"):
+            v = mv.get(fld)
+            if isinstance(v, (int, float)) and math.isfinite(v) and abs(float(v)) > float(mate_cap) * 2.5:
+                # Ignore legitimately large capped values only if mateEvent is null and >2500
+                defects.append({
+                    "fingerprint": f"numeric_unbounded_delta:{fld}",
+                    "severity": "blocker",
+                    "category": "numeric_integrity",
+                    "affectedFiles": ["scripts/analyze_pgn.py", "src/review/math.ts"],
+                    "evidence": {
+                        "gameId": game_id,
+                        "ply": ply,
+                        "fen": fen,
+                        "field": fld,
+                        "actual": v,
+                        "expected": f"bounded within [-{mate_cap * 2}, {mate_cap * 2}] with Win% separated",
+                    },
+                    "rootCauseHypothesis": f"حقل {fld} يحتوي قفزة رقمية غير مفصولة عن المات (مثل Δ كبير جداً).",
+                })
+
+        # 2. Detect giant eval jumps embedded in Arabic explanation text
+        if explanation:
+            for match in _ARABIC_EVAL_RE.finditer(explanation):
+                try:
+                    num = abs(float(match.group(1).replace("−", "-")))
+                except ValueError:
+                    continue
+                if num > 100.0:
+                    defects.append({
+                        "fingerprint": "arabic_unbounded_eval_delta",
+                        "severity": "blocker",
+                        "category": "numeric_arabic_mismatch",
+                        "affectedFiles": ["scripts/analyze_pgn.py"],
+                        "evidence": {
+                            "gameId": game_id,
+                            "ply": ply,
+                            "fen": fen,
+                            "field": "classificationReasonAr",
+                            "actual": match.group(0),
+                            "expected": "قيمة تقييم بالبيادق مقصوصة أو نسبة فوز Win%",
+                        },
+                        "rootCauseHypothesis": "تسريب فرق تقييم كش مات خام داخل النص العربي بدلاً من نسبة الفوز.",
+                    })
+                    break
+
+            # 3. Calling a near-zero-loss non-mate move a catastrophic blunder
+            if (
+                any(w in explanation for w in _ARABIC_BLUNDER_WORDS)
+                and isinstance(wl_raw, (int, float))
+                and wl_raw <= 0.02
+                and mv.get("mateEvent") is None
+                and cls not in ("blunder", "miss")
+            ):
+                defects.append({
+                    "fingerprint": "arabic_blunder_word_on_safe_move",
+                    "severity": "significant",
+                    "category": "numeric_arabic_mismatch",
+                    "affectedFiles": ["scripts/analyze_pgn.py"],
+                    "evidence": {
+                        "gameId": game_id,
+                        "ply": ply,
+                        "fen": fen,
+                        "field": "classificationReasonAr",
+                        "actual": {"classification": cls, "winLoss": wl_raw, "textSnippet": explanation[:120]},
+                        "expected": "شرح عربي متطابق مع انخفاض Win% الفعلي",
+                    },
+                    "rootCauseHypothesis": "الشرح العربي يصف نقلة آمنة بأنها خطأ فادح رغم ضآلة خسارة نسبة الفوز.",
+                })
+
+            # 4. Contradiction between mate distance mentioned in Arabic and actual mateEvent/mate
+            mate_in_text = _ARABIC_MATE_RE.search(explanation)
+            if mate_in_text and mv.get("bestMate") is not None:
+                try:
+                    mentioned_n = int(mate_in_text.group(1))
+                    actual_n = abs(int(mv["bestMate"]))
+                    if mentioned_n != actual_n and actual_n <= 15:
+                        defects.append({
+                            "fingerprint": "arabic_mate_distance_mismatch",
+                            "severity": "significant",
+                            "category": "numeric_arabic_mismatch",
+                            "affectedFiles": ["scripts/analyze_pgn.py"],
+                            "evidence": {
+                                "gameId": game_id,
+                                "ply": ply,
+                                "fen": fen,
+                                "field": "classificationReasonAr",
+                                "actual": f"M{mentioned_n}",
+                                "expected": f"M{actual_n}",
+                            },
+                            "rootCauseHypothesis": "عدد نقلات الكش مات المذكور في النص العربي لا يطابق قيمة bestMate.",
+                        })
+                except Exception:
+                    pass
+
+        # 5. Blunder/mistake with literally 0 loss and no mate event
+        if (
+            cls in ("blunder", "mistake")
+            and isinstance(wl_raw, (int, float))
+            and wl_raw == 0.0
+            and isinstance(cp_raw, (int, float))
+            and cp_raw == 0.0
+            and mv.get("mateEvent") is None
+        ):
+            defects.append({
+                "fingerprint": "zero_loss_marked_bad",
+                "severity": "significant",
+                "category": "classification_error",
+                "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
+                "evidence": {
+                    "gameId": game_id,
+                    "ply": ply,
+                    "fen": fen,
+                    "field": "classification",
+                    "actual": {"classification": cls, "winLoss": wl_raw, "evalDiffCp": cp_raw},
+                    "expected": "best/excellent when loss is 0 and no mate event",
+                },
+                "rootCauseHypothesis": "تصنيف نقلة بخسارة 0 وبدون تهديد مات على أنها خطأ/خطأ فادح.",
+            })
+
+    return defects
+
+
+def compare_analyzer_with_oracle(
+    analyzer_moves: Sequence[Dict[str, Any]],
+    oracle_moves: Sequence[Dict[str, Any]],
+    game_id: str,
+) -> List[Dict[str, Any]]:
+    """Compare real analyzer move classifications/best moves against deterministic Oracle."""
+    defects: List[Dict[str, Any]] = []
+    oracle_by_ply = {int(m["ply"]): m for m in oracle_moves if m.get("ply") is not None}
+
+    for mv in analyzer_moves:
+        ply = mv.get("ply")
+        if ply is None or int(ply) not in oracle_by_ply:
+            continue
+        om = oracle_by_ply[int(ply)]
+        a_cls = str(mv.get("classification") or "")
+        o_cls = str(om.get("classification") or "")
+        if _is_severity_gap(a_cls, o_cls):
+            sev = "significant"
+            if (o_cls in ("blunder", "miss") and a_cls in ("best", "excellent", "brilliant", "great")) or (
+                a_cls in ("blunder", "miss") and o_cls in ("best", "excellent", "brilliant", "great")
+            ):
+                sev = "significant"
+            defects.append({
+                "fingerprint": f"oracle_cls_gap:{a_cls}_vs_{o_cls}",
+                "severity": sev,
+                "category": "classification_mismatch",
+                "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
+                "evidence": {
+                    "gameId": game_id,
+                    "ply": int(ply),
+                    "fen": om.get("fenBefore"),
+                    "san": om.get("san"),
+                    "field": "classification",
+                    "actual": a_cls,
+                    "expected": o_cls,
+                    "oracleWinLoss": om.get("winLoss"),
+                    "oracleCpLossCapped": om.get("cpLossCapped"),
+                    "oracleBestSan": om.get("bestSan"),
+                    "oraclePv": om.get("pvSan", [])[:5],
+                },
+                "rootCauseHypothesis": (
+                    f"اختلاف حاد في تصنيف النقلة {om.get('san')} عند ply {ply}: "
+                    f"المحلل أعطى {a_cls} بينما Oracle العميق أعطى {o_cls} (أفضل نقلة: {om.get('bestSan')})."
+                ),
+            })
+
+        # Missed mate vs no mateEvent reported
+        if om.get("mateEvent") == "allowed_mate" and mv.get("mateEvent") is None and a_cls not in ("blunder", "miss"):
+            defects.append({
+                "fingerprint": "oracle_missed_allowed_mate",
+                "severity": "significant",
+                "category": "tactical_mate_error",
+                "affectedFiles": ["scripts/analyze_pgn.py"],
+                "evidence": {
+                    "gameId": game_id,
+                    "ply": int(ply),
+                    "fen": om.get("fenBefore"),
+                    "san": om.get("san"),
+                    "field": "mateEvent",
+                    "actual": None,
+                    "expected": "allowed_mate",
+                },
+                "rootCauseHypothesis": "المحلل لم يرصد السماح بكش مات قسري رصده Oracle العميق.",
+            })
+
+    return defects
+
+
+def verify_game_with_oracle(
+    pgn_text: str,
+    game_id: str,
+    analyzer_result: Optional[Dict[str, Any]],
+    config: Dict[str, Any],
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Run two-pass deterministic Stockfish verification + numeric/Arabic audit.
+
+    If Stockfish or python-chess is unavailable in a local test container, runs the
+    deterministic numeric/Arabic audit honestly and marks `oracleRan: False`.
+    """
+    oracle_cfg = config.get("oracle") or {}
+    mate_cap = int(oracle_cfg.get("mateScoreCapCp") or DEFAULT_MATE_CAP_CP)
+    win_scale = float(oracle_cfg.get("winProbScale") or DEFAULT_WIN_SCALE)
+    thresholds = oracle_cfg.get("cpLossThresholds") or {}
+    crit_swing = float(oracle_cfg.get("criticalSwingCp") or 90)
+    horizon_diff = float(oracle_cfg.get("horizonTrapDiffCp") or 140)
+
+    defects: List[Dict[str, Any]] = []
+    if analyzer_result:
+        defects.extend(audit_arabic_text_and_numbers(analyzer_result, game_id, mate_cap=mate_cap))
+
+    sf_path = shutil.which("stockfish")
+    if not sf_path:
+        return {
+            "oracleRan": False,
+            "oracleSkipReason": "stockfish binary not installed in runtime",
+            "moves": [],
+            "metrics": compute_caps_and_metrics([]),
+        }, defects
+
+    try:
+        import chess  # type: ignore
+        import chess.engine  # type: ignore
+        import chess.pgn  # type: ignore
+    except ImportError:
+        return {
+            "oracleRan": False,
+            "oracleSkipReason": "python-chess not installed in runtime",
+            "moves": [],
+            "metrics": compute_caps_and_metrics([]),
+        }, defects
+
+    game = chess.pgn.read_game(io.StringIO(pgn_text))
+    if game is None:
+        defects.append({
+            "fingerprint": "oracle_pgn_parse_failed",
+            "severity": "blocker",
+            "category": "pgn_invalid",
+            "affectedFiles": ["lab/core/game_factory.py"],
+            "evidence": {"gameId": game_id, "field": "pgn", "actual": "unparseable", "expected": "valid PGN"},
+            "rootCauseHypothesis": "تعذر تحليل PGN بواسطة python-chess.",
+        })
+        return {"oracleRan": False, "oracleSkipReason": "pgn_parse_failed", "moves": [], "metrics": {}}, defects
+
+    threads_cfg = int(oracle_cfg.get("threads") or 0)
+    auto_threads = threads_cfg if threads_cfg > 0 else max(1, min(4, (os.cpu_count() or 2)))
+    hash_mb = max(64, int(oracle_cfg.get("hashMb") or 256))
+    sweep_depth = int(oracle_cfg.get("sweepDepth") or 14)
+    sweep_mpv = int(oracle_cfg.get("sweepMultiPv") or 3)
+    deep_depth = int(oracle_cfg.get("deepDepth") or 20)
+    deep_mpv = int(oracle_cfg.get("deepMultiPv") or 4)
+
+    analyzer_by_ply = {
+        int(m["ply"]): m for m in (analyzer_result or {}).get("moves", []) if m.get("ply") is not None
+    }
+
+    engine = None
+    oracle_moves: List[Dict[str, Any]] = []
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+        engine.configure({"Threads": auto_threads, "Hash": hash_mb})
+
+        board = game.board()
+        mainline = list(game.mainline_moves())
+        sweep_limit = chess.engine.Limit(depth=sweep_depth)
+        deep_limit = chess.engine.Limit(depth=deep_depth)
+
+        # Pass 1: Fast sweep
+        sweep_infos: List[List[Dict[str, Any]]] = []
+        fens_before: List[str] = []
+        for ply_idx, mv in enumerate(mainline):
+            fens_before.append(board.fen())
+            if board.is_game_over(claim_draw=True):
+                sweep_infos.append([])
+                break
+            info = engine.analyse(board, sweep_limit, multipv=min(sweep_mpv, max(1, board.legal_moves.count())))
+            sweep_infos.append(info if isinstance(info, list) else [info])
+            board.push(mv)
+        final_info = (
+            engine.analyse(board, sweep_limit, multipv=1)
+            if not board.is_game_over(claim_draw=True)
+            else []
+        )
+        final_list = final_info if isinstance(final_info, list) else [final_info]
+
+        # Build Pass 1 records and decide Pass 2 adaptive deepening
+        board = game.board()
+        for ply_idx, mv in enumerate(mainline):
+            ply = ply_idx + 1
+            if ply_idx >= len(sweep_infos):
+                break
+            fen_b = board.fen()
+            mover_white = board.turn == chess.WHITE
+            san = board.san(mv)
+            legal_count = board.legal_moves.count()
+            is_capture = board.is_capture(mv)
+            is_promo = mv.promotion is not None
+            is_ep = board.is_en_passant(mv)
+            is_castle = board.is_castling(mv)
+            is_check = board.gives_check(mv)
+            near_fifty = board.halfmove_clock >= 90
+
+            before_lines = sweep_infos[ply_idx]
+            best_line = before_lines[0] if before_lines else None
+            best_uci = best_line["pv"][0].uci() if (best_line and best_line.get("pv")) else None
+            best_san = board.san(best_line["pv"][0]) if (best_line and best_line.get("pv")) else san
+            pv_san: List[str] = []
+            if best_line and best_line.get("pv"):
+                tmp = board.copy(stack=False)
+                for pvm in best_line["pv"][:6]:
+                    if pvm in tmp.legal_moves:
+                        pv_san.append(tmp.san(pvm))
+                        tmp.push(pvm)
+
+            b_cp, b_mate = (
+                _score_to_cp_mate(best_line["score"], pov_white=mover_white)
+                if best_line and best_line.get("score")
+                else (0.0, None)
+            )
+            board.push(mv)
+            is_rep = board.is_repetition(2)
+            is_forced = legal_count == 1
+
+            after_lines = (
+                sweep_infos[ply_idx + 1]
+                if ply_idx + 1 < len(sweep_infos)
+                else final_list
+            )
+            if board.is_checkmate():
+                a_cp, a_mate = None, 0
+                # Mover just delivered mate: win prob is 1.0 for mover
+                deltas = {
+                    "winBefore": round(win_prob_from_score(b_cp, b_mate, win_scale), 4),
+                    "winAfter": 1.0,
+                    "winLoss": 0.0,
+                    "cpBeforeCapped": round(cap_cp(b_cp, mate_cap), 1),
+                    "cpAfterCapped": float(mate_cap),
+                    "cpLossCapped": 0.0,
+                    "mateEvent": None,
+                }
+            elif board.is_stalemate() or board.is_insufficient_material() or board.is_seventyfive_moves():
+                a_cp, a_mate = 0.0, None
+                deltas = compute_safe_delta(b_cp, b_mate, 0.0, None, mate_cap=mate_cap, scale=win_scale)
+            else:
+                after_top = after_lines[0] if after_lines else None
+                a_cp, a_mate = (
+                    _score_to_cp_mate(after_top["score"], pov_white=mover_white)
+                    if after_top and after_top.get("score")
+                    else (0.0, None)
+                )
+                deltas = compute_safe_delta(b_cp, b_mate, a_cp, a_mate, mate_cap=mate_cap, scale=win_scale)
+
+            is_best = best_uci == mv.uci()
+            a_mv = analyzer_by_ply.get(ply) or {}
+            a_cls = str(a_mv.get("classification") or "")
+            p1_cls = classify_from_win_loss(
+                deltas["winLoss"],
+                deltas["mateEvent"],
+                is_best=is_best,
+                is_forced=is_forced,
+                is_legal_draw_hold=is_rep or near_fifty,
+                thresholds=thresholds,
+            )
+
+            # Decide whether Pass 2 adaptive deepening is warranted
+            is_critical = (
+                deltas["cpLossCapped"] >= crit_swing
+                or deltas["mateEvent"] is not None
+                or is_promo
+                or is_ep
+                or is_castle
+                or is_check
+                or is_capture
+                or is_rep
+                or near_fifty
+                or (a_cls and _is_severity_gap(a_cls, p1_cls))
+            )
+
+            horizon_protected = False
+            if is_critical and not board.is_game_over(claim_draw=True):
+                prev_board = chess.Board(fen_b)
+                d_info = engine.analyse(
+                    prev_board,
+                    deep_limit,
+                    multipv=min(deep_mpv, max(1, prev_board.legal_moves.count())),
+                )
+                d_lines = d_info if isinstance(d_info, list) else [d_info]
+                if d_lines and d_lines[0].get("score"):
+                    db_cp, db_mate = _score_to_cp_mate(d_lines[0]["score"], pov_white=mover_white)
+                    if d_lines[0].get("pv"):
+                        best_uci = d_lines[0]["pv"][0].uci()
+                        best_san = prev_board.san(d_lines[0]["pv"][0])
+                        is_best = best_uci == mv.uci()
+                        pv_san = []
+                        tmp = prev_board.copy(stack=False)
+                        for pvm in d_lines[0]["pv"][:6]:
+                            if pvm in tmp.legal_moves:
+                                pv_san.append(tmp.san(pvm))
+                                tmp.push(pvm)
+                    da_info = engine.analyse(board, deep_limit, multipv=1)
+                    da_top = da_info[0] if isinstance(da_info, list) else da_info
+                    da_cp, da_mate = (
+                        _score_to_cp_mate(da_top["score"], pov_white=mover_white)
+                        if da_top and da_top.get("score")
+                        else (a_cp, a_mate)
+                    )
+                    deep_deltas = compute_safe_delta(
+                        db_cp, db_mate, da_cp, da_mate, mate_cap=mate_cap, scale=win_scale
+                    )
+                    if abs(deep_deltas["cpLossCapped"] - deltas["cpLossCapped"]) >= horizon_diff:
+                        horizon_protected = True
+                    deltas = deep_deltas
+                    p1_cls = classify_from_win_loss(
+                        deltas["winLoss"],
+                        deltas["mateEvent"],
+                        is_best=is_best,
+                        is_forced=is_forced,
+                        is_legal_draw_hold=is_rep or near_fifty,
+                        thresholds=thresholds,
+                    )
+
+            oracle_moves.append({
+                "ply": ply,
+                "fenBefore": fen_b,
+                "san": san,
+                "uci": mv.uci(),
+                "bestSan": best_san,
+                "bestUci": best_uci,
+                "pvSan": pv_san,
+                "classification": p1_cls,
+                "isBest": is_best,
+                "isCritical": is_critical,
+                "isForced": is_forced,
+                "horizonProtected": horizon_protected,
+                **deltas,
+            })
+
+        # Also validate game result / winner sanity
+        if analyzer_result and oracle_moves:
+            defects.extend(
+                compare_analyzer_with_oracle(analyzer_result.get("moves") or [], oracle_moves, game_id)
+            )
+    finally:
+        if engine is not None:
+            try:
+                engine.quit()
+            except Exception:
+                pass
+
+    return {
+        "oracleRan": True,
+        "threads": auto_threads,
+        "hashMb": hash_mb,
+        "sweepDepth": sweep_depth,
+        "deepDepth": deep_depth,
+        "moves": oracle_moves,
+        "metrics": compute_caps_and_metrics(oracle_moves),
+    }, defects
