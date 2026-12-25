@@ -33,7 +33,7 @@ from smart_observer import assert_not_holdout, extract_top_3_defects
 from state_guard import safe_read_json, safe_write_json
 from telegram_notify import mask_token
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 ANALYST_PROVIDER_ORDER: Tuple[str, ...] = FAST_PROVIDER_ORDER
 MAX_SUMMARY_LINES = 5
@@ -290,6 +290,7 @@ def _build_report_prompt(context: Dict[str, Any]) -> str:
         "- اكتب بالعربية الفصحى المختصرة فقط.\n"
         "- الحد الأقصى 5 أسطر قصيرة فقط دون مقدمات أو جداول أو Markdown.\n"
         "- ممنوع اختراع أو تخمين أي رقم غير موجود حرفياً في بيانات JSON التالية؛ إذا غاب رقم قل 'غير متاح'.\n"
+        "- قارن أرقام الجلسة الحالية بـ previousDigest وتحقق من ثبات cpLossCap قبل وصف أي رقم بأنه 'انهيار' أو تراجع خطير.\n"
         "- غطِّ النقاط الثلاث فقط: (1) ما تحسّن أو تراجع مقارنة بالسابق، "
         "(2) أخطر عيب حالياً وسببه المرجح، "
         "(3) هل يتطلب الأمر تدخلاً/تحديثاً من Google AI Studio أم تُترك الحلقة تكمل عملها.\n"
