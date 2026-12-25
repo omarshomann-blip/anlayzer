@@ -1,12 +1,12 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 530,
-  "paused": false,
-  "pauseReason": "",
+  "paused": true,
+  "pauseReason": "إيقاف من تليجرام",
   "updatedUtc": "2026-12-25T08:47:17Z",
   "updatedBy": "hourly_auditor",
   "pendingCommands": [],
-  "updatedAtUtc": "2026-12-25T11:23:32.492Z",
+  "updatedAtUtc": "2026-12-25T12:00:36.464Z",
   "continuousEnabled": false,
   "continuousMode": false
 }
