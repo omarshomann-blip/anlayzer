@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic + semantic integrity, invariant, and schema 5.0 audit checks (scriptRev = 531).
+Deterministic + semantic integrity, invariant, and schema 5.0 audit checks (scriptRev = 532).
 Includes C01..C24 core checks plus semantic quality checks C25..C27:
   - C25: reject identical repeated keyMoves[].label across all key moves
   - C26: detect uncapped cpLoss spikes collapsing real-game CAPS below floor despite few mistakes
@@ -147,7 +147,7 @@ def run_24_audit_checks(
     add("C23_GAMES_SUMMARY_VALID", "سلامة قائمة gamesSummary", isinstance(games, list) and len(games) == completed_games, f"len={len(games)}")
     add("C24_CONTENT_SHA_PRESENT", "وجود بصمة محتوى SHA-256", isinstance(digest.get("contentSha256"), str) and len(str(digest.get("contentSha256"))) == 64)
 
-    # Semantic quality checks (rev 531)
+    # Semantic quality checks (rev 532)
     lbl_ok, lbl_detail = _check_key_move_labels_diverse(games)
     add("C25_KEY_MOVES_LABELS_DIVERSE", "تنوع أوصاف النقلات الحاسمة (منع التكرار الثابت)", lbl_ok, lbl_detail)
     caps_ok, caps_detail = _check_real_games_caps_collapse(games, floor=caps_floor_warn)
