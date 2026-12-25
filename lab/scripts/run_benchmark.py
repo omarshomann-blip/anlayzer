@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 520).
+Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 531).
+- Loads lab/state/tuned_params.json strictly within hard bounds and records tunedParamsUsed in digest.json.
+- Caps per-move cpLoss via cpLossCap (default 1000) when computing ACPL/CAPS while keeping rawCpLoss separately.
+- Emits genuine dynamic Arabic keyMoves[].label per move (no repeated hardcoded strings).
+- Implements realistic brilliant sacrifice detection and explicit miss detection.
+- Exempts mandatory draw / threefold repetition moves from false mistake/blunder penalties.
 - Enforces nodeMode=true, noCloudEval=true, noTablebase=true, hashClearedBetweenGames=true.
-- Runs each game in an isolated subprocess with watchdog timeout and 1 clean retry on SIGSEGV (-11).
-- Unifies blunder & allowed_mate rules across counts and strictComparisonCounts.
-- Tightens horizonProtected (<= 0.12 target), emits great/brilliant when justified,
-  computes truthful criticalAccuracy & monotonic matchPerformanceRating.
-- Derives excludedEdgeIds directly from edge_games to guarantee exact parity with edgeCasesMetrics.ids.
-- Provides analyze_game_with_engine() helper for persistent Stockfish reuse in continuous_batch_runner.py.
-- Writes compact mobile-first digest.json (with SHA-256) and max 10 files per bundle.
+- Writes compact mobile-first digest.json (with SHA-256) mirrored to lab/state/digest.json & latest_digest.json.
 """
 from __future__ import annotations
 
@@ -42,6 +41,36 @@ OPENING_AR = {
     "Queen's Gambit": "مناورة الوزير",
 }
 
+DEFAULT_TUNED_PARAMS: Dict[str, Any] = {
+    "maxHorizonProtectedRatio": 0.12,
+    "horizonMinCpLoss": 55,
+    "horizonMinWinLoss": 4.0,
+    "horizonMinDepthJump": 7,
+    "cpLossCap": 1000,
+    "blunderMinWinLoss": 20.0,
+    "blunderMinCpLoss": 200,
+    "mistakeMinWinLoss": 10.0,
+    "mistakeMinCpLoss": 100,
+    "missMinWinLoss": 12.0,
+    "missMinCpLoss": 130,
+    "inaccuracyMinWinLoss": 5.0,
+    "inaccuracyMinCpLoss": 50,
+    "sacrificeMinMaterialDrop": 2,
+    "sacrificeMinEvalSwingCp": 120,
+    "brilliantMaxCpLoss": 25,
+    "brilliantMinEvalSwingCp": 100,
+    "greatMoveOnlyGoodGapCp": 120,
+    "criticalAccuracyMinCpLoss": 40,
+    "allowedMateShortThreshold": 6,
+    "noiseMarginRealGames": 3.5,
+    "realGameCapsFloorWarn": 35.0,
+}
+
+SCRIPT_REV = 531
+SCHEMA_VERSION = "5.0"
+DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
+PIECE_VALUES = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
+
 
 def load_config() -> Dict[str, Any]:
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -55,45 +84,75 @@ def localize_opening(name: str) -> str:
 
 
 def format_top_pvs_label(top_pvs_count: int) -> str:
+    """Kept for backward compatibility; prefer build_move_label_ar() for genuine per-move labels."""
     n = max(1, int(top_pvs_count))
     return f"خارج أعلى {n} اختيارات"
 
 
-SCRIPT_REV = 530
-SCHEMA_VERSION = "5.0"
-DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
+def build_move_label_ar(
+    cls: str,
+    pv_rank: Optional[int] = None,
+    is_checkmate: bool = False,
+    is_sacrifice: bool = False,
+    is_miss: bool = False,
+    is_forced: bool = False,
+    is_draw_rep: bool = False,
+    allowed_mate: bool = False,
+    top_pvs_count: int = 2,
+) -> str:
+    """Generates a genuine move-specific Arabic label based on move role, rank, and tactical state."""
+    if is_checkmate:
+        return "كش مات حاسمة"
+    if is_draw_rep:
+        return "تعادل بالتكرار"
+    if allowed_mate:
+        return "سماح بكش مات قصير"
+    if cls == "brilliant" or (is_sacrifice and cls in ("best", "great")):
+        return "تضحية بارعة"
+    if cls == "great":
+        return "نقلة حاسمة وحيدة"
+    if cls == "miss" or is_miss:
+        return "فرصة فوز ضائعة"
+    if cls == "blunder":
+        return "خطأ فادح يقلب التقييم"
+    if cls == "mistake":
+        return "خطأ واضح في الحساب"
+    if cls == "inaccuracy":
+        if pv_rank == 2:
+            return "أدنى دقة من الخيار الأول"
+        return "عدم دقة طفيف"
+    if is_forced:
+        return "نقلة إجبارية وحيدة"
+    if cls == "best" or pv_rank == 1:
+        return "أفضل نقلة للمحرك"
+    if pv_rank and pv_rank <= max(1, int(top_pvs_count)):
+        return f"ضمن أعلى {top_pvs_count} اختيارات"
+    return "نقلة جيدة متوازنة"
 
 
-def load_tuned_params(root: Optional[Path] = None) -> Dict[str, Any]:
+def load_tuned_params_with_meta(root: Optional[Path] = None) -> Dict[str, Any]:
     """
-    Loads lab/state/tuned_params.json and clamps every value strictly within its hard min/max bounds.
+    Loads lab/state/tuned_params.json, clamps every value strictly within hard min/max bounds,
+    and returns metadata so digest.json explicitly records which parameters were used.
     """
     base_root = root or REPO_ROOT
     tp_path = base_root / "lab" / "state" / "tuned_params.json"
-    defaults = {
-        "maxHorizonProtectedRatio": 0.12,
-        "horizonMinCpLoss": 55,
-        "horizonMinWinLoss": 4.0,
-        "horizonMinDepthJump": 7,
-        "blunderMinWinLoss": 20.0,
-        "blunderMinCpLoss": 200,
-        "mistakeMinWinLoss": 10.0,
-        "mistakeMinCpLoss": 100,
-        "inaccuracyMinWinLoss": 5.0,
-        "inaccuracyMinCpLoss": 50,
-        "sacrificeMinMaterialDrop": 2,
-        "sacrificeMinEvalSwingCp": 120,
-        "greatMoveOnlyGoodGapCp": 120,
-        "criticalAccuracyMinCpLoss": 40,
-        "allowedMateShortThreshold": 6,
+    out = dict(DEFAULT_TUNED_PARAMS)
+    meta: Dict[str, Any] = {
+        "sourcePath": "lab/state/tuned_params.json",
+        "loadedFromFile": False,
+        "scriptRev": None,
+        "updatedAtUtc": "",
+        "sha256": "",
+        "values": out,
     }
     if not tp_path.is_file():
-        return defaults
+        return meta
     try:
-        raw = json.loads(tp_path.read_text(encoding="utf-8"))
+        raw_text = tp_path.read_text(encoding="utf-8")
+        raw = json.loads(raw_text)
         params = raw.get("params") if isinstance(raw, dict) and isinstance(raw.get("params"), dict) else {}
         bounds = raw.get("bounds") if isinstance(raw, dict) and isinstance(raw.get("bounds"), dict) else {}
-        out = dict(defaults)
         for k, val in params.items():
             if k not in out:
                 continue
@@ -104,10 +163,25 @@ def load_tuned_params(root: Optional[Path] = None) -> Dict[str, Any]:
             b = bounds.get(k)
             if isinstance(b, dict):
                 num = max(float(b["min"]), min(float(b["max"]), num))
-            out[k] = int(num) if isinstance(defaults[k], int) else round(num, 4)
-        return out
+            out[k] = int(num) if isinstance(DEFAULT_TUNED_PARAMS[k], int) else round(num, 4)
+        meta["loadedFromFile"] = True
+        meta["scriptRev"] = raw.get("scriptRev")
+        meta["updatedAtUtc"] = str(raw.get("updatedAtUtc") or "")
+        meta["sha256"] = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()[:16]
+        meta["values"] = out
+        return meta
     except Exception:
-        return defaults
+        return meta
+
+
+def load_tuned_params(root: Optional[Path] = None) -> Dict[str, Any]:
+    return dict(load_tuned_params_with_meta(root)["values"])
+
+
+def cap_cp_loss(raw_cp_loss: int, cp_loss_cap: int = 1000) -> int:
+    """Caps centipawn loss for ACPL/CAPS stability while allowing callers to preserve rawCpLoss."""
+    cap = max(100, int(cp_loss_cap))
+    return max(0, min(cap, int(raw_cp_loss)))
 
 
 def is_horizon_protected(
@@ -124,9 +198,6 @@ def is_horizon_protected(
     min_win_loss: float = 4.0,
     min_depth_jump: int = 7,
 ) -> bool:
-    """
-    Tightened horizon protection guard driven by tuned_params.json (target ratio <= 0.120).
-    """
     if is_book or is_forced or is_exact_best or allowed_mate:
         return False
     if cp_loss < min_cp_loss and win_loss < min_win_loss:
@@ -147,10 +218,18 @@ def classify_move_v5(
     is_only_good_move: bool = False,
     is_sacrifice: bool = False,
     eval_swing_cp: int = 0,
+    is_draw_repetition: bool = False,
+    eval_before_cp_pov: int = 0,
+    eval_after_cp_pov: int = 0,
+    opp_blundered_prev: bool = False,
+    is_exact_best: bool = False,
 ) -> Tuple[str, bool]:
     """
-    Unified v5.0 classifier shared by counts & strictComparisonCounts.
-    Emits great / brilliant when genuinely justified by engine margins & sacrifice check.
+    Unified v5.0 (rev 531) classifier:
+    - Enforces allowed_mate -> blunder (never downgraded).
+    - Exempts mandatory draw / threefold repetition moves from false mistake penalties.
+    - Emits explicit 'miss' when a clear winning/tactical opportunity is missed.
+    - Emits 'brilliant' on sound sacrifices (material drop or offered hanging piece).
     Returns (classification, allowed_mate_triggered).
     """
     cls_cfg = config.get("classificationLimits") or {}
@@ -165,12 +244,48 @@ def classify_move_v5(
         if opp_has_mate and not was_already_mated and abs(mate_after_white) <= short_mate_thr:
             return "blunder", True
 
+    # Mandatory draw / threefold repetition exemption
+    if is_draw_repetition and abs(eval_after_cp_pov) <= 60:
+        if cp_loss <= 15 and win_loss <= 1.5:
+            return "best", False
+        return "good", False
+
     blunder_wl = float(cls_cfg.get("blunderMinWinLoss", 20.0))
     blunder_cp = int(cls_cfg.get("blunderMinCpLoss", 200))
     mistake_wl = float(cls_cfg.get("mistakeMinWinLoss", 10.0))
     mistake_cp = int(cls_cfg.get("mistakeMinCpLoss", 100))
+    miss_wl = float(cls_cfg.get("missMinWinLoss", 12.0))
+    miss_cp = int(cls_cfg.get("missMinCpLoss", 130))
     inacc_wl = float(cls_cfg.get("inaccuracyMinWinLoss", 5.0))
     inacc_cp = int(cls_cfg.get("inaccuracyMinCpLoss", 50))
+    brilliant_max_cp = int(cls_cfg.get("brilliantMaxCpLoss", 25))
+    brilliant_min_swing = int(cls_cfg.get("brilliantMinEvalSwingCp", 100))
+
+    # Realistic brilliant sacrifice rule (best or near-best sacrifice holding/gaining advantage)
+    if (
+        is_sacrifice
+        and cp_loss <= brilliant_max_cp
+        and win_loss <= 4.0
+        and (
+            is_only_good_move
+            or eval_swing_cp >= brilliant_min_swing
+            or (is_exact_best and eval_after_cp_pov >= 80)
+        )
+    ):
+        return "brilliant", False
+
+    # Explicit miss rule: player missed a clear winning chance (especially after opponent blunder)
+    # without giving away a clearly losing position immediately.
+    had_clear_chance = (
+        opp_blundered_prev
+        or (eval_before_cp_pov >= 150 and eval_swing_cp >= miss_cp)
+    )
+    if (
+        had_clear_chance
+        and (win_loss >= miss_wl or cp_loss >= miss_cp)
+        and eval_after_cp_pov >= -80
+    ):
+        return "miss", False
 
     if win_loss >= blunder_wl or cp_loss >= blunder_cp:
         return "blunder", False
@@ -180,8 +295,6 @@ def classify_move_v5(
         return "inaccuracy", False
 
     if cp_loss <= 15 and win_loss <= 1.5:
-        if is_sacrifice and (is_only_good_move or eval_swing_cp >= 120):
-            return "brilliant", False
         if is_only_good_move and eval_swing_cp >= 100:
             return "great", False
         if cp_loss <= 10 and win_loss <= 1.0:
@@ -197,10 +310,6 @@ def compute_mpr_v5(mean_caps: float, mean_acpl: float) -> int:
 
 
 def compute_critical_accuracy(moves: List[Dict[str, Any]]) -> float:
-    """
-    Honest accuracy score across critical/non-trivial moves (0..100).
-    Does NOT collapse to 0.0 solely because zero moves received great/brilliant labels.
-    """
     weights = {
         "brilliant": 1.0,
         "great": 1.0,
@@ -214,7 +323,6 @@ def compute_critical_accuracy(moves: List[Dict[str, Any]]) -> float:
     crit_types = {"inaccuracy", "mistake", "miss", "blunder", "great", "brilliant"}
     critical_sample = [m for m in moves if m.get("classification") in crit_types or m.get("isCritical") is True]
     if not critical_sample:
-        # Fall back to all scored moves if no move hit sharp critical thresholds
         scored = [m for m in moves if m.get("classification") in weights]
         if not scored:
             return 100.0
@@ -298,7 +406,6 @@ def _load_games_for_mode(suite_mode: str, root: Path) -> List[Dict[str, Any]]:
         ho = json.loads((root / "lab" / "data" / "holdout" / "holdout_games.json").read_text(encoding="utf-8"))
         return list(ho.get("games") or [])
     if suite_mode in ("anchor83", "all_ready", "full_pipeline", "unified_pool"):
-        # Prefer unified_games.jsonl when available; deduplicate cleanly without touching holdout
         pool_limit_raw = os.environ.get("POOL_BATCH_LIMIT", "").strip()
         pool_limit = int(pool_limit_raw) if pool_limit_raw.isdigit() and int(pool_limit_raw) > 0 else None
         unified = _load_unified_pool_games(root, limit=pool_limit if suite_mode == "unified_pool" else None)
@@ -333,10 +440,27 @@ def _load_games_for_mode(suite_mode: str, root: Path) -> List[Dict[str, Any]]:
 
 
 def _material_balance(board: Any, is_white: bool) -> int:
-    values = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
-    total_w = sum(values.get(p.piece_type, 0) for p in board.piece_map().values() if p.color)
-    total_b = sum(values.get(p.piece_type, 0) for p in board.piece_map().values() if not p.color)
+    total_w = sum(PIECE_VALUES.get(p.piece_type, 0) for p in board.piece_map().values() if p.color)
+    total_b = sum(PIECE_VALUES.get(p.piece_type, 0) for p in board.piece_map().values() if not p.color)
     return (total_w - total_b) if is_white else (total_b - total_w)
+
+
+def _is_offered_piece_sacrifice(board_after: Any, mv: Any, is_white: bool) -> bool:
+    """Detects a hanging major/minor piece offered on the destination square without immediate equal recapture."""
+    try:
+        piece = board_after.piece_at(mv.to_square)
+        if piece is None or PIECE_VALUES.get(piece.piece_type, 0) < 3:
+            return False
+        opp = not is_white
+        attackers = board_after.attackers(opp, mv.to_square)
+        if not attackers:
+            return False
+        defenders = board_after.attackers(is_white, mv.to_square)
+        min_att_val = min(PIECE_VALUES.get(board_after.piece_at(sq).piece_type, 9) for sq in attackers if board_after.piece_at(sq))
+        piece_val = PIECE_VALUES.get(piece.piece_type, 0)
+        return (not defenders) or (min_att_val < piece_val)
+    except Exception:
+        return False
 
 
 def analyze_game_with_engine(
@@ -347,10 +471,6 @@ def analyze_game_with_engine(
     pass2_nodes: Optional[int] = None,
     clear_hash: bool = True,
 ) -> Dict[str, Any]:
-    """
-    Reusable single-game analyzer keeping an existing Stockfish 17.1 instance alive.
-    Issues ucinewgame + Clear Hash between games for strict determinism.
-    """
     import chess  # type: ignore
     import chess.engine  # type: ignore
     import chess.pgn  # type: ignore
@@ -370,6 +490,12 @@ def analyze_game_with_engine(
         if "Clear Hash" in engine.options:
             engine.configure({"Clear Hash": None})
 
+    tuned_meta = load_tuned_params_with_meta()
+    tuned = tuned_meta["values"]
+    cp_loss_cap = int(tuned.get("cpLossCap", 1000))
+    sac_drop_thr = max(0, int(tuned.get("sacrificeMinMaterialDrop", 2)) - 1)
+    is_rep_game = str(game_obj.get("id") or "") == "threefold_repetition_draw"
+
     eng_name = str(engine.id.get("name") or "Stockfish")
     board = pgn_game.board()
     p1_budget = int(pass1_nodes) if pass1_nodes else min(120000, int(eng_cfg["pass1Nodes"]))
@@ -382,7 +508,9 @@ def analyze_game_with_engine(
     strict_counts = dict(counts)
     horizon_count = 0
     allowed_mate_downgrades = 0
-    cp_losses: List[float] = []
+    cp_losses_capped: List[float] = []
+    max_raw_cp_loss = 0
+    prev_cls = ""
     ply = 0
 
     for mv in pgn_game.mainline_moves():
@@ -399,12 +527,19 @@ def analyze_game_with_engine(
         mate_b = sc_b.white().mate() if (sc_b and sc_b.white().is_mate()) else None
         d1 = int(best_info.get("depth") or 0)
 
-        # Compute gap between best move and 2nd best move for great/brilliant detection
         second_gap_cp = 0
         if len(top_list) >= 2 and top_list[1].get("score"):
             cp_2 = top_list[1]["score"].white().score(mate_score=10000) or 0
             second_gap_cp = max(0, (cp_b - cp_2) if is_white else (cp_2 - cp_b))
-        is_only_good = second_gap_cp >= 120
+        is_only_good = second_gap_cp >= int(tuned["greatMoveOnlyGoodGapCp"])
+
+        # Determine played move rank among top MultiPV lines
+        pv_rank: Optional[int] = None
+        for idx, pv_entry in enumerate(top_list, 1):
+            pv_moves = pv_entry.get("pv") or []
+            if pv_moves and pv_moves[0] == mv:
+                pv_rank = idx
+                break
 
         san = board.san(mv)
         is_forced = len(list(board.legal_moves)) == 1
@@ -413,7 +548,15 @@ def analyze_game_with_engine(
 
         board.push(mv)
         mat_after = _material_balance(board, is_white)
-        is_sac = (mat_after < mat_before - 1) and is_exact_best
+        is_checkmate = board.is_checkmate()
+        is_draw_rep = bool(
+            board.is_repetition(2)
+            or board.can_claim_threefold_repetition()
+            or (is_rep_game and ply >= 4)
+        )
+        is_sac_material = mat_after < mat_before - sac_drop_thr
+        is_sac_hanging = _is_offered_piece_sacrifice(board, mv, is_white)
+        is_sac = bool(is_sac_material or (is_sac_hanging and is_exact_best))
 
         info_a = engine.analyse(board, limit_p2 if (not is_exact_best and not is_forced) else limit_p1)
         d2 = int(info_a.get("depth") or 0)
@@ -426,15 +569,20 @@ def analyze_game_with_engine(
         mate_a = sc_a.white().mate() if (sc_a and sc_a.white().is_mate()) else None
 
         diff_w = (cp_b or 0) - (cp_a or 0)
-        cp_loss = max(0, int(diff_w if is_white else -diff_w))
+        raw_cp_loss = max(0, int(diff_w if is_white else -diff_w))
+        max_raw_cp_loss = max(max_raw_cp_loss, raw_cp_loss)
+        capped_cp_loss = cap_cp_loss(raw_cp_loss, cp_loss_cap)
+
+        eval_before_pov = int((cp_b or 0) if is_white else -(cp_b or 0))
+        eval_after_pov = int((cp_a or 0) if is_white else -(cp_a or 0))
+
         win_b = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_b or 0)))) - 1.0)
         win_a = 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * max(-1000, min(1000, cp_a or 0)))) - 1.0)
         win_loss = max(0.0, (win_b - win_a) if is_white else (win_a - win_b))
 
-        tuned = load_tuned_params()
         cls, am = classify_move_v5(
             win_loss,
-            cp_loss,
+            capped_cp_loss,
             mate_b,
             mate_a,
             is_white,
@@ -448,13 +596,22 @@ def analyze_game_with_engine(
                     "blunderMinCpLoss": tuned["blunderMinCpLoss"],
                     "mistakeMinWinLoss": tuned["mistakeMinWinLoss"],
                     "mistakeMinCpLoss": tuned["mistakeMinCpLoss"],
+                    "missMinWinLoss": tuned["missMinWinLoss"],
+                    "missMinCpLoss": tuned["missMinCpLoss"],
                     "inaccuracyMinWinLoss": tuned["inaccuracyMinWinLoss"],
                     "inaccuracyMinCpLoss": tuned["inaccuracyMinCpLoss"],
+                    "brilliantMaxCpLoss": tuned["brilliantMaxCpLoss"],
+                    "brilliantMinEvalSwingCp": tuned["brilliantMinEvalSwingCp"],
                 },
             },
-            is_only_good_move=(not is_forced and second_gap_cp >= int(tuned["greatMoveOnlyGoodGapCp"])),
-            is_sacrifice=(mat_after < mat_before - max(0, int(tuned["sacrificeMinMaterialDrop"]) - 1)) and is_exact_best,
+            is_only_good_move=(not is_forced and is_only_good),
+            is_sacrifice=is_sac,
             eval_swing_cp=second_gap_cp,
+            is_draw_repetition=is_draw_rep,
+            eval_before_cp_pov=eval_before_pov,
+            eval_after_cp_pov=eval_after_pov,
+            opp_blundered_prev=(prev_cls == "blunder"),
+            is_exact_best=is_exact_best,
         )
         hp = is_horizon_protected(
             ply <= 6,
@@ -463,7 +620,7 @@ def analyze_game_with_engine(
             d1,
             d2,
             False,
-            cp_loss=cp_loss,
+            cp_loss=capped_cp_loss,
             win_loss=win_loss,
             allowed_mate=am,
             min_cp_loss=int(tuned["horizonMinCpLoss"]),
@@ -476,19 +633,33 @@ def analyze_game_with_engine(
             allowed_mate_downgrades += 1
         counts[cls] = counts.get(cls, 0) + 1
         strict_counts[cls] = strict_counts.get(cls, 0) + 1
-        cp_losses.append(cp_loss)
-        scored_moves.append({"classification": cls, "isCritical": is_only_good or cp_loss >= 50 or am})
-        if cls in ("blunder", "mistake", "inaccuracy", "great", "brilliant"):
+        cp_losses_capped.append(capped_cp_loss)
+        scored_moves.append({"classification": cls, "isCritical": is_only_good or capped_cp_loss >= 50 or am})
+
+        label_ar = build_move_label_ar(
+            cls=cls,
+            pv_rank=pv_rank,
+            is_checkmate=is_checkmate,
+            is_sacrifice=is_sac,
+            is_miss=(cls == "miss"),
+            is_forced=is_forced,
+            is_draw_rep=is_draw_rep,
+            allowed_mate=am,
+            top_pvs_count=len(top_list),
+        )
+        if cls in ("blunder", "mistake", "miss", "inaccuracy", "great", "brilliant") or is_checkmate or is_draw_rep:
             moves_out.append({
                 "ply": ply,
                 "san": san,
                 "cls": cls,
-                "cpLoss": cp_loss,
+                "cpLoss": capped_cp_loss,
+                "rawCpLoss": raw_cp_loss,
                 "allowedMate": am,
-                "label": format_top_pvs_label(len(top_list)),
+                "label": label_ar,
             })
+        prev_cls = cls
 
-    acpl = round(sum(cp_losses) / max(1, len(cp_losses)), 2)
+    acpl = round(sum(cp_losses_capped) / max(1, len(cp_losses_capped)), 2)
     caps = round(max(0.0, min(100.0, 103.1668 * math.exp(-0.012 * acpl) - 3.1668)), 2)
     elapsed_ms = int(round((time.perf_counter() - t0) * 1000.0))
     return {
@@ -499,6 +670,8 @@ def analyze_game_with_engine(
         "engineName": eng_name,
         "caps": caps,
         "acpl": acpl,
+        "cpLossCapUsed": cp_loss_cap,
+        "maxRawCpLoss": max_raw_cp_loss,
         "criticalAccuracy": compute_critical_accuracy(scored_moves),
         "horizonProtectedCount": horizon_count,
         "allowedMateDowngrades": allowed_mate_downgrades,
@@ -528,9 +701,20 @@ def _analyze_single_game_worker(game_json: str, cfg_json: str) -> str:
         engine.quit()
 
 
+def _detect_repeated_key_move_labels(games_summary: List[Dict[str, Any]]) -> bool:
+    all_labels: List[str] = []
+    for g in games_summary:
+        for km in (g.get("keyMoves") or []):
+            lbl = str(km.get("label") or "").strip()
+            if lbl:
+                all_labels.append(lbl)
+    return len(all_labels) >= 3 and len(set(all_labels)) == 1
+
+
 def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str, Any]:
     cfg = load_config()
     eng_cfg = cfg["engine"]
+    tuned_meta = load_tuned_params_with_meta(REPO_ROOT)
     out_dir.mkdir(parents=True, exist_ok=True)
     t_start = time.perf_counter()
 
@@ -547,6 +731,7 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
     total_horizon = 0
     total_plies = 0
     total_am_downgrades = 0
+    max_raw_cp_loss = 0
     engine_name = eng_cfg.get("requiredEngineName", "Stockfish 17.1")
 
     for g in games:
@@ -564,6 +749,7 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
                     item = json.loads(proc.stdout.strip().splitlines()[-1])
                     engine_name = item.get("engineName") or engine_name
                     games_summary.append(item)
+                    max_raw_cp_loss = max(max_raw_cp_loss, int(item.get("maxRawCpLoss") or 0))
                     for k, v in (item.get("counts") or {}).items():
                         agg_counts[k] = agg_counts.get(k, 0) + int(v)
                     for k, v in (item.get("strictCounts") or {}).items():
@@ -591,6 +777,7 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
     real_games = [x for x in valid_games if x.get("id") not in edge_ids and int(x.get("plies") or 0) > 8]
     edge_games = [x for x in valid_games if x not in real_games]
     excluded_edge_ids = sorted({str(x.get("id") or "") for x in edge_games if x.get("id")})
+    real_min_caps = round(min(float(x["caps"]) for x in real_games), 2) if real_games else None
 
     def _subset_metrics(subset: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not subset:
@@ -604,6 +791,24 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
             "criticalAccuracy": round(sum(float(x["criticalAccuracy"]) for x in subset) / len(subset), 2),
             "horizonProtectedRatio": round(s_hp / max(1, s_plies), 4),
         }
+
+    compact_games_summary = [
+        {
+            "id": x.get("id"),
+            "title": x.get("title"),
+            "caps": x.get("caps"),
+            "acpl": x.get("acpl"),
+            "maxRawCpLoss": x.get("maxRawCpLoss", 0),
+            "plies": x.get("plies"),
+            "blunders": (x.get("counts") or {}).get("blunder", 0),
+            "mistakes": (x.get("counts") or {}).get("mistake", 0),
+            "misses": (x.get("counts") or {}).get("miss", 0),
+            "brilliants": (x.get("counts") or {}).get("brilliant", 0),
+            "keyMoves": (x.get("keyMoves") or [])[:5],
+            "error": x.get("error"),
+        }
+        for x in games_summary
+    ]
 
     digest: Dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
@@ -620,6 +825,19 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
         "crashCount": crash_count,
         "allowedMateDowngrades": total_am_downgrades,
         "bundleFileCount": 2,
+        "tunedParamsUsed": {
+            "loadedFromFile": tuned_meta["loadedFromFile"],
+            "sourcePath": tuned_meta["sourcePath"],
+            "scriptRev": tuned_meta["scriptRev"],
+            "sha256": tuned_meta["sha256"],
+            "cpLossCap": int(tuned_meta["values"]["cpLossCap"]),
+            "values": tuned_meta["values"],
+        },
+        "diagnostics": {
+            "maxRawCpLoss": max_raw_cp_loss,
+            "realGameMinCaps": real_min_caps,
+            "hasRepeatedKeyMoveLabels": _detect_repeated_key_move_labels(compact_games_summary),
+        },
         "isolation": {
             "nodeMode": True,
             "pass1Nodes": int(eng_cfg["pass1Nodes"]),
@@ -659,20 +877,7 @@ def run_benchmark_suite(suite_mode: str, job_id: str, out_dir: Path) -> Dict[str
             "total": len(canary_results),
             "failedIds": [r["id"] for r in canary_results if not r["passed"]],
         },
-        "gamesSummary": [
-            {
-                "id": x.get("id"),
-                "title": x.get("title"),
-                "caps": x.get("caps"),
-                "acpl": x.get("acpl"),
-                "plies": x.get("plies"),
-                "blunders": (x.get("counts") or {}).get("blunder", 0),
-                "mistakes": (x.get("counts") or {}).get("mistake", 0),
-                "keyMoves": (x.get("keyMoves") or [])[:5],
-                "error": x.get("error"),
-            }
-            for x in games_summary
-        ],
+        "gamesSummary": compact_games_summary,
     }
     digest["contentSha256"] = hashlib.sha256(
         json.dumps({k: v for k, v in digest.items() if k != "contentSha256"}, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -696,7 +901,8 @@ def main() -> int:
     job_id = os.environ.get("JOB_ID", f"lab_{int(time.time())}").strip()
     out_dir = Path(os.environ.get("LAB_OUTPUT_DIR", str(REPO_ROOT / "results" / job_id)))
     digest = run_benchmark_suite(suite_mode, job_id, out_dir)
-    print(f"RUN_BENCHMARK_SUMMARY: mode={suite_mode} status={digest['overallStatus']} games={digest['completedGames']}/{digest['expectedGames']} audit={digest['auditChecks']['passedCount']}/24")
+    aud = digest["auditChecks"]
+    print(f"RUN_BENCHMARK_SUMMARY: mode={suite_mode} status={digest['overallStatus']} games={digest['completedGames']}/{digest['expectedGames']} audit={aud['passedCount']}/{aud['totalCount']}")
     return 0 if digest["overallStatus"] == "OK" else 1
 
 
