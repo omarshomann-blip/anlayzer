@@ -2,11 +2,12 @@
   "schemaVersion": "5.0",
   "scriptRev": 530,
   "paused": true,
-  "pauseReason": "إيقاف من تليجرام",
-  "updatedUtc": "2026-12-25T08:47:17Z",
-  "updatedBy": "hourly_auditor",
+  "pauseReason": "telegram_pause_button",
+  "updatedUtc": "2026-12-25T13:35:08Z",
+  "updatedBy": "cloudflare_worker",
   "pendingCommands": [],
-  "updatedAtUtc": "2026-12-25T12:00:44.331Z",
+  "updatedAtUtc": "2026-12-25T13:35:08Z",
   "continuousEnabled": false,
-  "continuousMode": false
+  "continuousMode": false,
+  "updatedAt": "2026-12-25T13:35:08Z"
 }
