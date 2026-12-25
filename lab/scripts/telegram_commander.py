@@ -37,7 +37,7 @@ from telegram_notify import (
     validate_credentials,
 )
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 STATE_DIR = REPO_ROOT / "lab" / "state"
 OFFSET_FILE = STATE_DIR / "telegram_offset.json"
@@ -540,12 +540,8 @@ def main() -> int:
         kb = MENU_KEYBOARD
         action = None
 
-    remove_kb = os.environ.get("REMOVE_REPLY_KEYBOARD", "").strip() == "1"
     if ok:
-        if remove_kb:
-            # Always clear legacy bottom Reply Keyboard so only Cloudflare Worker's Inline Keyboard remains
-            send_message(token, chat_id, reply_text, reply_markup={"remove_keyboard": True})
-        elif kb:
+        if kb:
             send_message_with_keyboard(token, chat_id, reply_text, kb)
         else:
             send_message(token, chat_id, reply_text)
