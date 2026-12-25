@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 531).
+Deterministic, offline-isolated Stockfish 17.1 benchmark runner for ChessLab v5.0 (scriptRev = 532).
 - Loads lab/state/tuned_params.json strictly within hard bounds and records tunedParamsUsed in digest.json.
 - Caps per-move cpLoss via cpLossCap (default 1000) when computing ACPL/CAPS while keeping rawCpLoss separately.
 - Emits genuine dynamic Arabic keyMoves[].label per move (no repeated hardcoded strings).
@@ -66,7 +66,7 @@ DEFAULT_TUNED_PARAMS: Dict[str, Any] = {
     "realGameCapsFloorWarn": 35.0,
 }
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
 PIECE_VALUES = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
@@ -225,7 +225,7 @@ def classify_move_v5(
     is_exact_best: bool = False,
 ) -> Tuple[str, bool]:
     """
-    Unified v5.0 (rev 531) classifier:
+    Unified v5.0 (rev 532) classifier:
     - Enforces allowed_mate -> blunder (never downgraded).
     - Exempts mandatory draw / threefold repetition moves from false mistake penalties.
     - Emits explicit 'miss' when a clear winning/tactical opportunity is missed.
