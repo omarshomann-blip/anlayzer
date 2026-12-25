@@ -1,13 +1,13 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 530,
-  "paused": true,
-  "pauseReason": "telegram_pause_button",
-  "updatedUtc": "2026-12-25T13:35:08Z",
+  "paused": false,
+  "pauseReason": "",
+  "updatedUtc": "2026-12-25T13:53:38Z",
   "updatedBy": "cloudflare_worker",
   "pendingCommands": [],
-  "updatedAtUtc": "2026-12-25T13:35:08Z",
+  "updatedAtUtc": "2026-12-25T13:53:38Z",
   "continuousEnabled": false,
   "continuousMode": false,
-  "updatedAt": "2026-12-25T13:35:08Z"
+  "updatedAt": "2026-12-25T13:53:38Z"
 }
