@@ -28,7 +28,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from telegram_notify import mask_token, send_event_alert
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 LKG_TAG = "lkg-verified"
 MAX_CONSECUTIVE_FAILURES = 2
