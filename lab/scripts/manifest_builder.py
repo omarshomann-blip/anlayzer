@@ -106,7 +106,7 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
 
     manifest: Dict[str, Any] = {
         "schemaVersion": "5.0",
-        "scriptRev": 531,
+        "scriptRev": 532,
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "anchorSha256": anchor_sha,
         "approvedSuiteModes": cfg.get("approvedSuiteModes") or [],
