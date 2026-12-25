@@ -1,21 +1,107 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 510,
+  "scriptRev": 531,
   "providers": [
     "gemini",
     "groq",
     "openrouter"
   ],
-  "daysUtc": {},
-  "daysCairo": {},
+  "days": {
+    "2026-12-25": {
+      "providers": {
+        "gemini": {
+          "requests": 1,
+          "ok": 1,
+          "lastStatus": "available",
+          "activeModel": "gemini-3-flash-preview",
+          "cooldownUntil": ""
+        }
+      }
+    }
+  },
+  "daysUtc": {
+    "2026-12-25": {
+      "gemini": {
+        "requests": 1,
+        "successes": 1,
+        "tokens": {
+          "prompt": 489,
+          "completion": 179,
+          "total": 1426
+        },
+        "rateLimitHeaders": {},
+        "errors": {
+          "400": 0,
+          "401": 0,
+          "402": 0,
+          "404": 0,
+          "429": 0,
+          "5xx": 0,
+          "network": 0,
+          "other": 0
+        },
+        "lastStatusCode": 200,
+        "lastStatus": "available",
+        "lastErrorDetail": "",
+        "lastModel": "gemini-3-flash-preview",
+        "lastUsedUtc": "2026-12-25T11:24:09Z"
+      }
+    }
+  },
+  "daysCairo": {
+    "2026-12-25": {
+      "gemini": {
+        "requests": 1,
+        "successes": 1,
+        "tokens": {
+          "prompt": 489,
+          "completion": 179,
+          "total": 1426
+        },
+        "rateLimitHeaders": {},
+        "errors": {
+          "400": 0,
+          "401": 0,
+          "402": 0,
+          "404": 0,
+          "429": 0,
+          "5xx": 0,
+          "network": 0,
+          "other": 0
+        },
+        "lastStatusCode": 200,
+        "lastStatus": "available",
+        "lastErrorDetail": "",
+        "lastModel": "gemini-3-flash-preview",
+        "lastUsedUtc": "2026-12-25T11:24:09Z"
+      }
+    }
+  },
+  "workingModels": {
+    "gemini": {
+      "model": "gemini-3-flash-preview",
+      "discoveredUtc": "2026-12-25T11:24:09Z",
+      "expiresUtc": "2026-12-26T11:24:09Z"
+    }
+  },
+  "geminiKeys": {
+    "k_0e5d873856": {
+      "requests": 1,
+      "ok": 1,
+      "status": "available",
+      "cooldownUntil": ""
+    }
+  },
+  "geminiRotationIndex": 1,
   "providerSummary": {
     "gemini": {
-      "status": "unknown",
+      "status": "available",
       "lastErrorCode": null,
       "lastErrorDetail": "",
       "cooldownUntilUtc": "",
-      "lastUsedUtc": "",
-      "lastSuccessUtc": ""
+      "lastUsedUtc": "2026-12-25T11:24:09Z",
+      "lastSuccessUtc": "2026-12-25T11:24:09Z",
+      "workingModel": "gemini-3-flash-preview"
     },
     "groq": {
       "status": "unknown",
@@ -34,5 +120,5 @@
       "lastSuccessUtc": ""
     }
   },
-  "updatedUtc": ""
+  "updatedUtc": "2026-12-25T11:24:09Z"
 }

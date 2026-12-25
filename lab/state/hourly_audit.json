@@ -1,18 +1,14 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 530,
-  "verdict": "CRITICAL",
-  "summary": "فشلت فحوصات حتمية: tuned_params_missing",
-  "suspicions": [
-    "tuned_params_missing"
-  ],
-  "affectedCommit": "",
-  "aiStudioPrompt": "أوقف المراجع الشامل المختبر rev530 بسبب فشل الفحوصات الحتمية:\n- tuned_params_missing\nأصلح الأسباب دون لمس anchor83 أو holdout.",
-  "recommendedAction": "pause_and_inspect",
-  "deterministicPassed": false,
-  "deterministicFailures": [
-    "tuned_params_missing"
-  ],
-  "aiReviewed": false,
-  "checkedAtUtc": "2026-12-25T08:47:17Z"
+  "scriptRev": 531,
+  "verdict": "PASS",
+  "summary": "النظام في حالة خمول مستقرة (IDLE). جميع اختبارات الكناري اجتازت بنجاح بنسبة 100% (9/9). لا توجد سجلات لانهيارات أو أخطاء في مفاتيح API. التعديل الأخير في ملف remote_control.json طفيف ولا يؤثر على استقرار المحرك.",
+  "suspicions": [],
+  "affectedCommit": "a9d05966b7",
+  "aiStudioPrompt": "Verify if the changes in lab/state/remote_control.json (8 lines modified) affect the transition from IDLE to ACTIVE status in ChessLab v5.0.",
+  "recommendedAction": "none",
+  "deterministicPassed": true,
+  "deterministicFailures": [],
+  "aiReviewed": true,
+  "checkedAtUtc": "2026-12-25T11:24:04Z"
 }
