@@ -52,7 +52,8 @@ def _read_unified_pool_count() -> int:
 
 def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
     cfg = _load_json(CONFIG_FILE) or {}
-    digest = _load_json(STATE_DIR / "latest_digest.json")
+    digest = _load_json(STATE_DIR / "digest.json") or _load_json(STATE_DIR / "latest_digest.json")
+    hourly_audit = _load_json(STATE_DIR / "hourly_audit.json") or {}
     cvc = _load_json(STATE_DIR / "latest_cvc.json")
     hyp = _load_json(STATE_DIR / "hypothesis.json")
     queue = _load_json(QUEUE_FILE) or {}
@@ -63,7 +64,7 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
     anchor_sha = _read_anchor_sha()
     auto_enabled = os.environ.get("AUTO_LOOP_ENABLED", "false").strip().lower() == "true"
     paused = bool(remote.get("paused"))
-    continuous_mode = bool(remote.get("continuousMode"))
+    continuous_mode = bool(remote.get("continuousEnabled", remote.get("continuousMode", False)))
     pool_count = _read_unified_pool_count()
 
     phases: List[Dict[str, Any]] = [
@@ -105,14 +106,16 @@ def build_status_manifest(extra_note: str = "") -> Dict[str, Any]:
 
     manifest: Dict[str, Any] = {
         "schemaVersion": "5.0",
-        "scriptRev": 520,
+        "scriptRev": 530,
         "updatedUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "anchorSha256": anchor_sha,
         "approvedSuiteModes": cfg.get("approvedSuiteModes") or [],
         "autoLoopEnabled": auto_enabled,
+        "continuousEnabled": continuous_mode,
         "continuousMode": continuous_mode,
         "paused": paused,
         "emergencyStop": bool(lock.get("emergencyStop")),
+        "hourlyAuditVerdict": str(hourly_audit.get("verdict") or "UNKNOWN"),
         "unifiedPoolCount": pool_count,
         "queueCount": int(queue.get("count") or 0),
         "learningLogCount": _read_learning_count(),
