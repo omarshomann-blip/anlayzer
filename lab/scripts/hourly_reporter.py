@@ -39,7 +39,7 @@ from smart_observer import extract_top_3_defects
 from state_guard import safe_write_json
 from telegram_notify import clean_credential, mask_token, send_event_alert
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 EXPECTED_SCHEMA_VERSION = "5.0"
 REQUIRED_DIGEST_KEYS = (
     "schemaVersion",
