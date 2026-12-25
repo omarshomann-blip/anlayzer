@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 531).
+Phase 4 Smart Observer for ChessLab v5.0 (scriptRev = 532).
 - Strictly BLOCKED from reading lab/data/holdout/ (raises SecurityError).
 - Targets real analysis-quality defects (tuned_params_missing, cpLoss mate collapse,
   repeated keyMoves[].label, missing brilliant/miss signal, threefold repetition misclassified)
@@ -308,7 +308,7 @@ def build_hypothesis(
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 531,
+        "scriptRev": 532,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fitnessBaseline": judges_report.get("fitnessScore") if isinstance(judges_report, dict) else None,
         "topDefects": top3,
