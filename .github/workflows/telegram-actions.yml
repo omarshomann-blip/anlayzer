@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Telegram Actions Executor (rev 531)
+name: ChessLab v5.0 Telegram Actions Executor (rev 532)
 
 on:
   workflow_dispatch:
@@ -61,7 +61,6 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          REMOVE_REPLY_KEYBOARD: '1'
         run: |
           set -o pipefail
           python lab/scripts/telegram_commander.py 2>&1 | tee /tmp/tg_action.log
@@ -107,7 +106,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/state/remote_control.json lab/state/api_quota_ledger.json lab/state/ai_analyst_state.json lab/state/status_manifest.json lab/state/digest.json lab/state/latest_digest.json lab/state/pending_dispatch.json lab/pool/unified_games.jsonl || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(telegram-actions): sync state (${{ github.event.inputs.command || 'today' }}) rev 531 [skip ci]"
+            git commit -m "chore(telegram-actions): sync state (${{ github.event.inputs.command || 'today' }}) rev 532 [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
@@ -118,11 +117,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NOTIFY_EVENT: 'error'
-          REMOVE_REPLY_KEYBOARD: '1'
           JOB_STATUS: ${{ job.status }}
         run: |
           TAIL_LOG=""
           if [ -f /tmp/tg_action.log ]; then
             TAIL_LOG="$(tail -n 25 /tmp/tg_action.log | tr '\n' ' ' | cut -c1-900)"
           fi
-          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="telegram-actions (${{ github.event.inputs.command || 'today' }}) rev 531 | status=${JOB_STATUS} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
+          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="telegram-actions (${{ github.event.inputs.command || 'today' }}) rev 532 | status=${JOB_STATUS} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
