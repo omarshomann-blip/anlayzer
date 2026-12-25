@@ -2,13 +2,13 @@
   "schemaVersion": "5.0",
   "scriptRev": 531,
   "verdict": "PASS",
-  "summary": "النظام في حالة خمول مستقرة (IDLE). جميع اختبارات الكناري اجتازت بنجاح بنسبة 100% (9/9). لا توجد سجلات لانهيارات أو أخطاء في مفاتيح API. التعديل الأخير في ملف remote_control.json طفيف ولا يؤثر على استقرار المحرك.",
+  "summary": "النظام في حالة خمول (IDLE) مع نجاح كامل لاختبارات الكناري (9/9). التغييرات الأخيرة تتركز في ملفات إدارة الحصص (API Quota) والسجلات التدقيقية، ولا توجد مؤشرات على تراجع في الأداء أو خلل منطقي في البيانات الحالية.",
   "suspicions": [],
-  "affectedCommit": "a9d05966b7",
-  "aiStudioPrompt": "Verify if the changes in lab/state/remote_control.json (8 lines modified) affect the transition from IDLE to ACTIVE status in ChessLab v5.0.",
+  "affectedCommit": "3f7cb1bf69",
+  "aiStudioPrompt": "Analyze the recent changes in api_quota_ledger.json (+100 lines) to ensure the quota tracking logic remains consistent with the new schema version 5.0 and doesn't introduce bottlenecks during high-concurrency game processing.",
   "recommendedAction": "none",
   "deterministicPassed": true,
   "deterministicFailures": [],
   "aiReviewed": true,
-  "checkedAtUtc": "2026-12-25T11:24:04Z"
+  "checkedAtUtc": "2026-12-25T11:47:48Z"
 }
