@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Auto-Evolution & Continuous Batch Loop (rev 530)
+name: ChessLab v5.0 Auto-Evolution & Continuous Session Loop (rev 531)
 
 on:
   schedule:
@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check remote_control.json pause guard & AUTO_LOOP_ENABLED
+      - name: Check remote_control.json pause guard & continuousEnabled
         id: gate
         env:
           AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
@@ -37,7 +37,7 @@ jobs:
           paused = bool(rc.get("paused"))
           cont = bool(rc.get("continuousEnabled", rc.get("continuousMode", False)))
           chains = int(rc.get("consecutiveChains") or 0)
-          run_mode = "continuous_batch" if cont else "single_check"
+          run_mode = "continuous" if cont else "single_check"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"enabled={'true' if (auto_on or cont) else 'false'}\n")
               fh.write(f"paused={'true' if paused else 'false'}\n")
@@ -53,15 +53,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Notify Telegram round start
-        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_EVENT: 'round_started'
-          NOTIFY_MESSAGE: 'auto_evolution (${{ steps.gate.outputs.run_mode }}) rev 530 | run=${{ github.run_id }}'
-        run: python lab/scripts/telegram_notify.py || true
-
       - name: Verify Anchor 83 SHA-256 lock
         if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         id: anchor
@@ -74,46 +65,25 @@ jobs:
           sudo apt-get install -y stockfish
           pip install --no-cache-dir python-chess
 
-      - name: Run Continuous Fast 10-Game Batch Session (35 min max)
-        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode == 'continuous_batch'
-        id: continuous
-        env:
-          BATCH_SIZE: '10'
-          MAX_SESSION_MINUTES: '35'
-          CONTINUOUS_AUTO_COMMIT: 'true'
-          PLAYER_USERNAME: ${{ vars.PLAYER_USERNAME || '' }}
-          FACTORY_RSS_URLS: ${{ vars.FACTORY_RSS_URLS || '' }}
-          FACTORY_YOUTUBE_URLS: ${{ vars.FACTORY_YOUTUBE_URLS || '' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
+      - name: Save previous baseline digest & evaluate before mutation
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
+        id: baseline
         run: |
-          set -o pipefail
-          git config user.name "chesslab-v5-bot"
-          git config user.email "actions@users.noreply.github.com"
-          python lab/scripts/continuous_batch_runner.py 2>&1 | tee /tmp/chesslab_run.log
+          mkdir -p "results/champ_${{ github.run_id }}"
+          if [ -f lab/state/digest.json ]; then
+            cp lab/state/digest.json "results/champ_${{ github.run_id }}/prev_digest.json"
+            JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/prev_digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/prev_judges.json" python lab/scripts/judges.py || true
+          fi
 
-      - name: Run single-check baseline on core8
-        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
-        id: single_bench
+      - name: Run core8 baseline & Smart Observer (rev 531)
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
+        id: bench
         env:
           SUITE_MODE: 'core8'
-          JOB_ID: 'champ_${{ github.run_id }}'
-          LAB_OUTPUT_DIR: results/champ_${{ github.run_id }}
-        run: |
-          set -o pipefail
-          python lab/scripts/run_benchmark.py 2>&1 | tee -a /tmp/chesslab_run.log
-          JUDGES_DIGEST_PATH="results/champ_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/champ_${{ github.run_id }}/judges.json" python lab/scripts/judges.py 2>&1 | tee -a /tmp/chesslab_run.log
-
-      - name: Run Smart Observer & Surgical Patch Writer (Gemini-only deep routing)
-        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
-        env:
-          OBSERVER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
-          OBSERVER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
+          JOB_ID: 'chall_${{ github.run_id }}'
+          LAB_OUTPUT_DIR: results/chall_${{ github.run_id }}
+          OBSERVER_DIGEST_PATH: results/chall_${{ github.run_id }}/digest.json
+          OBSERVER_JUDGES_PATH: results/chall_${{ github.run_id }}/judges.json
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
@@ -121,27 +91,36 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
         run: |
+          set -o pipefail
+          python lab/scripts/run_benchmark.py 2>&1 | tee /tmp/chesslab_run.log
+          JUDGES_DIGEST_PATH="results/chall_${{ github.run_id }}/digest.json" JUDGES_OUTPUT_PATH="results/chall_${{ github.run_id }}/judges.json" python lab/scripts/judges.py 2>&1 | tee -a /tmp/chesslab_run.log
           python lab/scripts/smart_observer.py 2>&1 | tee -a /tmp/chesslab_run.log
           python lab/scripts/patch_writer.py 2>&1 | tee -a /tmp/chesslab_run.log
 
-      - name: Dual Acceptance Gate (py_compile + Evolution Decision Gate)
-        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
+      - name: Dual Acceptance Gate & Consolidated Session Report (continuous or single)
+        if: steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         id: evolve
         env:
-          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED }}
+          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
           AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
+          EVOLUTION_SESSION_MODE: ${{ steps.gate.outputs.run_mode }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CHAMPION_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
-          CHALLENGER_JUDGES_PATH: results/champ_${{ github.run_id }}/judges.json
-          CHAMPION_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
-          CHALLENGER_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
+          CHAMPION_JUDGES_PATH: results/champ_${{ github.run_id }}/prev_judges.json
+          CHALLENGER_JUDGES_PATH: results/chall_${{ github.run_id }}/judges.json
+          CHAMPION_DIGEST_PATH: results/champ_${{ github.run_id }}/prev_digest.json
+          CHALLENGER_DIGEST_PATH: results/chall_${{ github.run_id }}/digest.json
+          REMOVE_REPLY_KEYBOARD: '1'
         run: |
           python -m py_compile lab/scripts/*.py
           python lab/scripts/evolution_loop.py 2>&1 | tee -a /tmp/chesslab_run.log
 
       - name: Post-merge health check & Auto-Rollback (sets paused=true on failure)
-        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.run_mode != 'continuous_batch'
+        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true'
         env:
           STATE_GUARD_ACTION: 'post_merge_check'
           GITHUB_SHA: ${{ github.sha }}
@@ -163,69 +142,24 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/pool/unified_games.jsonl lab/state/status_manifest.json lab/state/digest.json lab/state/latest_digest.json lab/state/tuned_params.json lab/state/auto_merge_ledger.json lab/state/hourly_audit.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/current_batch.json lab/state/active_run_watchdog.json lab/state/remote_control.json lab/state/archive/ lab/reports/batches/ || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(auto-evolution): record round outcome (v5.0 rev 530) [skip ci]"
+            git commit -m "chore(auto-evolution): record session outcome (v5.0 rev 531) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
-      - name: Chain next continuous session when allowed (MAX_CONSECUTIVE_CHAINS)
-        if: always() && steps.gate.outputs.enabled == 'true' && steps.gate.outputs.paused != 'true' && steps.gate.outputs.continuous == 'true'
-        env:
-          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
-          MAX_CONSECUTIVE_CHAINS: ${{ vars.MAX_CONSECUTIVE_CHAINS || '12' }}
-          GH_PAT: ${{ secrets.GH_PAT || '' }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, urllib.request
-          rc_p = pathlib.Path("lab/state/remote_control.json")
-          rc = json.loads(rc_p.read_text("utf-8")) if rc_p.is_file() else {}
-          lock_p = pathlib.Path("lab/state/lock_state.json")
-          lock = json.loads(lock_p.read_text("utf-8")) if lock_p.is_file() else {}
-          auto_on = os.environ.get("AUTO_LOOP_ENABLED", "").strip().lower() == "true"
-          max_c = int(os.environ.get("MAX_CONSECUTIVE_CHAINS", "12") or 12)
-          chains = int(rc.get("consecutiveChains") or 0)
-          cont = bool(rc.get("continuousEnabled", rc.get("continuousMode", False)))
-          if not (auto_on or cont) or not cont or rc.get("paused") or lock.get("emergencyStop") or chains >= max_c:
-              print(f"CHAIN_SKIP: auto={auto_on} cont={cont} paused={rc.get('paused')} stop={lock.get('emergencyStop')} chains={chains}/{max_c}")
-              raise SystemExit(0)
-          token = (os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN") or "").strip()
-          repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
-          if not token or not repo:
-              print("CHAIN_SKIP: missing token or repo (cron fallback will trigger next run)")
-              raise SystemExit(0)
-          rc["consecutiveChains"] = chains + 1
-          rc_p.write_text(json.dumps(rc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/actions/workflows/auto-evolution.yml/dispatches",
-              data=json.dumps({"ref": "main"}).encode("utf-8"),
-              headers={
-                  "Accept": "application/vnd.github+json",
-                  "Authorization": f"Bearer {token}",
-                  "Content-Type": "application/json",
-                  "User-Agent": "ChessLab-Chain",
-              },
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=15) as resp:
-                  print(f"CHAIN_DISPATCHED: HTTP={resp.status} nextChain={chains+1}/{max_c}")
-          except Exception as exc:
-              print(f"CHAIN_WARN: {type(exc).__name__} (cron fallback active)")
-          PY
-
-      - name: Send Telegram round alert (always, with masked tail on failure)
-        if: always()
+      - name: Send Telegram failure alert with digest.json (FAILURE ONLY)
+        if: always() && job.status != 'success'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_EVENT: 'round_finished'
-          NOTIFY_DIGEST_PATH: results/champ_${{ github.run_id }}/digest.json
+          NOTIFY_EVENT: 'error'
+          NOTIFY_DIGEST_PATH: results/chall_${{ github.run_id }}/digest.json
+          NOTIFY_ATTACH_DIGEST: '1'
+          REMOVE_REPLY_KEYBOARD: '1'
           JOB_STATUS: ${{ job.status }}
         run: |
           TAIL_LOG=""
-          if [ "${JOB_STATUS}" != "success" ] && [ -f /tmp/chesslab_run.log ]; then
+          if [ -f /tmp/chesslab_run.log ]; then
             TAIL_LOG="$(tail -n 25 /tmp/chesslab_run.log | tr '\n' ' ' | cut -c1-900)"
           fi
-          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="auto_evolution (${{ steps.gate.outputs.run_mode }}) rev 530 | status=${JOB_STATUS} | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
+          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="auto_evolution (${{ steps.gate.outputs.run_mode }}) rev 531 | status=${JOB_STATUS} | anchor=${{ steps.anchor.outcome }} | evolve=${{ steps.evolve.outcome }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
