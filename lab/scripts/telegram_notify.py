@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
 MAX_DOCUMENT_BYTES = 49 * 1024 * 1024
 MAX_TEXT_LEN = 3900
@@ -56,6 +56,10 @@ def mask_token(text: str, token: str = "") -> str:
         secret = clean_credential(os.environ.get(env_key, ""))
         if secret and len(secret) >= 8:
             out = out.replace(secret, "[REDACTED]")
+    for raw_k in (os.environ.get("GEMINI_API_KEYS", "") or "").split(","):
+        ck = clean_credential(raw_k)
+        if ck and len(ck) >= 8:
+            out = out.replace(ck, "[REDACTED]")
     out = re.sub(r"bot[0-9]+:[A-Za-z0-9_-]{8,}", "bot[REDACTED]", out)
     out = re.sub(r"[0-9]{6,}:[A-Za-z0-9_-]{18,}", "[REDACTED]", out)
     out = re.sub(r"AIza[0-9A-Za-z_-]{20,}", "[REDACTED]", out)
