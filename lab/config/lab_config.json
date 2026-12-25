@@ -1,6 +1,6 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 531,
+  "scriptRev": 532,
   "approvedSuiteModes": [
     "test_telegram",
     "smoke",
