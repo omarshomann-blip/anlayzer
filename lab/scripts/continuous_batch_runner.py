@@ -48,7 +48,7 @@ from run_benchmark import analyze_game_with_engine, find_stockfish, load_config
 from state_guard import archive_old_logs, safe_read_json, safe_write_json
 from telegram_notify import send_document, send_message, validate_credentials
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
 DEFAULT_BATCH_SIZE = 10
 DEFAULT_MAX_SESSION_MINUTES = 35
