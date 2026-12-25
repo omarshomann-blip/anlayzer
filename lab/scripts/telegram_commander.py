@@ -1,15 +1,10 @@
 #!/usr/bin/env python3
 """
-Secure Telegram Command Center for ChessLab v5.0 (scriptRev = 520).
-- Reads updates via Telegram getUpdates using persisted offset in lab/state/telegram_offset.json.
-- Executes commands EXCLUSIVELY when sender chat_id matches TELEGRAM_CHAT_ID from os.environ.
-  Silently ignores every unauthorized sender and NEVER replies to them.
+Secure Telegram Action Executor for ChessLab v5.0 (scriptRev = 530).
+- Compatible with Cloudflare Worker Webhook: NO getUpdates polling (eliminates HTTP 409 conflicts).
+- Executes authorized actions dispatched by .github/workflows/telegram-actions.yml via env vars
+  (TELEGRAM_COMMAND and TELEGRAM_TEXT) or directly via handle_command().
 - NEVER hardcodes, prints, or leaks any token, secret, PAT, or API key.
-- Calls answerCallbackQuery immediately on every button press and wraps every handler in try/except.
-- Supports both text commands and interactive Arabic Inline Keyboard buttons:
-  /menu, /status, /quota, /test_keys, /today, /continuous, /stop_continuous,
-  /run_core8, /run_anchor83, /run_factory, /run_evolve, /pause, /resume,
-  /studio_check, /smart_summary, /rollback, /approve_pr.
 """
 from __future__ import annotations
 
@@ -42,14 +37,14 @@ from telegram_notify import (
     validate_credentials,
 )
 
-SCRIPT_REV = 520
+SCRIPT_REV = 530
 SCHEMA_VERSION = "5.0"
 STATE_DIR = REPO_ROOT / "lab" / "state"
 OFFSET_FILE = STATE_DIR / "telegram_offset.json"
 REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
 PENDING_DISPATCH_FILE = STATE_DIR / "pending_dispatch.json"
 MANIFEST_FILE = STATE_DIR / "status_manifest.json"
-DIGEST_FILE = STATE_DIR / "latest_digest.json"
+DIGEST_FILE = (STATE_DIR / "digest.json") if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
 QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 ANCHOR_SHA_FILE = REPO_ROOT / "lab" / "data" / "anchor83.sha256"
 
@@ -126,23 +121,32 @@ def save_offset(update_id: int, path: Optional[Path] = None) -> None:
 
 def load_remote_control(path: Optional[Path] = None) -> Dict[str, Any]:
     obj = _load_json(path or REMOTE_CONTROL_FILE)
+    cont = bool(obj.get("continuousEnabled", obj.get("continuousMode", False)))
+    ts = str(obj.get("updatedAtUtc") or obj.get("updatedUtc") or "")
     return {
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
         "paused": bool(obj.get("paused")),
-        "continuousMode": bool(obj.get("continuousMode")),
-        "consecutiveChains": int(obj.get("consecutiveChains") or 0),
         "pauseReason": str(obj.get("pauseReason") or ""),
-        "updatedUtc": str(obj.get("updatedUtc") or ""),
+        "updatedAtUtc": ts,
+        "updatedUtc": ts,
         "updatedBy": str(obj.get("updatedBy") or "init"),
+        "continuousEnabled": cont,
+        "continuousMode": cont,
+        "consecutiveChains": int(obj.get("consecutiveChains") or 0),
         "pendingCommands": list(obj.get("pendingCommands") or [])[-20:],
     }
 
 
 def save_remote_control(state: Dict[str, Any], path: Optional[Path] = None) -> None:
+    ts = _now_iso()
+    cont = bool(state.get("continuousEnabled", state.get("continuousMode", False)))
     state["schemaVersion"] = SCHEMA_VERSION
     state["scriptRev"] = SCRIPT_REV
-    state["updatedUtc"] = _now_iso()
+    state["updatedAtUtc"] = ts
+    state["updatedUtc"] = ts
+    state["continuousEnabled"] = cont
+    state["continuousMode"] = cont
     state["pendingCommands"] = list(state.get("pendingCommands") or [])[-20:]
     _save_json(path or REMOTE_CONTROL_FILE, state)
 
@@ -375,6 +379,7 @@ def handle_command(
 
     if cmd == "/continuous":
         state = load_remote_control(remote_path)
+        state["continuousEnabled"] = True
         state["continuousMode"] = True
         state["paused"] = False
         state["consecutiveChains"] = 0
@@ -383,9 +388,9 @@ def handle_command(
         save_remote_control(state, remote_path)
         dispatched, dispatch_note = _try_dispatch_workflow("auto-evolution.yml", "continuous_batch")
         if dispatched:
-            return "♾️ تم تفعيل الوضع المستمر (continuousMode=true) وإطلاق جلسة دفعات جديدة فوراً (35 دقيقة / 10 مباريات لكل دفعة).", MENU_KEYBOARD, None
+            return "♾️ تم تفعيل الوضع المستمر (continuousEnabled=true) وإطلاق جلسة دفعات جديدة فوراً (35 دقيقة / 10 مباريات لكل دفعة).", MENU_KEYBOARD, None
         return (
-            "♾️ تم تفعيل الوضع المستمر (continuousMode=true) وتصفير عداد السلاسل.\n"
+            "♾️ تم تفعيل الوضع المستمر (continuousEnabled=true) وتصفير عداد السلاسل.\n"
             f"سيبدأ تلقائياً في دورة auto-evolution الحالية أو التالية ({dispatch_note}).",
             MENU_KEYBOARD,
             "continuous_batch",
@@ -393,11 +398,12 @@ def handle_command(
 
     if cmd == "/stop_continuous":
         state = load_remote_control(remote_path)
+        state["continuousEnabled"] = False
         state["continuousMode"] = False
         state["consecutiveChains"] = 0
         state["updatedBy"] = "telegram_commander"
         save_remote_control(state, remote_path)
-        return "🛑 تم إيقاف الوضع المستمر (continuousMode=false). ستتوقف الدفعة الحالية بأمان بعد حفظ آخر مباراة.", MENU_KEYBOARD, None
+        return "🛑 تم إيقاف الوضع المستمر (continuousEnabled=false). ستتوقف الدفعة الحالية بأمان بعد حفظ آخر مباراة.", MENU_KEYBOARD, None
 
     if cmd == "/today":
         return format_today_summary_ar(collect_today_summary()), MENU_KEYBOARD, None
@@ -469,25 +475,6 @@ def handle_command(
     )
 
 
-def _fetch_updates(token: str, offset: int) -> Tuple[bool, List[Dict[str, Any]]]:
-    params = urllib.parse.urlencode({
-        "offset": offset,
-        "limit": 25,
-        "timeout": 0,
-    })
-    url = f"https://api.telegram.org/bot{token}/getUpdates?{params}"
-    req = urllib.request.Request(url, method="GET")
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            obj = json.loads(resp.read().decode("utf-8", errors="replace"))
-            if isinstance(obj, dict) and obj.get("ok") and isinstance(obj.get("result"), list):
-                return True, obj["result"]
-            return False, []
-    except (urllib.error.URLError, urllib.error.HTTPError, ValueError, OSError) as exc:
-        print(f"COMMANDER_GETUPDATES_ERROR: {mask_token(type(exc).__name__, token)}")
-        return False, []
-
-
 def _write_github_output(key: str, value: str) -> None:
     out_file = os.environ.get("GITHUB_OUTPUT", "").strip()
     if not out_file:
@@ -499,60 +486,67 @@ def _write_github_output(key: str, value: str) -> None:
         pass
 
 
+DISPATCH_ACTION_ALIAS = {
+    "test_keys": "/test_keys",
+    "today": "/today",
+    "summary": "/smart_summary",
+    "ask": "/ask",
+    "rollback": "/rollback",
+    "factory": "/run_factory",
+    "core8": "/run_core8",
+    "anchor83": "/run_anchor83",
+    "status": "/status",
+    "quota": "/quota",
+    "pause": "/pause",
+    "resume": "/resume",
+    "continuous": "/continuous",
+    "stop_continuous": "/stop_continuous",
+}
+
+
 def main() -> int:
+    """
+    Webhook-safe entrypoint (zero getUpdates calls to eliminate HTTP 409 conflicts).
+    Reads TELEGRAM_COMMAND and optional TELEGRAM_TEXT from os.environ.
+    """
     ok, token, chat_id, reason = validate_credentials(
         os.environ.get("TELEGRAM_BOT_TOKEN", ""),
         os.environ.get("TELEGRAM_CHAT_ID", ""),
     )
-    if not ok:
-        print(f"COMMANDER_CONFIG_ERROR: {reason}")
+    raw_cmd = os.environ.get("TELEGRAM_COMMAND", "").strip().lower()
+    raw_text = os.environ.get("TELEGRAM_TEXT", "").strip()
+    remote_state = load_remote_control()
+
+    if not raw_cmd:
+        _write_github_output("pending_command", "")
+        _write_github_output("paused", "true" if remote_state["paused"] else "false")
+        print("COMMANDER_WEBHOOK_MODE: no TELEGRAM_COMMAND supplied (polling disabled to prevent HTTP 409)")
         return 0
 
-    last_offset = load_offset()
-    next_offset = last_offset + 1 if last_offset > 0 else 0
-    fetched_ok, updates = _fetch_updates(token, next_offset)
-    if not fetched_ok:
-        return 0
+    mapped = DISPATCH_ACTION_ALIAS.get(raw_cmd, f"/{raw_cmd}" if not raw_cmd.startswith("/") else raw_cmd)
+    full_cmd = f"{mapped} {raw_text}".strip() if (mapped == "/ask" and raw_text) else mapped
 
-    max_update_id = last_offset
-    processed_count = 0
-    same_run_action: Optional[str] = None
+    try:
+        reply_text, kb, action = handle_command(full_cmd)
+    except Exception as exc:
+        err_msg = mask_token(f"{type(exc).__name__}: {str(exc)[:140]}", token)
+        reply_text = f"⚠️ تعذر تنفيذ الأمر ({raw_cmd}): {err_msg}"
+        kb = MENU_KEYBOARD
+        action = None
 
-    for upd in updates:
-        uid = int(upd.get("update_id") or 0)
-        if uid > max_update_id:
-            max_update_id = uid
-        authorized, cmd_text, cq_id = is_authorized_update(upd, chat_id)
-        if not authorized:
-            # Strictly ignore unauthorized senders with zero reply.
-            continue
-        if cq_id:
-            try:
-                answer_callback_query(token, cq_id, "تم الاستلام — جاري التنفيذ...")
-            except Exception:
-                pass
-        try:
-            reply_text, kb, action = handle_command(cmd_text)
-        except Exception as exc:
-            err_msg = mask_token(f"{type(exc).__name__}: {str(exc)[:140]}", token)
-            reply_text = f"⚠️ تعذر تنفيذ الأمر ({cmd_text[:40]}): {err_msg}"
-            kb = MENU_KEYBOARD
-            action = None
-        if action:
-            same_run_action = action
+    if ok:
         if kb:
             send_message_with_keyboard(token, chat_id, reply_text, kb)
         else:
             send_message(token, chat_id, reply_text)
-        processed_count += 1
-
-    if max_update_id > last_offset:
-        save_offset(max_update_id)
+    else:
+        print(f"COMMANDER_CONFIG_WARN: {reason}")
+        print(mask_token(reply_text, token))
 
     remote_state = load_remote_control()
-    _write_github_output("pending_command", same_run_action or "")
+    _write_github_output("pending_command", action or "")
     _write_github_output("paused", "true" if remote_state["paused"] else "false")
-    print(f"COMMANDER_DONE: fetched={len(updates)} processed={processed_count} paused={remote_state['paused']} action={same_run_action or 'none'}")
+    print(f"COMMANDER_ACTION_DONE: command={raw_cmd} paused={remote_state['paused']} action={action or 'none'}")
     return 0
 
 
