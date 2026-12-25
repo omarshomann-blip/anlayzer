@@ -39,7 +39,7 @@ from smart_observer import extract_top_3_defects
 from state_guard import safe_write_json
 from telegram_notify import clean_credential, mask_token, send_event_alert
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 EXPECTED_SCHEMA_VERSION = "5.0"
 REQUIRED_DIGEST_KEYS = (
     "schemaVersion",
@@ -80,11 +80,24 @@ STATE_DIR = REPO_ROOT / "lab" / "state"
 QUEUE_FILE = REPO_ROOT / "lab" / "data" / "queue" / "pending_games.json"
 MANIFEST_FILE = STATE_DIR / "status_manifest.json"
 DIGEST_FILE = (STATE_DIR / "digest.json") if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
+HOURLY_AUDIT_FILE = STATE_DIR / "hourly_audit.json"
+TUNED_PARAMS_FILE = STATE_DIR / "tuned_params.json"
 HYPOTHESIS_FILE = STATE_DIR / "hypothesis.json"
 LEARNING_LOG_FILE = STATE_DIR / "learning_log.jsonl"
 REMOTE_CONTROL_FILE = STATE_DIR / "remote_control.json"
 LAST_REPORT_FILE = STATE_DIR / "last_hourly_report.json"
 WATCHDOG_FILE = STATE_DIR / "active_run_watchdog.json"
+
+BOT_COMMIT_PREFIXES = (
+    "chore(auto-evolution)",
+    "chore(lab-v5)",
+    "chore(lab)",
+    "chore(factory)",
+    "chore(hourly-auditor)",
+    "chore(telegram-actions)",
+    "chore(telegram-report)",
+    "revert: auto-rollback",
+)
 
 
 def check_active_run_watchdog(
@@ -187,21 +200,42 @@ def _github_get_json(url: str) -> Any:
         return None
 
 
-def _count_commits_today_local(since_utc: datetime) -> int:
+def is_bot_auto_commit(author: str, message: str) -> bool:
+    au = (author or "").strip().lower()
+    msg = (message or "").strip().lower()
+    if "chesslab-v5-bot" in au or "github-actions[bot]" in au:
+        return True
+    if any(msg.startswith(pref) for pref in BOT_COMMIT_PREFIXES):
+        return True
+    return False
+
+
+def _count_commits_today_split_local(since_utc: datetime) -> Tuple[int, int]:
+    bot_c = 0
+    manual_c = 0
     try:
         since_str = since_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
         proc = subprocess.run(
-            ["git", "log", "--oneline", f"--since={since_str}"],
+            ["git", "log", f"--since={since_str}", "--pretty=format:%an\t%s"],
             cwd=str(REPO_ROOT),
             capture_output=True,
             text=True,
             timeout=8,
         )
         if proc.returncode == 0:
-            return sum(1 for ln in proc.stdout.splitlines() if ln.strip())
+            for ln in proc.stdout.splitlines():
+                if not ln.strip():
+                    continue
+                parts = ln.split("\t", 1)
+                author = parts[0] if parts else ""
+                subject = parts[1] if len(parts) > 1 else ""
+                if is_bot_auto_commit(author, subject):
+                    bot_c += 1
+                else:
+                    manual_c += 1
     except Exception:
         pass
-    return 0
+    return bot_c, manual_c
 
 
 def collect_today_summary(now: Optional[datetime] = None) -> Dict[str, Any]:
@@ -221,14 +255,25 @@ def collect_today_summary(now: Optional[datetime] = None) -> Dict[str, Any]:
     merged_rounds_today = sum(1 for r in today_rows if str(r.get("decision") or "").upper() == "MERGED")
 
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
-    commits_today = _count_commits_today_local(since_utc)
+    bot_commits, manual_commits = _count_commits_today_split_local(since_utc)
     open_prs = 0
     merged_prs_today = 0
 
     if repo and "/" in repo:
         commits_api = _github_get_json(f"https://api.github.com/repos/{repo}/commits?sha=main&since={since_iso}&per_page=100")
         if isinstance(commits_api, list):
-            commits_today = max(commits_today, len(commits_api))
+            api_bot = 0
+            api_manual = 0
+            for item in commits_api:
+                c = (item or {}).get("commit") or {}
+                au = ((c.get("author") or {}).get("name") or "")
+                msg = str(c.get("message") or "").splitlines()[0] if c.get("message") else ""
+                if is_bot_auto_commit(au, msg):
+                    api_bot += 1
+                else:
+                    api_manual += 1
+            if (api_bot + api_manual) >= (bot_commits + manual_commits):
+                bot_commits, manual_commits = api_bot, api_manual
         pulls_open = _github_get_json(f"https://api.github.com/repos/{repo}/pulls?state=open&per_page=50")
         if isinstance(pulls_open, list):
             open_prs = len(pulls_open)
@@ -239,23 +284,33 @@ def collect_today_summary(now: Optional[datetime] = None) -> Dict[str, Any]:
                 if merged_at and merged_at >= since_utc:
                     merged_prs_today += 1
 
-    digest = _load_json(DIGEST_FILE) or {}
+    # Unified single-source reads
+    d_path = (STATE_DIR / "digest.json") if (STATE_DIR / "digest.json").is_file() else (STATE_DIR / "latest_digest.json")
+    digest = _load_json(d_path) or {}
+    hourly_audit = _load_json(HOURLY_AUDIT_FILE) or {}
+    tuned = _load_json(TUNED_PARAMS_FILE) or {}
     metrics = digest.get("summaryMetrics") or {}
+    real_m = ((digest.get("metricsBreakdown") or {}).get("realGamesMetrics") or {})
     canary = digest.get("canarySummary") or {}
 
     return {
         "cairoDay": cairo_day,
         "sinceUtc": since_iso,
         "roundsToday": rounds_today,
-        "commitsToday": commits_today,
+        "commitsToday": bot_commits + manual_commits,
+        "botAutoCommitsToday": bot_commits,
+        "manualSyncCommitsToday": manual_commits,
         "openPrs": open_prs,
         "mergedPrsToday": max(merged_prs_today, merged_rounds_today),
         "rejectedHypothesesToday": rejected_today,
+        "hourlyAuditVerdict": str(hourly_audit.get("verdict") or "UNKNOWN"),
+        "tunedParamsActive": bool(isinstance(tuned.get("params"), dict) and tuned["params"]),
+        "tunedParamsCpLossCap": ((tuned.get("params") or {}).get("cpLossCap", "-")),
         "metrics": {
-            "caps": metrics.get("meanCaps", "-"),
-            "acpl": metrics.get("meanAcpl", "-"),
-            "criticalAccuracy": metrics.get("criticalAccuracy", "-"),
-            "horizonProtected": metrics.get("horizonProtectedRatio", "-"),
+            "caps": real_m.get("meanCaps") if real_m.get("meanCaps") is not None else metrics.get("meanCaps", "-"),
+            "acpl": real_m.get("meanAcpl") if real_m.get("meanAcpl") is not None else metrics.get("meanAcpl", "-"),
+            "criticalAccuracy": real_m.get("criticalAccuracy") if real_m.get("criticalAccuracy") is not None else metrics.get("criticalAccuracy", "-"),
+            "horizonProtected": real_m.get("horizonProtectedRatio") if real_m.get("horizonProtectedRatio") is not None else metrics.get("horizonProtectedRatio", "-"),
             "canary": f"{canary.get('passed', '-')}/{canary.get('total', '-')}" if canary else "-",
         },
     }
@@ -263,12 +318,15 @@ def collect_today_summary(now: Optional[datetime] = None) -> Dict[str, Any]:
 
 def format_today_summary_ar(summary: Dict[str, Any]) -> str:
     m = summary["metrics"]
+    bot_c = summary.get("botAutoCommitsToday", 0)
+    man_c = summary.get("manualSyncCommitsToday", 0)
+    tp_txt = f"مفعّل (cpLossCap={summary.get('tunedParamsCpLossCap', '-')})" if summary.get("tunedParamsActive") else "مفقود ⚠️"
     return "\n".join([
         f"📅 ملخص تعديلات اليوم (القاهرة {summary['cairoDay']})",
-        f"• الجولات: {summary['roundsToday']} | Commits على main: {summary['commitsToday']}",
-        f"• PRs مفتوحة: {summary['openPrs']} | PRs مدمجة اليوم: {summary['mergedPrsToday']}",
-        f"• فرضيات مرفوضة اليوم: {summary['rejectedHypothesesToday']}",
-        f"• الأرقام الحالية: CAPS={m['caps']} | ACPL={m['acpl']} | crit={m['criticalAccuracy']} | HP={m['horizonProtected']} | Canary={m['canary']}",
+        f"• الجولات: {summary['roundsToday']} | مدمجة اليوم: {summary['mergedPrsToday']} | فرضيات مرفوضة: {summary['rejectedHypothesesToday']}",
+        f"• التزامات البوت التلقائية: {bot_c} | مزامنة/يدوية: {man_c} | PRs مفتوحة: {summary['openPrs']}",
+        f"• المراجع الساعي: {summary.get('hourlyAuditVerdict', 'UNKNOWN')} | tuned_params: {tp_txt}",
+        f"• المباريات الحقيقية: CAPS={m['caps']} | ACPL={m['acpl']} | crit={m['criticalAccuracy']} | HP={m['horizonProtected']} | Canary={m['canary']}",
     ])
 
 
