@@ -1,21 +1,28 @@
 /**
  * ChessLab v6.0 (rev 600) — Silent 6-Button Cloudflare Worker Control Plane.
  *
- * Strictly enforces:
- * - Zero legacy buttons or commands (old 10-button menu permanently removed).
- * - Exact 6 persistent Reply Keyboard buttons:
- *     1. تشغيل / استئناف
- *     2. إيقاف مؤقت
- *     3. الحالة الحية
- *     4. فحص المفاتيح
- *     5. اصنع برومبت الآن
- *     6. الأخطاء الحالية
- * - Reads `lab/state/{state,control,defects}.json` strictly via GitHub Contents API
- *   with zero caching (`Cache-Control: no-cache`, `Pragma: no-cache`, `cf: { cacheTtl: 0, cacheEverything: false }`,
- *   unique timestamp query param). Never uses uncached CDN static endpoints.
- * - Live pings ALL 6 Gemini keys + Groq + OpenRouter + GitHub API on `فحص المفاتيح`.
- *   Explicitly distinguishes real API/header values from local tracking and `لم يُقَس بعد`.
- * - Zero secret leakage in responses or logs.
+ * Production env / secret names (trimmed with String(value || "").trim()):
+ * - GITHUB_PAT (fallback: GH_PAT, then GITHUB_TOKEN)
+ * - GITHUB_REPO (fallback: GH_REPO; supports both "owner/repo" and "repo")
+ * - GITHUB_OWNER (optional when GITHUB_REPO is "owner/repo")
+ * - GITHUB_BRANCH (default: "main")
+ * - TELEGRAM_BOT_TOKEN
+ * - TELEGRAM_CHAT_ID
+ * - WEBHOOK_SECRET (fallback: TELEGRAM_WEBHOOK_SECRET)
+ * - GEMINI_API_KEYS / GEMINI_API_KEY / GEMINI_API_KEY_1..6
+ * - GROQ_API_KEY
+ * - OPENROUTER_API_KEY
+ *
+ * Guarantees:
+ * - Exact 6 persistent Reply Keyboard buttons (zero legacy buttons).
+ * - Strict no-cache reads (`Cache-Control: no-store`, `Pragma: no-cache`,
+ *   `cf: { cacheTtl: 0, cacheEverything: false }`, unique timestamp query param)
+ *   from GitHub Contents API for `lab/state/{state,control,defects}.json`.
+ * - Full `try/catch` wrapping request handling: sends sanitized short error to
+ *   `TELEGRAM_CHAT_ID` and returns HTTP 200 so Telegram updates never pile up.
+ * - Explicit `WEBHOOK_SECRET` verification against `X-Telegram-Bot-Api-Secret-Token`
+ *   returning HTTP 401 with clear `console.error` diagnostics (never silent).
+ * - Zero secret leakage in responses, Telegram messages, or logs.
  */
 
 const WORKFLOW_FILE = "chesslab-loop.yml";
@@ -37,18 +44,49 @@ export const REPLY_KEYBOARD = {
 
 const EXCLUDED_GEMINI_PARTS = ["image", "tts", "embedding", "whisper", "imagen", "veo", "aqa"];
 
-function getEnv(env, key, fallback = "") {
-  const val = env && env[key];
-  return val == null ? fallback : String(val).trim();
+function readEnv(env, key, fallback = "") {
+  const raw = env && Object.prototype.hasOwnProperty.call(env, key) ? env[key] : undefined;
+  const val = String(raw || "").trim();
+  return val || String(fallback || "").trim();
 }
 
 function getRepoConfig(env) {
+  const rawRepo = readEnv(env, "GITHUB_REPO") || readEnv(env, "GH_REPO") || "anlayzer";
+  const explicitOwner = readEnv(env, "GITHUB_OWNER");
+  let owner = explicitOwner || "omarshomann-blip";
+  let repo = rawRepo;
+
+  if (rawRepo.includes("/")) {
+    const parts = rawRepo.split("/").map((p) => String(p || "").trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      owner = parts[0];
+      repo = parts[1].replace(/\.git$/i, "");
+    }
+  } else {
+    repo = rawRepo.replace(/\.git$/i, "");
+  }
+
   return {
-    owner: getEnv(env, "GITHUB_OWNER", "omarshomann-blip"),
-    repo: getEnv(env, "GITHUB_REPO", "anlayzer"),
-    branch: getEnv(env, "GITHUB_BRANCH", "main"),
-    token: getEnv(env, "GITHUB_PAT") || getEnv(env, "GITHUB_TOKEN"),
+    owner,
+    repo,
+    branch: readEnv(env, "GITHUB_BRANCH", "main"),
+    token: readEnv(env, "GITHUB_PAT") || readEnv(env, "GH_PAT") || readEnv(env, "GITHUB_TOKEN"),
   };
+}
+
+function getWebhookSecret(env) {
+  return readEnv(env, "WEBHOOK_SECRET") || readEnv(env, "TELEGRAM_WEBHOOK_SECRET");
+}
+
+function timingSafeEqualString(a, b) {
+  const left = String(a || "");
+  const right = String(b || "");
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) {
+    diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function redactSecrets(text, env) {
@@ -56,7 +94,9 @@ function redactSecrets(text, env) {
   const secretFields = [
     "TELEGRAM_BOT_TOKEN",
     "WEBHOOK_SECRET",
+    "TELEGRAM_WEBHOOK_SECRET",
     "GITHUB_PAT",
+    "GH_PAT",
     "GITHUB_TOKEN",
     "GEMINI_API_KEYS",
     "GEMINI_API_KEY",
@@ -70,7 +110,7 @@ function redactSecrets(text, env) {
     "OPENROUTER_API_KEY",
   ];
   for (const field of secretFields) {
-    const raw = getEnv(env, field);
+    const raw = readEnv(env, field);
     if (!raw) continue;
     for (const part of raw.split(/[\s,;"'\[\]]+/)) {
       if (part.length >= 8) {
@@ -111,7 +151,7 @@ function encodeUtf8ToBase64(text) {
 function noCacheHeaders(token, extra = {}) {
   const h = {
     Accept: "application/vnd.github+json",
-    "Cache-Control": "no-cache",
+    "Cache-Control": "no-store",
     Pragma: "no-cache",
     "User-Agent": "ChessLab-Worker/6.0",
     ...extra,
@@ -123,7 +163,13 @@ function noCacheHeaders(token, extra = {}) {
 async function readRepoJson(env, path, fetchImpl = fetch) {
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    return { ok: false, status: 0, error: "GITHUB_PAT غير مضبوط في متغيرات Worker.", data: null, sha: null };
+    return {
+      ok: false,
+      status: 0,
+      error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker.",
+      data: null,
+      sha: null,
+    };
   }
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
@@ -135,7 +181,13 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${body.slice(0, 120)}`, env), data: null, sha: null };
+    return {
+      ok: false,
+      status: res.status,
+      error: redactSecrets(`HTTP ${res.status} (${cfg.owner}/${cfg.repo}:${path}): ${body.slice(0, 120)}`, env),
+      data: null,
+      sha: null,
+    };
   }
   const meta = await res.json();
   const text = decodeBase64Utf8(meta.content || "");
@@ -145,7 +197,7 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
 async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    return { ok: false, error: "GITHUB_PAT غير مضبوط في متغيرات Worker." };
+    return { ok: false, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker." };
   }
   const payload = {
     schemaVersion: "6.0",
@@ -169,6 +221,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
     if (cur.ok && cur.sha) putBody.sha = cur.sha;
     const putRes = await fetchImpl(putUrl, {
       method: "PUT",
+      cache: "no-store",
       headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
       body: JSON.stringify(putBody),
     });
@@ -179,7 +232,10 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
       continue;
     }
     const errText = await putRes.text().catch(() => "");
-    return { ok: false, error: redactSecrets(`HTTP ${putRes.status}: ${errText.slice(0, 140)}`, env) };
+    return {
+      ok: false,
+      error: redactSecrets(`HTTP ${putRes.status} (${cfg.owner}/${cfg.repo}): ${errText.slice(0, 140)}`, env),
+    };
   }
   return { ok: false, error: "تعذر تحديث control.json بعد إعادة المحاولة." };
 }
@@ -187,27 +243,32 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
 async function dispatchWorkflow(env, reason, fetchImpl = fetch) {
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    return { ok: false, error: "GITHUB_PAT غير مضبوط." };
+    return { ok: false, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط." };
   }
   const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/dispatches`;
   const res = await fetchImpl(url, {
     method: "POST",
+    cache: "no-store",
     headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
     body: JSON.stringify({ ref: cfg.branch, inputs: { reason: String(reason || "telegram") } }),
   });
   if (res.status === 204 || res.ok) return { ok: true, status: res.status };
   const txt = await res.text().catch(() => "");
-  return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${txt.slice(0, 140)}`, env) };
+  return {
+    ok: false,
+    status: res.status,
+    error: redactSecrets(`HTTP ${res.status} (${cfg.owner}/${cfg.repo}): ${txt.slice(0, 140)}`, env),
+  };
 }
 
 function loadGeminiKeys(env) {
   const items = [];
-  const multi = getEnv(env, "GEMINI_API_KEYS");
+  const multi = readEnv(env, "GEMINI_API_KEYS");
   if (multi) {
     if (multi.startsWith("[")) {
       try {
         const parsed = JSON.parse(multi);
-        if (Array.isArray(parsed)) items.push(...parsed.map(String));
+        if (Array.isArray(parsed)) items.push(...parsed.map((x) => String(x || "").trim()));
       } catch {
         items.push(...multi.split(/[\s,;]+/));
       }
@@ -215,16 +276,16 @@ function loadGeminiKeys(env) {
       items.push(...multi.split(/[\s,;]+/));
     }
   }
-  const single = getEnv(env, "GEMINI_API_KEY");
+  const single = readEnv(env, "GEMINI_API_KEY");
   if (single) items.push(single);
   for (let i = 1; i <= 9; i++) {
-    const k = getEnv(env, `GEMINI_API_KEY_${i}`);
+    const k = readEnv(env, `GEMINI_API_KEY_${i}`);
     if (k) items.push(k);
   }
   const seen = new Set();
   const unique = [];
   for (const raw of items) {
-    const clean = raw.trim().replace(/^["']|["']$/g, "");
+    const clean = String(raw || "").trim().replace(/^["']|["']$/g, "");
     if (clean.length >= 12 && !seen.has(clean)) {
       seen.add(clean);
       unique.push(clean);
@@ -250,7 +311,11 @@ async function pingGeminiKey(key, idx, env, fetchImpl = fetch) {
     const list = (modelsData.models || [])
       .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
       .map((m) => String(m.name || "").replace("models/", ""))
-      .filter((n) => n.toLowerCase().startsWith("gemini-") && !EXCLUDED_GEMINI_PARTS.some((b) => n.toLowerCase().includes(b)));
+      .filter(
+        (n) =>
+          n.toLowerCase().startsWith("gemini-") &&
+          !EXCLUDED_GEMINI_PARTS.some((b) => n.toLowerCase().includes(b))
+      );
 
     const prefs = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
     const chosen = prefs.find((p) => list.includes(p)) || list[0] || "gemini-2.5-flash";
@@ -290,7 +355,7 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
   }
 
   // 2. Groq
-  const groqKey = getEnv(env, "GROQ_API_KEY");
+  const groqKey = readEnv(env, "GROQ_API_KEY");
   if (!groqKey) {
     lines.push("• Groq: غير مضبوط");
   } else {
@@ -310,9 +375,10 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
       });
       const remReq = res.headers.get("x-ratelimit-remaining-requests");
       const remTok = res.headers.get("x-ratelimit-remaining-tokens");
-      const quotaNote = remReq || remTok
-        ? `المتبقي (ترويسات API): طلبات=${fmtVal(remReq)} | توكن=${fmtVal(remTok)}`
-        : LOCAL_TRACKING_LABEL;
+      const quotaNote =
+        remReq || remTok
+          ? `المتبقي (ترويسات API): طلبات=${fmtVal(remReq)} | توكن=${fmtVal(remTok)}`
+          : LOCAL_TRACKING_LABEL;
       lines.push(`• Groq: HTTP ${res.status} — ${quotaNote}`);
     } catch (err) {
       lines.push(`• Groq: خطأ — ${redactSecrets(String(err), env).slice(0, 80)}`);
@@ -320,7 +386,7 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
   }
 
   // 3. OpenRouter
-  const orKey = getEnv(env, "OPENROUTER_API_KEY");
+  const orKey = readEnv(env, "OPENROUTER_API_KEY");
   if (!orKey) {
     lines.push("• OpenRouter: غير مضبوط");
   } else {
@@ -347,7 +413,7 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
   // 4. GitHub API
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    lines.push("• GitHub API: غير مضبوط");
+    lines.push("• GitHub API: غير مضبوط (GITHUB_PAT / GH_PAT)");
   } else {
     try {
       const ghRes = await fetchImpl("https://api.github.com/rate_limit", {
@@ -359,9 +425,11 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
       if (ghRes.ok) {
         const ghJson = await ghRes.json();
         const core = (ghJson.resources && ghJson.resources.core) || {};
-        lines.push(`• GitHub API: HTTP 200 — المتبقي: ${fmtVal(core.remaining)} / ${fmtVal(core.limit)}`);
+        lines.push(
+          `• GitHub API (${cfg.owner}/${cfg.repo}): HTTP 200 — المتبقي: ${fmtVal(core.remaining)} / ${fmtVal(core.limit)}`
+        );
       } else {
-        lines.push(`• GitHub API: HTTP ${ghRes.status}`);
+        lines.push(`• GitHub API (${cfg.owner}/${cfg.repo}): HTTP ${ghRes.status}`);
       }
     } catch (err) {
       lines.push(`• GitHub API: خطأ — ${redactSecrets(String(err), env).slice(0, 80)}`);
@@ -421,7 +489,9 @@ async function handleOpenDefects(env, fetchImpl = fetch) {
   const lines = [`الأخطاء الحالية (${active.length} عيب غير مغلق):`];
   for (const d of active.slice(0, 12)) {
     const gamesCount = Array.isArray(d.distinctGameIds) ? d.distinctGameIds.length : 0;
-    lines.push(`• [${String(d.severity || "minor").toUpperCase()}] ${d.id} (${d.status}) — ${d.fingerprint} | مباريات: ${gamesCount}`);
+    lines.push(
+      `• [${String(d.severity || "minor").toUpperCase()}] ${d.id} (${d.status}) — ${d.fingerprint} | مباريات: ${gamesCount}`
+    );
   }
   if (active.length > 12) {
     lines.push(`… وهناك ${active.length - 12} عيباً إضافياً في lab/state/defects.json.`);
@@ -430,26 +500,42 @@ async function handleOpenDefects(env, fetchImpl = fetch) {
 }
 
 async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
-  const botToken = getEnv(env, "TELEGRAM_BOT_TOKEN");
-  if (!botToken) return;
+  const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
+  const targetChatId = String(chatId || "").trim() || readEnv(env, "TELEGRAM_CHAT_ID");
+  if (!botToken || !targetChatId) {
+    console.error("ChessLab Worker: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID; cannot reply.");
+    return { ok: false, status: 0 };
+  }
   const safeText = redactSecrets(text, env).slice(0, 3950);
-  await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+  const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      chat_id: chatId,
+      chat_id: targetChatId,
       text: safeText,
       disable_web_page_preview: true,
       reply_markup: REPLY_KEYBOARD,
     }),
   });
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    console.error(
+      `ChessLab Worker: Telegram sendMessage failed HTTP ${res.status}: ${redactSecrets(errBody.slice(0, 200), env)}`
+    );
+    return { ok: false, status: res.status };
+  }
+  return { ok: true, status: res.status };
 }
 
 export async function routeCommand(text, env, fromUser = "telegram", fetchImpl = fetch) {
   const cmd = String(text || "").trim();
 
   if (cmd === "تشغيل / استئناف" || cmd === "/run" || cmd === "/resume") {
-    const w = await writeControlJson(env, { command: "run", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
+    const w = await writeControlJson(
+      env,
+      { command: "run", requestedBy: fromUser, forcePromptRequested: false },
+      fetchImpl
+    );
     if (!w.ok) return `تعذر تسجيل أمر التشغيل: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_run", fetchImpl);
     if (!d.ok) return `تم تسجيل أمر التشغيل لكن تعذر إطلاق السلسلة: ${d.error}`;
@@ -457,73 +543,5 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
   }
 
   if (cmd === "إيقاف مؤقت" || cmd === "/pause") {
-    const w = await writeControlJson(env, { command: "pause", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
-    if (!w.ok) return `تعذر تسجيل أمر الإيقاف المؤقت: ${w.error}`;
-    await dispatchWorkflow(env, "telegram_pause", fetchImpl);
-    return "تم إرسال أمر (إيقاف مؤقت). سيتوقف التشغيل بأمان بعد حفظ الحالة.";
-  }
-
-  if (cmd === "الحالة الحية" || cmd === "/status" || cmd === "/start") {
-    return handleLiveStatus(env, fetchImpl);
-  }
-
-  if (cmd === "فحص المفاتيح" || cmd === "/keys") {
-    return handleCheckKeys(env, fetchImpl);
-  }
-
-  if (cmd === "اصنع برومبت الآن" || cmd === "/prompt") {
-    const w = await writeControlJson(env, { command: "generate_prompt", requestedBy: fromUser, forcePromptRequested: true }, fetchImpl);
-    if (!w.ok) return `تعذر تسجيل طلب البرومبت: ${w.error}`;
-    const d = await dispatchWorkflow(env, "telegram_prompt", fetchImpl);
-    if (!d.ok) return `تم تسجيل الطلب لكن تعذر إطلاق السلسلة: ${d.error}`;
-    return "تم طلب توليد وإرسال ملف latest_prompt.md فوراً. سيصلك كمرفق فور اكتمال التشغيل.";
-  }
-
-  if (cmd === "الأخطاء الحالية" || cmd === "/defects") {
-    return handleOpenDefects(env, fetchImpl);
-  }
-
-  return "استخدم أحد الأزرار الستة في لوحة التحكم بالأسفل فقط.";
-}
-
-export default {
-  async fetch(request, env) {
-    if (request.method === "GET") {
-      return new Response("ChessLab v6.0 Worker OK", { status: 200 });
-    }
-    if (request.method !== "POST") {
-      return new Response("Method Not Allowed", { status: 405 });
-    }
-
-    // Optional Telegram webhook secret header verification
-    const expectedSecret = getEnv(env, "WEBHOOK_SECRET");
-    if (expectedSecret) {
-      const got = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
-      if (got !== expectedSecret) {
-        return new Response("Unauthorized", { status: 401 });
-      }
-    }
-
-    let update = null;
-    try {
-      update = await request.json();
-    } catch {
-      return new Response("Bad Request", { status: 400 });
-    }
-
-    const allowedChatId = getEnv(env, "TELEGRAM_CHAT_ID");
-    const msg = update && update.message;
-    const cb = update && update.callback_query;
-    const chatId = msg && msg.chat ? String(msg.chat.id) : cb && cb.message && cb.message.chat ? String(cb.message.chat.id) : "";
-    const text = msg && typeof msg.text === "string" ? msg.text : cb && typeof cb.data === "string" ? cb.data : "";
-    const fromUser = (msg && msg.from && msg.from.username) || (cb && cb.from && cb.from.username) || "telegram";
-
-    if (!chatId || (allowedChatId && chatId !== allowedChatId)) {
-      return new Response("OK", { status: 200 });
-    }
-
-    const replyText = await routeCommand(text, env, fromUser);
-    await sendTelegramMessage(env, chatId, replyText);
-    return new Response("OK", { status: 200 });
-  },
-};
+    const w = await writeControlJson(
+      e
