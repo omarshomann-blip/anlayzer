@@ -1,7 +1,7 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 510,
-  "updatedUtc": "2026-12-24T18:44:58Z",
+  "scriptRev": 530,
+  "updatedUtc": "2026-12-25T06:00:23Z",
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
   "approvedSuiteModes": [
     "test_telegram",
@@ -13,17 +13,28 @@
     "factory_run",
     "observer_run",
     "auto_loop_once",
+    "continuous_batch",
     "holdout_verify",
     "full_pipeline"
   ],
   "autoLoopEnabled": false,
+  "continuousEnabled": false,
+  "continuousMode": false,
   "paused": false,
   "emergencyStop": false,
-  "queueCount": 27,
+  "hourlyAuditVerdict": "UNKNOWN",
+  "unifiedPoolCount": 96,
+  "queueCount": 42,
   "learningLogCount": 1,
   "latestDigestStatus": "OK",
   "latestCvcDecision": "NONE",
   "latestCvcRound": 0,
+  "currentBatch": {
+    "status": "idle",
+    "completedInBatch": 0,
+    "batchSize": 10,
+    "totalSessionGames": 0
+  },
   "quotaSummary": {
     "gemini": "unknown",
     "groq": "unknown",
@@ -35,19 +46,19 @@
       "phase": 1,
       "title": "السلامة والتليجرام والمرجع",
       "status": "ready",
-      "summary": "Anchor 83 موثّق (97a68e3d24…)"
+      "summary": "المرجع الموثّق جاهز (97a68e3d24…)"
     },
     {
       "phase": 2,
-      "title": "holdout الأعمى والقضاة",
+      "title": "التحقق المعزول والقضاة",
       "status": "ready",
       "summary": "معزول برمجياً مع 24 فحصاً و3 قضاة"
     },
     {
       "phase": 3,
-      "title": "مصنع المباريات المجدول",
+      "title": "مخزن المباريات الموحّد والمصنع",
       "status": "ready",
-      "summary": "حجم الطابور: 27 مباراة"
+      "summary": "مخزن المباريات الموحّد: 96 مباراة"
     },
     {
       "phase": 4,
@@ -57,7 +68,7 @@
     },
     {
       "phase": 5,
-      "title": "البطل ضد المنافس",
+      "title": "التشغيل المستمر والتطور الذاتي",
       "status": "paused",
       "summary": "NONE"
     }

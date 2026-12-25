@@ -1,8 +1,8 @@
 {
   "schemaVersion": "5.0",
-  "scriptRev": 510,
-  "count": 27,
-  "updatedUtc": "2026-12-24T18:44:58Z",
+  "scriptRev": 530,
+  "count": 42,
+  "updatedUtc": "2026-12-25T06:00:23Z",
   "games": [
     {
       "id": "fac_604613728a0b",
@@ -246,6 +246,141 @@
       "pgnSha256": "0c8491788bee734b7df82d3197082570b5e8b67245d1634e3e5be07ed79b2608",
       "addedUtc": "2026-12-24T18:44:58Z",
       "pgn": "[Event \"rated classical game\"]\n[Site \"https://lichess.org/game/J4AU0Ya6\"]\n[Date \"2026.12.24\"]\n[Round \"-\"]\n[White \"Nikolayzoro\"]\n[Black \"Chess777Winner\"]\n[Result \"*\"]\n[GameId \"J4AU0Ya6\"]\n[UTCDate \"2026.12.24\"]\n[UTCTime \"18:42:18\"]\n[WhiteElo \"1890\"]\n[BlackElo \"1941\"]\n[Variant \"Standard\"]\n[TimeControl \"1800+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. Bf4 d5 3. e3 e6 4. Bd3 Bd6 5. Bg3 O-O 6. c3 b6 7. Nf3 Ba6 8. Ne5\nBxd3 9. Qxd3 Ne4 10. Nd2 *"
+    },
+    {
+      "id": "fac_2eaf03d96769",
+      "source": "lichess_tv_bot",
+      "category": "افتتاح",
+      "plies": 12,
+      "pgnSha256": "2eaf03d967691b0f608ad5673f73a61a728ba0fca16c131b6096d5aadbb2ebdd",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated rapid game\"]\n[Site \"https://lichess.org/game/PG7uPIfg\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"maiamcts\"]\n[Black \"MudskipperBot\"]\n[Result \"*\"]\n[GameId \"PG7uPIfg\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"06:00:09\"]\n[WhiteElo \"2381\"]\n[BlackElo \"2559\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"900+10\"]\n[Termination \"Unterminated\"]\n\n1. e4 c5 2. Nf3 d6 3. Bb5+ Nc6 4. O-O Bd7 5. Re1 Nf6 6. c3 a6 *"
+    },
+    {
+      "id": "fac_2b6f4d8d4668",
+      "source": "lichess_tv_bot",
+      "category": "نهاية",
+      "plies": 93,
+      "pgnSha256": "2b6f4d8d466821f594ef1473eda0ef351641a157e4147b968527ed4bb66018e6",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated bullet game\"]\n[Site \"https://lichess.org/game/0lS0t7SL\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"Alehkine_cat\"]\n[Black \"CanopyChess\"]\n[Result \"1/2-1/2\"]\n[GameId \"0lS0t7SL\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:47\"]\n[WhiteElo \"3088\"]\n[BlackElo \"3022\"]\n[WhiteRatingDiff \"-2\"]\n[BlackRatingDiff \"+1\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"30+0\"]\n[Termination \"Normal\"]\n\n1. d4 Nf6 2. c4 c6 3. Nf3 d5 4. Nc3 e6 5. Bg5 h6 6. Bh4 dxc4 7. e4 g5 8. Bg3 b5\n9. h4 g4 10. Ne5 Nbd7 11. Be2 Bb7 12. O-O Rg8 13. Nxg4 b4 14. Na4 Nxe4 15. Bxc4\nh5 16. Ne3 Qf6 17. Qxh5 Qh6 18. Qf3 Nd2 19. Qe2 Nxf1 20. Rxf1 Be7 21. d5 cxd5\n22. Bb5 Rd8 23. Ng4 Qh8 24. Qf3 Qg7 25. Ne5 Ba6 26. Bxd7+ Rxd7 27. Rc1 Rd8 28.\nRc7 Qf6 29. Rxe7+ Qxe7 30. Nc6 Qf8 31. Nxd8 Kxd8 32. Be5 Ke8 33. Qf4 f6 34.\nBxf6 Rg6 35. Qb8+ Kf7 36. Qxa7+ Kxf6 37. Qxa6 Rg4 38. g3 Rc4 39. Qb6 Kf7 40.\nQe3 Qe7 41. b3 Rc2 42. Qh6 Rxa2 43. Qh7+ Kf8 44. Qh8+ Kf7 45. Qh7+ Kf6 46. Qh6+\nKf7 47. Qh7+ 1/2-1/2"
+    },
+    {
+      "id": "fac_6ef714bf8ecb",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 22,
+      "pgnSha256": "6ef714bf8ecb35402b8b0f50c53639d91aeeaa7782b893233759f8f291eb041a",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/RXO9dYvA\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"Alieknek\"]\n[Black \"Ferrite\"]\n[Result \"*\"]\n[GameId \"RXO9dYvA\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:41\"]\n[WhiteElo \"2922\"]\n[BlackElo \"2903\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"300+1\"]\n[Termination \"Unterminated\"]\n\n1. e4 c5 2. Nf3 d6 3. Nc3 Nf6 4. d4 cxd4 5. Nxd4 a6 6. h3 e5 7. Nb3 Be6 8. Be3\nBe7 9. f4 exf4 10. Bxf4 Nc6 11. Qe2 Nd7 *"
+    },
+    {
+      "id": "fac_cbcab2376479",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 21,
+      "pgnSha256": "cbcab2376479c1580a69552c4e19ae60d7739d9b7cbe8625c278a4010f3c8739",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated bullet game\"]\n[Site \"https://lichess.org/game/AH3o2I49\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"VezirBOT\"]\n[Black \"odonata-bot\"]\n[Result \"*\"]\n[GameId \"AH3o2I49\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:38\"]\n[WhiteElo \"2943\"]\n[BlackElo \"2752\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"120+1\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 4. e3 O-O 5. Bd3 d5 6. Nf3 c5 7. cxd5 exd5 8.\ndxc5 Nbd7 9. Bd2 Nxc5 10. Be2 Ne6 11. Qb3 *"
+    },
+    {
+      "id": "fac_00900a3c1b09",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 43,
+      "pgnSha256": "00900a3c1b09eb8eb34f81515aab540fedb0dfee51c422e90591955745cc9bf9",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"casual blitz game\"]\n[Site \"https://lichess.org/game/ghbuTYW4\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"WorstFish\"]\n[Black \"BorZuzek123\"]\n[Result \"*\"]\n[GameId \"ghbuTYW4\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:33\"]\n[WhiteElo \"1500\"]\n[BlackElo \"2503\"]\n[WhiteTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"180+2\"]\n[Termination \"Unterminated\"]\n\n1. g4 e5 2. f4 d5 3. Na3 Bxg4 4. Rb1 Bxe2 5. Kf2 Bxd1 6. h3 e4 7. Bg2 Bxa3 8.\nd3 Bf3 9. c4 Bxg2 10. Ke1 Bxh1 11. Kd2 Bc5 12. Nf3 Bg1 13. Ke2 Bxf3+ 14. Kf1\nBe3 15. Ke1 Bxc1 16. d4 c6 17. c5 f5 18. a4 Bd1 19. Kf2 Bc2 20. a5 Bxb1 21. b4\na6 22. Kg1 *"
+    },
+    {
+      "id": "fac_7cc22f7d7ace",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 41,
+      "pgnSha256": "7cc22f7d7acebec8a339fa2ebe45a17740ecd563a9724e30ec47e9b845ad0f56",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"casual bullet game\"]\n[Site \"https://lichess.org/game/hektQd2Q\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"Vertex-Bot\"]\n[Black \"Stronggoliath\"]\n[Result \"*\"]\n[GameId \"hektQd2Q\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:10\"]\n[WhiteElo \"2010\"]\n[BlackElo \"2139\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"60+2\"]\n[Termination \"Unterminated\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e5 6. Bb5+ Bd7 7. Bxd7+ Nbxd7\n8. Nf5 Qb6 9. O-O Rc8 10. Qf3 g6 11. Ne3 Bg7 12. Ned5 Nxd5 13. Nxd5 Qa6 14. Be3\nQb5 15. Rfc1 Qxb2 16. Rcb1 Qxc2 17. Rc1 Qc6 18. Rxc6 bxc6 19. Rc1 Nc5 20. Nf6+\nKe7 21. Bxc5 *"
+    },
+    {
+      "id": "fac_cc3f48fff114",
+      "source": "lichess_tv_bot",
+      "category": "تكتيك",
+      "plies": 42,
+      "pgnSha256": "cc3f48fff11423ebc3e4908ba3d1fc07394280598ca77441c47cb4920a1a4151",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated bullet game\"]\n[Site \"https://lichess.org/game/z3sF3DEC\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"pi0w\"]\n[Black \"babysharkdoodoodoo\"]\n[Result \"*\"]\n[GameId \"z3sF3DEC\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:59:07\"]\n[WhiteElo \"2078\"]\n[BlackElo \"2253\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"60+1\"]\n[Termination \"Unterminated\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nf3 Ng4 8. Bg5\nQb6 9. Qd2 Be6 10. h3 Nf6 11. Bxf6 gxf6 12. O-O-O Nc6 13. Nd5 Bxd5 14. exd5 Ne7\n15. Bc4 Bg7 16. Rhe1 O-O 17. Qe2 Rac8 18. Bb3 Ng6 19. g3 f5 20. Kb1 e4 21. Nd2\nRfe8 *"
+    },
+    {
+      "id": "fac_4dcb558deaf9",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 22,
+      "pgnSha256": "4dcb558deaf9e3548a85eb9a37c608b4703e83edb6e7879a5cca8358b1096785",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/oCRO2O1N\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"baby_eubos\"]\n[Black \"SuperCloak\"]\n[Result \"*\"]\n[GameId \"oCRO2O1N\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:50\"]\n[WhiteElo \"1701\"]\n[BlackElo \"2565\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"180+2\"]\n[Termination \"Unterminated\"]\n\n1. g3 d5 2. Nf3 Nf6 3. Bg2 c5 4. O-O e6 5. d4 cxd4 6. Nxd4 e5 7. Nb3 Be6 8. e4\nBe7 9. exd5 Bxd5 10. Bxd5 Qxd5 11. Qe2 O-O *"
+    },
+    {
+      "id": "fac_cfd068811669",
+      "source": "lichess_tv_bot",
+      "category": "افتتاح",
+      "plies": 12,
+      "pgnSha256": "cfd06881166970239efdecd8bb28586810ee18df29dc41c33b980320007a2f06",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated rapid game\"]\n[Site \"https://lichess.org/game/zVvd3mEN\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"CSchessmsx\"]\n[Black \"Quirkafleeg-ZX128K\"]\n[Result \"*\"]\n[GameId \"zVvd3mEN\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:49\"]\n[WhiteElo \"1908\"]\n[BlackElo \"1908\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"600+2\"]\n[Termination \"Unterminated\"]\n\n1. e4 g6 2. d4 f5 3. exf5 d5 4. fxg6 hxg6 5. Bd3 Bf5 6. Nf3 Nc6 *"
+    },
+    {
+      "id": "fac_4bf12a8535c7",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 26,
+      "pgnSha256": "4bf12a8535c7f8f988f0be6af479baa0f370382a0d4abfabf4c7fe203170a874",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/BKdGwgO2\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"luminexbot\"]\n[Black \"OrigoBot\"]\n[Result \"*\"]\n[GameId \"BKdGwgO2\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:47\"]\n[WhiteElo \"2954\"]\n[BlackElo \"2882\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"300+2\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. c4 e6 3. Nf3 d5 4. g3 Bb4+ 5. Bd2 Be7 6. Qc2 O-O 7. Bg2 c6 8. O-O\nb6 9. Nc3 Ba6 10. cxd5 cxd5 11. Ne5 Bb7 12. Nb5 Nbd7 13. Nc6 Bxc6 *"
+    },
+    {
+      "id": "fac_db5017c9b68e",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 24,
+      "pgnSha256": "db5017c9b68efec04fc078c9d099ff63124331ee3572ae4c416651031794d779",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/FzC6xHi8\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"RookRusty\"]\n[Black \"AnoshaBot\"]\n[Result \"*\"]\n[GameId \"FzC6xHi8\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:15\"]\n[WhiteElo \"2551\"]\n[BlackElo \"2479\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"180+1\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. O-O Nxe4 5. d4 exd4 6. Re1 f5 7. Ng5 d5 8. f3\nBe7 9. fxe4 fxe4 10. Qh5+ g6 11. Qh6 Bf8 12. Bxc6+ bxc6 *"
+    },
+    {
+      "id": "fac_93911e987e89",
+      "source": "lichess_tv_bot",
+      "category": "افتتاح",
+      "plies": 22,
+      "pgnSha256": "93911e987e89530aa6cfbf3a9a7eeb20a94ab2ec7591dbb036403a20d7719909",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/JWBKATZh\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"guitarfish-engine\"]\n[Black \"LunaEngineChess\"]\n[Result \"*\"]\n[GameId \"JWBKATZh\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:01\"]\n[WhiteElo \"2635\"]\n[BlackElo \"2658\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"300+2\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. c4 e6 3. Nf3 d5 4. g3 Bb4+ 5. Bd2 Be7 6. Bg2 O-O 7. O-O c6 8. Qc2\nb6 9. Ne5 Nfd7 10. Nd3 Nf6 11. Rc1 Bb7 *"
+    },
+    {
+      "id": "fac_a1fbf0553451",
+      "source": "lichess_tv_bot",
+      "category": "تضحية",
+      "plies": 23,
+      "pgnSha256": "a1fbf05534511f081cd6aada25c31fb9bcf0433756076332a0cce8f84471ba63",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"casual blitz game\"]\n[Site \"https://lichess.org/game/y7DxMpYn\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"morabandbot\"]\n[Black \"fractionBOT\"]\n[Result \"*\"]\n[GameId \"y7DxMpYn\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:57:23\"]\n[WhiteElo \"2202\"]\n[BlackElo \"2063\"]\n[WhiteTitle \"BOT\"]\n[BlackTitle \"BOT\"]\n[Variant \"Standard\"]\n[TimeControl \"180+1\"]\n[Termination \"Unterminated\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 4. d3 Bd6 5. Nbd2 a6 6. Bxc6 dxc6 7. d4 Qe7 8.\ndxe5 Bxe5 9. h3 Bf4 10. O-O O-O 11. Re1 h6 12. e5 *"
+    },
+    {
+      "id": "fac_fdaa799fb0b7",
+      "source": "lichess_tv_blitz",
+      "category": "تضحية",
+      "plies": 36,
+      "pgnSha256": "fdaa799fb0b7b4da5bd05674efa6dc03cc3cc458fc581c7088f9649350673a58",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/1KyFESYg\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"AlwaysLookingForMore\"]\n[Black \"Zenith_Shift\"]\n[Result \"*\"]\n[GameId \"1KyFESYg\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:24\"]\n[WhiteElo \"2704\"]\n[BlackElo \"2668\"]\n[Variant \"Standard\"]\n[TimeControl \"180+0\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. c4 g6 3. Nf3 Bg7 4. g3 O-O 5. Bg2 d6 6. O-O c5 7. Nc3 Nc6 8. d5\nNa5 9. Nd2 e6 10. b3 Nxd5 11. cxd5 Bxc3 12. Rb1 Bg7 13. Ne4 e5 14. Bg5 f6 15.\nBd2 f5 16. Ng5 Re8 17. Ne6 Bxe6 18. dxe6 Nc6 *"
+    },
+    {
+      "id": "fac_d2fb42a50b87",
+      "source": "lichess_tv_blitz",
+      "category": "تكتيك",
+      "plies": 39,
+      "pgnSha256": "d2fb42a50b87f6791d7084e14c86e549649f44e21cfb510e291d2a1a7c0c66bf",
+      "addedUtc": "2026-12-25T06:00:23Z",
+      "pgn": "[Event \"rated blitz game\"]\n[Site \"https://lichess.org/game/L8huj3RP\"]\n[Date \"2026.12.25\"]\n[Round \"-\"]\n[White \"thebulb\"]\n[Black \"trm543k\"]\n[Result \"*\"]\n[GameId \"L8huj3RP\"]\n[UTCDate \"2026.12.25\"]\n[UTCTime \"05:58:09\"]\n[WhiteElo \"2572\"]\n[BlackElo \"2616\"]\n[WhiteTitle \"FM\"]\n[Variant \"Standard\"]\n[TimeControl \"180+2\"]\n[Termination \"Unterminated\"]\n\n1. d4 Nf6 2. c4 g6 3. Nf3 Bg7 4. g3 O-O 5. Bg2 d6 6. Nc3 Nbd7 7. O-O e5 8. Qc2\nRe8 9. Rd1 c6 10. e4 exd4 11. Nxd4 Qe7 12. Bf4 Ne5 13. b3 Nfd7 14. h3 Nc5 15.\nBe3 h5 16. f4 Ned7 17. Re1 Qd8 18. Rad1 Qa5 19. Bf2 Na6 20. Nde2 *"
     }
   ]
 }
