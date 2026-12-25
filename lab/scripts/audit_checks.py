@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-24 deterministic integrity, invariant, and schema 5.0 audit checks (scriptRev = 520).
-Produces expectationFlags and structured pass/fail check records for judges.py.
+Deterministic + semantic integrity, invariant, and schema 5.0 audit checks (scriptRev = 531).
+Includes C01..C24 core checks plus semantic quality checks C25..C27:
+  - C25: reject identical repeated keyMoves[].label across all key moves
+  - C26: detect uncapped cpLoss spikes collapsing real-game CAPS below floor despite few mistakes
+  - C27: verify tuned_params.json was actively loaded and recorded inside digest.json
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / "lab" / "config" / "lab_config.json"
+DEFAULT_EDGE_IDS = frozenset({"fools_mate_edge", "scholars_mate_trap", "threefold_repetition_draw"})
 
 
 def _load_json(path: Path) -> Optional[Dict[str, Any]]:
@@ -46,6 +50,46 @@ def verify_anchor_sha(root: Path = REPO_ROOT) -> Tuple[bool, str, str]:
     return actual == expected, actual, expected
 
 
+def _check_key_move_labels_diverse(games: List[Dict[str, Any]]) -> Tuple[bool, str]:
+    labels: List[str] = []
+    for g in games:
+        if not isinstance(g, dict):
+            continue
+        for km in (g.get("keyMoves") or []):
+            if isinstance(km, dict):
+                lbl = str(km.get("label") or "").strip()
+                if lbl:
+                    labels.append(lbl)
+    if len(labels) < 3:
+        return True, f"labels={len(labels)}"
+    uniq = set(labels)
+    if len(uniq) == 1:
+        return False, f"repeated_label:{next(iter(uniq))[:40]} (n={len(labels)})"
+    return True, f"unique={len(uniq)}/{len(labels)}"
+
+
+def _check_real_games_caps_collapse(games: List[Dict[str, Any]], floor: float = 35.0) -> Tuple[bool, str]:
+    suspects: List[str] = []
+    for g in games:
+        if not isinstance(g, dict) or g.get("error"):
+            continue
+        gid = str(g.get("id") or "")
+        plies = int(g.get("plies") or 0)
+        if gid in DEFAULT_EDGE_IDS or plies <= 8:
+            continue
+        caps = g.get("caps")
+        if caps is None:
+            continue
+        caps_val = float(caps)
+        blunders = int(g.get("blunders") or 0)
+        mistakes = int(g.get("mistakes") or 0)
+        if caps_val < floor and (blunders + mistakes) <= 2:
+            suspects.append(f"{gid}:caps={caps_val}")
+    if suspects:
+        return False, ",".join(suspects[:3])
+    return True, f"floor={floor}"
+
+
 def run_24_audit_checks(
     digest: Dict[str, Any],
     config: Optional[Dict[str, Any]] = None,
@@ -68,6 +112,7 @@ def run_24_audit_checks(
     expected_games = int(digest.get("expectedGames") or 0)
     completed_games = int(digest.get("completedGames") or 0)
     max_horizon_ratio = float(cls_cfg.get("maxHorizonProtectedRatio", 0.12))
+    caps_floor_warn = float(cls_cfg.get("realGameCapsFloorWarn", 35.0))
     max_digest_bytes = int(pack_cfg.get("maxDigestBytes", 65536))
     horizon_ratio = float(metrics.get("horizonProtectedRatio") or 0.0)
     raw_bytes = len(json.dumps(digest, ensure_ascii=False).encode("utf-8"))
@@ -102,10 +147,20 @@ def run_24_audit_checks(
     add("C23_GAMES_SUMMARY_VALID", "سلامة قائمة gamesSummary", isinstance(games, list) and len(games) == completed_games, f"len={len(games)}")
     add("C24_CONTENT_SHA_PRESENT", "وجود بصمة محتوى SHA-256", isinstance(digest.get("contentSha256"), str) and len(str(digest.get("contentSha256"))) == 64)
 
+    # Semantic quality checks (rev 531)
+    lbl_ok, lbl_detail = _check_key_move_labels_diverse(games)
+    add("C25_KEY_MOVES_LABELS_DIVERSE", "تنوع أوصاف النقلات الحاسمة (منع التكرار الثابت)", lbl_ok, lbl_detail)
+    caps_ok, caps_detail = _check_real_games_caps_collapse(games, floor=caps_floor_warn)
+    add("C26_NO_UNCAPPED_CAPS_COLLAPSE", "سلامة سقف cpLoss (منع انهيار CAPS للمباريات الحقيقية)", caps_ok, caps_detail)
+    tp_used = digest.get("tunedParamsUsed")
+    tp_ok = isinstance(tp_used, dict) and tp_used.get("loadedFromFile") is True and isinstance(tp_used.get("values"), dict)
+    add("C27_TUNED_PARAMS_RECORDED", "تسجيل قيم tuned_params.json الفعلية داخل digest", tp_ok, "loaded" if tp_ok else "missing")
+
+    total_count = len(checks)
     passed_count = sum(1 for c in checks if c["passed"])
-    all_passed = passed_count == 24
+    all_passed = passed_count == total_count
     return {
-        "totalCount": 24,
+        "totalCount": total_count,
         "passedCount": passed_count,
         "allPassed": all_passed,
         "anchorOk": anchor_ok,
@@ -119,12 +174,17 @@ def run_24_audit_checks(
             "isolationValid": all(c["passed"] for c in checks if c["id"] in ("C08_NO_CLOUD_EVAL", "C09_NO_TABLEBASE", "C10_HASH_CLEARED", "C11_FIXED_NODE_BUDGET")),
             "allowedMateConsistent": int(digest.get("allowedMateDowngrades") or 0) == 0,
             "horizonProtectedHealthy": horizon_ratio <= max_horizon_ratio,
+            "semanticLabelsDiverse": lbl_ok,
+            "capsSpikeFree": caps_ok,
+            "tunedParamsRecorded": tp_ok,
         },
     }
 
 
 def main() -> int:
-    in_path = Path(os.environ.get("AUDIT_DIGEST_PATH", str(REPO_ROOT / "lab" / "state" / "latest_digest.json")))
+    in_path = Path(os.environ.get("AUDIT_DIGEST_PATH", str(REPO_ROOT / "lab" / "state" / "digest.json")))
+    if not in_path.is_file():
+        in_path = REPO_ROOT / "lab" / "state" / "latest_digest.json"
     out_path = os.environ.get("AUDIT_OUTPUT_PATH", "").strip()
     digest = _load_json(in_path)
     if not digest:
@@ -135,7 +195,7 @@ def main() -> int:
         op = Path(out_path)
         op.parent.mkdir(parents=True, exist_ok=True)
         op.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"AUDIT_SUMMARY: passed={result['passedCount']}/24 allPassed={result['allPassed']} anchorOk={result['anchorOk']}")
+    print(f"AUDIT_SUMMARY: passed={result['passedCount']}/{result['totalCount']} allPassed={result['allPassed']} anchorOk={result['anchorOk']}")
     return 0 if result["allPassed"] else 1
 
 
