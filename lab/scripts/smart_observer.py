@@ -21,7 +21,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from state_guard import get_frozen_defect_ids
-DIGEST_FILE = REPO_ROOT / "lab" / "state" / "latest_digest.json"
+DIGEST_FILE = (REPO_ROOT / "lab" / "state" / "digest.json") if (REPO_ROOT / "lab" / "state" / "digest.json").is_file() else (REPO_ROOT / "lab" / "state" / "latest_digest.json")
 LEARNING_LOG_FILE = REPO_ROOT / "lab" / "state" / "learning_log.jsonl"
 HYPOTHESIS_FILE = REPO_ROOT / "lab" / "state" / "hypothesis.json"
 CONFIG_FILE = REPO_ROOT / "lab" / "config" / "lab_config.json"
@@ -206,7 +206,7 @@ def build_hypothesis(
 
     return {
         "schemaVersion": "5.0",
-        "scriptRev": 520,
+        "scriptRev": 530,
         "timestampUtc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fitnessBaseline": judges_report.get("fitnessScore") if isinstance(judges_report, dict) else None,
         "topDefects": top3,
