@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "6.0",
+  "scriptRev": 600,
+  "status": "PAUSED_MANUAL",
+  "statusReason": "التهيئة الأولية لـ ChessLab v6.0 (rev 600) — بانتظار أول تشغيل يدوي عبر تليجرام أو GitHub Actions.",
+  "commitSha": null,
+  "analyzerHash": null,
+  "lockedCommitSha": null,
+  "lockedAnalyzerHash": null,
+  "lockedAtUtc": null,
+  "updateCycle": 0,
+  "gamesSinceLastPrompt": {
+    "total": 0,
+    "chesscom": 0,
+    "lichess": 0,
+    "stockfish": 0,
+    "edgeCase": 0
+  },
+  "totalGamesAllTime": 0,
+  "currentGame": null,
+  "lastGame": null,
+  "openDefectsCount": {
+    "blocker": 0,
+    "significant": 0,
+    "minor": 0
+  },
+  "lastPromptSent": null,
+  "apiHealth": {
+    "gemini": {
+      "configuredCount": null,
+      "okCount": null,
+      "keys": [],
+      "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
+      "lastCheckedUtc": null
+    },
+    "groq": {
+      "configured": null,
+      "httpStatus": null,
+      "model": null,
+      "remainingRequests": null,
+      "remainingTokens": null,
+      "quotaSource": "لم يُقَس بعد",
+      "lastCheckedUtc": null
+    },
+    "openrouter": {
+      "configured": null,
+      "httpStatus": null,
+      "model": null,
+      "creditsRemaining": null,
+      "quotaSource": "لم يُقَس بعد",
+      "lastCheckedUtc": null
+    },
+    "github": {
+      "configured": null,
+      "httpStatus": null,
+      "remaining": null,
+      "limit": null,
+      "resetUtc": null,
+      "quotaSource": "لم يُقَس بعد",
+      "lastCheckedUtc": null
+    }
+  },
+  "lastError": null,
+  "lastUpdatedUtc": null,
+  "lastUpdatedCairo": null
+}
