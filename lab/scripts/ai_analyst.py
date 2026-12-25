@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Internal AI Report Analyst for ChessLab v5.0 (scriptRev = 520).
+Internal AI Report Analyst for ChessLab v5.0 (scriptRev = 530).
 - Augments (NEVER replaces) raw numeric reports with a compact Arabic summary (<= 5 lines).
 - Uses Groq -> OpenRouter -> Gemini order via api_quota_tracker (live model discovery + 24h cache).
 - NEVER hides real provider failures behind a vague message; always appends exact HTTP codes & snippets.
