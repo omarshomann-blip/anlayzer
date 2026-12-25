@@ -34,7 +34,7 @@ from judges import find_protected_violations
 from smart_observer import SecurityError, assert_not_holdout
 from state_guard import can_auto_merge, record_defect_attempt, safe_read_json, safe_write_json
 
-SCRIPT_REV = 531
+SCRIPT_REV = 532
 SCHEMA_VERSION = "5.0"
 MAX_PATCH_FILES = 2
 MAX_PATCH_LINES = 120
