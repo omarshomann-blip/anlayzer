@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Match Factory (Phase 3, rev 520)
+name: ChessLab v5.0 Match Factory (Phase 3, rev 530)
 
 on:
   schedule:
@@ -74,7 +74,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/pool/unified_games.jsonl lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json lab/state/status_manifest.json || true
           if ! git diff --cached --quiet; then
-            git commit -m "chore(factory): enqueue validated PGN matches (v5.0 rev 520) [skip ci]"
+            git commit -m "chore(factory): enqueue validated PGN matches (v5.0 rev 530) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
