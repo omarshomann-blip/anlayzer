@@ -33,7 +33,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from state_guard import safe_read_json, safe_write_json
 
-SCRIPT_REV = 530
+SCRIPT_REV = 531
 SCHEMA_VERSION = "5.0"
 
 POOL_FILE = REPO_ROOT / "lab" / "pool" / "unified_games.jsonl"
