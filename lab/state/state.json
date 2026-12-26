@@ -2,13 +2,13 @@
   "schemaVersion": "6.0",
   "scriptRev": 600,
   "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت P-002-20261226: تصعيد لتكرار 5 عيب significant في مباراتين مختلفتين أو أكثر",
-  "commitSha": "dead1cf2bdbdf0ae59484c0f05bac1603a61b022",
-  "analyzerHash": "8525dec814f6b57be62854316c935079d241fd71a9079e620dfe91243e85a166",
-  "lockedCommitSha": "dead1cf2bdbdf0ae59484c0f05bac1603a61b022",
-  "lockedAnalyzerHash": "8525dec814f6b57be62854316c935079d241fd71a9079e620dfe91243e85a166",
-  "lockedAtUtc": "2026-12-26T14:26:14Z",
-  "updateCycle": 2,
+  "statusReason": "تم إصدار البرومبت P-003-20261226: تصعيد لتكرار 3 عيب significant في مباراتين مختلفتين أو أكثر",
+  "commitSha": "5fc4dc57aa31b04687bec1addd6547ca5e5fecdc",
+  "analyzerHash": "3231bb04e9f4b20bf085e6ce8cc5c68395627333f51b3704c48d2947ddccb1dd",
+  "lockedCommitSha": "5fc4dc57aa31b04687bec1addd6547ca5e5fecdc",
+  "lockedAnalyzerHash": "3231bb04e9f4b20bf085e6ce8cc5c68395627333f51b3704c48d2947ddccb1dd",
+  "lockedAtUtc": "2026-12-26T15:16:57Z",
+  "updateCycle": 3,
   "gamesSinceLastPrompt": {
     "total": 0,
     "chesscom": 0,
@@ -16,36 +16,36 @@
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 4,
+  "totalGamesAllTime": 5,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_500v2200_04b0bc03a4",
-    "source": "stockfish",
-    "rating": 1350,
-    "timeControl": "local_engine",
-    "category": "sparring_500v2200",
-    "plies": 84,
-    "durationSec": 528.01,
+    "id": "cc_188808940538",
+    "source": "chesscom",
+    "rating": 3417,
+    "timeControl": "bullet",
+    "category": "online_real",
+    "plies": 126,
+    "durationSec": 675.27,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 86.57,
-    "newDefectsCount": 3,
-    "geminiVerdict": "UNAVAILABLE",
-    "groqVerdict": "UNAVAILABLE",
-    "openrouterVerdict": "UNAVAILABLE"
+    "oracleCaps": 79.41,
+    "newDefectsCount": 2,
+    "geminiVerdict": "UNAVAILABLE(timeout)",
+    "groqVerdict": "UNAVAILABLE(404)",
+    "openrouterVerdict": "UNAVAILABLE(404)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 9,
+    "significant": 11,
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "P-002-20261226",
-    "sentAtUtc": "2026-12-26T14:26:14Z",
-    "defectsCount": 9,
-    "reason": "تصعيد لتكرار 5 عيب significant في مباراتين مختلفتين أو أكثر"
+    "id": "P-003-20261226",
+    "sentAtUtc": "2026-12-26T15:16:57Z",
+    "defectsCount": 5,
+    "reason": "تصعيد لتكرار 3 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -54,9 +54,9 @@
       "keys": [
         {
           "id": "k1",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k2",
@@ -84,13 +84,14 @@
         },
         {
           "id": "k6",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T14:24:30Z"
+      "lastCheckedUtc": "2026-12-26T15:14:26Z",
+      "unavailableReason": "timeout"
     },
     "groq": {
       "configured": true,
@@ -99,7 +100,9 @@
       "remainingRequests": null,
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T14:24:28Z"
+      "errorSnippet": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it",
+      "lastCheckedUtc": "2026-12-26T15:14:26Z",
+      "unavailableReason": "404"
     },
     "openrouter": {
       "configured": true,
@@ -107,19 +110,21 @@
       "model": "google/gemma-3-27b-it:free",
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T14:24:30Z"
+      "errorSnippet": "{\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now - use thi",
+      "lastCheckedUtc": "2026-12-26T15:14:26Z",
+      "unavailableReason": "404"
     },
     "github": {
       "configured": true,
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798298240,
+      "resetUtc": 1798301141,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-26T14:17:19Z"
+      "lastCheckedUtc": "2026-12-26T15:05:25Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T14:26:14Z",
-  "lastUpdatedCairo": "2026-12-26 16:26:14 EET"
+  "lastUpdatedUtc": "2026-12-26T15:16:58Z",
+  "lastUpdatedCairo": "2026-12-26 17:16:58 EET"
 }
