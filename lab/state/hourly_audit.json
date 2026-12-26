@@ -2,13 +2,13 @@
   "schemaVersion": "5.0",
   "scriptRev": 532,
   "verdict": "PASS",
-  "summary": "النظام في حالة خمول (IDLE) مستقرة مع نجاح كامل لجميع اختبارات الكناري (9/9). تظهر إحصائيات الفرق (diffStat) نشاطاً طبيعياً في تحديث ملفات الانتظار (pending_games) وتوسيع سجل الهاش (seen_hashes)، مما يشير إلى جاهزية البنية التحتية لمعالجة الدفعات القادمة دون وجود أي أعطال أو تراجعات منطقية.",
+  "summary": "النظام مستقر في الحالة الابتدائية (IDLE). تم اجتياز جميع اختبارات الكناري (9/9) بنجاح مع عدم وجود حالات انهيار (crashCount: 0). تم رصد تحديث كبير في ملف cloudflare/worker.js، ولكن لا توجد بيانات أداء (games) حتى الآن لتقييم أي تراجع في الدقة.",
   "suspicions": [],
-  "affectedCommit": "c266349418",
-  "aiStudioPrompt": "",
+  "affectedCommit": "d4ac8a9789",
+  "aiStudioPrompt": "Review the logic changes in cloudflare/worker.js (commit d4ac8a9789) to ensure that the refactoring of 138 insertions and 120 deletions does not affect the handling of chess engine evaluations or the integration with Gemini/Groq APIs, given that Groq status is currently unknown.",
   "recommendedAction": "none",
   "deterministicPassed": true,
   "deterministicFailures": [],
   "aiReviewed": true,
-  "checkedAtUtc": "2026-12-25T21:53:24Z"
+  "checkedAtUtc": "2026-12-26T02:07:24Z"
 }

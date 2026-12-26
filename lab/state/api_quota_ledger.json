@@ -17,6 +17,17 @@
           "cooldownUntil": ""
         }
       }
+    },
+    "2026-12-26": {
+      "providers": {
+        "gemini": {
+          "requests": 1,
+          "ok": 1,
+          "lastStatus": "available",
+          "activeModel": "gemini-3-flash-preview",
+          "cooldownUntil": ""
+        }
+      }
     }
   },
   "daysUtc": {
@@ -45,6 +56,33 @@
         "lastErrorDetail": "",
         "lastModel": "gemini-3-flash-preview",
         "lastUsedUtc": "2026-12-25T21:53:28Z"
+      }
+    },
+    "2026-12-26": {
+      "gemini": {
+        "requests": 1,
+        "successes": 1,
+        "tokens": {
+          "prompt": 494,
+          "completion": 216,
+          "total": 1498
+        },
+        "rateLimitHeaders": {},
+        "errors": {
+          "400": 0,
+          "401": 0,
+          "402": 0,
+          "404": 0,
+          "429": 0,
+          "5xx": 0,
+          "network": 0,
+          "other": 0
+        },
+        "lastStatusCode": 200,
+        "lastStatus": "available",
+        "lastErrorDetail": "",
+        "lastModel": "gemini-3-flash-preview",
+        "lastUsedUtc": "2026-12-26T02:07:30Z"
       }
     }
   },
@@ -75,13 +113,40 @@
         "lastModel": "gemini-3-flash-preview",
         "lastUsedUtc": "2026-12-25T21:53:28Z"
       }
+    },
+    "2026-12-26": {
+      "gemini": {
+        "requests": 1,
+        "successes": 1,
+        "tokens": {
+          "prompt": 494,
+          "completion": 216,
+          "total": 1498
+        },
+        "rateLimitHeaders": {},
+        "errors": {
+          "400": 0,
+          "401": 0,
+          "402": 0,
+          "404": 0,
+          "429": 0,
+          "5xx": 0,
+          "network": 0,
+          "other": 0
+        },
+        "lastStatusCode": 200,
+        "lastStatus": "available",
+        "lastErrorDetail": "",
+        "lastModel": "gemini-3-flash-preview",
+        "lastUsedUtc": "2026-12-26T02:07:30Z"
+      }
     }
   },
   "workingModels": {
     "gemini": {
       "model": "gemini-3-flash-preview",
-      "discoveredUtc": "2026-12-25T21:53:28Z",
-      "expiresUtc": "2026-12-26T21:53:28Z"
+      "discoveredUtc": "2026-12-26T02:07:30Z",
+      "expiresUtc": "2026-12-27T02:07:30Z"
     }
   },
   "geminiKeys": {
@@ -114,17 +179,23 @@
       "ok": 1,
       "status": "available",
       "cooldownUntil": ""
+    },
+    "k_f109099d51": {
+      "requests": 1,
+      "ok": 1,
+      "status": "available",
+      "cooldownUntil": ""
     }
   },
-  "geminiRotationIndex": 5,
+  "geminiRotationIndex": 6,
   "providerSummary": {
     "gemini": {
       "status": "available",
       "lastErrorCode": null,
       "lastErrorDetail": "",
       "cooldownUntilUtc": "",
-      "lastUsedUtc": "2026-12-25T21:53:28Z",
-      "lastSuccessUtc": "2026-12-25T21:53:28Z",
+      "lastUsedUtc": "2026-12-26T02:07:30Z",
+      "lastSuccessUtc": "2026-12-26T02:07:30Z",
       "workingModel": "gemini-3-flash-preview"
     },
     "groq": {
@@ -144,5 +215,5 @@
       "lastSuccessUtc": ""
     }
   },
-  "updatedUtc": "2026-12-25T21:53:28Z"
+  "updatedUtc": "2026-12-26T02:07:30Z"
 }
