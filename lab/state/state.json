@@ -2,12 +2,12 @@
   "schemaVersion": "6.0",
   "scriptRev": 600,
   "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت P-003-20261226: تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر",
-  "commitSha": "cf83114b553006c7cfabb2ff11cb2e0310d49415",
+  "statusReason": "تم إصدار البرومبت P-003-20261226: تصعيد لتكرار 4 عيب significant في مباراتين مختلفتين أو أكثر",
+  "commitSha": "368c6f51819050f230b6cbdbd2503f7cd0b31e4a",
   "analyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedCommitSha": "cf83114b553006c7cfabb2ff11cb2e0310d49415",
+  "lockedCommitSha": "368c6f51819050f230b6cbdbd2503f7cd0b31e4a",
   "lockedAnalyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedAtUtc": "2026-12-26T15:37:26Z",
+  "lockedAtUtc": "2026-12-26T15:44:30Z",
   "updateCycle": 3,
   "gamesSinceLastPrompt": {
     "total": 0,
@@ -19,33 +19,33 @@
   "totalGamesAllTime": 8,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_1000v1800_8fd765c215",
-    "source": "stockfish",
-    "rating": 1400,
-    "timeControl": "local_engine",
-    "category": "sparring_1000v1800",
-    "plies": 121,
-    "durationSec": 242.06,
+    "id": "li_8e014a8d69a7",
+    "source": "lichess",
+    "rating": 1500,
+    "timeControl": "classical",
+    "category": "online_real",
+    "plies": 120,
+    "durationSec": 386.78,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.26,
-    "newDefectsCount": 0,
-    "geminiVerdict": "UNAVAILABLE(http_503)",
+    "oracleCaps": 96.3,
+    "newDefectsCount": 1,
+    "geminiVerdict": "UNAVAILABLE(timeout)",
     "groqVerdict": "UNAVAILABLE(404)",
     "openrouterVerdict": "UNAVAILABLE(404)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 10,
+    "significant": 11,
     "minor": 0
   },
   "lastPromptSent": {
     "id": "P-003-20261226",
-    "sentAtUtc": "2026-12-26T15:37:26Z",
-    "defectsCount": 3,
-    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
+    "sentAtUtc": "2026-12-26T15:44:30Z",
+    "defectsCount": 6,
+    "reason": "تصعيد لتكرار 4 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -54,15 +54,15 @@
       "keys": [
         {
           "id": "k1",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k2",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k3",
@@ -84,14 +84,14 @@
         },
         {
           "id": "k6",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T15:37:05Z",
-      "unavailableReason": "http_503"
+      "lastCheckedUtc": "2026-12-26T15:43:08Z",
+      "unavailableReason": "timeout"
     },
     "groq": {
       "configured": true,
@@ -101,7 +101,7 @@
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it",
-      "lastCheckedUtc": "2026-12-26T15:37:04Z",
+      "lastCheckedUtc": "2026-12-26T15:43:07Z",
       "unavailableReason": "404"
     },
     "openrouter": {
@@ -111,7 +111,7 @@
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now - use thi",
-      "lastCheckedUtc": "2026-12-26T15:37:05Z",
+      "lastCheckedUtc": "2026-12-26T15:43:08Z",
       "unavailableReason": "404"
     },
     "github": {
@@ -119,12 +119,12 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798301857,
+      "resetUtc": 1798303081,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-26T15:17:37Z"
+      "lastCheckedUtc": "2026-12-26T15:38:00Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T15:37:27Z",
-  "lastUpdatedCairo": "2026-12-26 17:37:27 EET"
+  "lastUpdatedUtc": "2026-12-26T15:44:30Z",
+  "lastUpdatedCairo": "2026-12-26 17:44:30 EET"
 }
