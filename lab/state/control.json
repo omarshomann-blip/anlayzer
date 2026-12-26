@@ -1,10 +1,8 @@
 {
   "schemaVersion": "6.0",
-  "command": "run",
-  "commandId": "cmd_1798289891606_arii",
-  "requestedAtUtc": "2026-12-26T12:58:11Z",
-  "lastCommandAt": "2026-12-26T12:58:11Z",
-  "updatedAt": "2026-12-26T12:58:11Z",
-  "requestedBy": "OMARSH0MAN",
+  "command": "none",
+  "commandId": null,
+  "requestedAtUtc": null,
+  "requestedBy": null,
   "forcePromptRequested": false
 }

@@ -1,24 +1,41 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "PAUSED_MANUAL",
-  "statusReason": "التهيئة الأولية لـ ChessLab v6.0 (rev 600) — بانتظار أول تشغيل يدوي عبر تليجرام أو GitHub Actions.",
-  "commitSha": null,
-  "analyzerHash": null,
+  "status": "RUNNING",
+  "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
+  "commitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
+  "analyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521",
   "lockedCommitSha": null,
   "lockedAnalyzerHash": null,
   "lockedAtUtc": null,
   "updateCycle": 0,
   "gamesSinceLastPrompt": {
-    "total": 0,
-    "chesscom": 0,
+    "total": 1,
+    "chesscom": 1,
     "lichess": 0,
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 0,
+  "totalGamesAllTime": 1,
   "currentGame": null,
-  "lastGame": null,
+  "lastGame": {
+    "id": "cc_184903829194",
+    "source": "chesscom",
+    "rating": 2731,
+    "timeControl": "blitz",
+    "category": "online_real",
+    "plies": 40,
+    "durationSec": 144.35,
+    "analyzerCaps": {
+      "white": null,
+      "black": null
+    },
+    "oracleCaps": 93.4,
+    "newDefectsCount": 0,
+    "geminiVerdict": "UNAVAILABLE",
+    "groqVerdict": "UNAVAILABLE",
+    "openrouterVerdict": "UNAVAILABLE"
+  },
   "openDefectsCount": {
     "blocker": 0,
     "significant": 0,
@@ -27,40 +44,77 @@
   "lastPromptSent": null,
   "apiHealth": {
     "gemini": {
-      "configuredCount": null,
-      "okCount": null,
-      "keys": [],
+      "configuredCount": 6,
+      "okCount": 0,
+      "keys": [
+        {
+          "id": "k1",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k2",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k3",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k4",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k5",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k6",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        }
+      ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": null
+      "lastCheckedUtc": "2026-12-26T13:00:45Z"
     },
     "groq": {
-      "configured": null,
-      "httpStatus": null,
-      "model": null,
+      "configured": true,
+      "httpStatus": 404,
+      "model": "llama-3.1-8b-instant",
       "remainingRequests": null,
       "remainingTokens": null,
-      "quotaSource": "لم يُقَس بعد",
-      "lastCheckedUtc": null
+      "quotaSource": "تتبع محلي",
+      "lastCheckedUtc": "2026-12-26T13:00:45Z"
     },
     "openrouter": {
-      "configured": null,
-      "httpStatus": null,
-      "model": null,
+      "configured": true,
+      "httpStatus": 404,
+      "model": "google/gemma-3-27b-it:free",
       "creditsRemaining": null,
-      "quotaSource": "لم يُقَس بعد",
-      "lastCheckedUtc": null
+      "quotaSource": "تتبع محلي",
+      "lastCheckedUtc": "2026-12-26T13:00:45Z"
     },
     "github": {
-      "configured": null,
-      "httpStatus": null,
-      "remaining": null,
-      "limit": null,
-      "resetUtc": null,
-      "quotaSource": "لم يُقَس بعد",
-      "lastCheckedUtc": null
+      "configured": true,
+      "httpStatus": 200,
+      "remaining": 5000,
+      "limit": 5000,
+      "resetUtc": 1798293518,
+      "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
+      "lastCheckedUtc": "2026-12-26T12:58:38Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": null,
-  "lastUpdatedCairo": null
+  "lastUpdatedUtc": "2026-12-26T13:01:03Z",
+  "lastUpdatedCairo": "2026-12-26 15:01:03 EET"
 }
