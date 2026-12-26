@@ -10,27 +10,27 @@
   "lockedAtUtc": null,
   "updateCycle": 0,
   "gamesSinceLastPrompt": {
-    "total": 1,
+    "total": 2,
     "chesscom": 1,
     "lichess": 0,
     "stockfish": 0,
-    "edgeCase": 0
+    "edgeCase": 1
   },
-  "totalGamesAllTime": 1,
+  "totalGamesAllTime": 2,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_184903829194",
-    "source": "chesscom",
-    "rating": 2731,
-    "timeControl": "blitz",
-    "category": "online_real",
-    "plies": 40,
-    "durationSec": 144.35,
+    "id": "edge_back_rank_mate",
+    "source": "edgeCase",
+    "rating": null,
+    "timeControl": "synthetic",
+    "category": "back_rank_mate",
+    "plies": 1,
+    "durationSec": 98.39,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.4,
+    "oracleCaps": 100.0,
     "newDefectsCount": 0,
     "geminiVerdict": "UNAVAILABLE",
     "groqVerdict": "UNAVAILABLE",
@@ -49,21 +49,21 @@
       "keys": [
         {
           "id": "k1",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k2",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k3",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k4",
@@ -85,7 +85,7 @@
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T13:00:45Z"
+      "lastCheckedUtc": "2026-12-26T13:01:08Z"
     },
     "groq": {
       "configured": true,
@@ -94,7 +94,7 @@
       "remainingRequests": null,
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:00:45Z"
+      "lastCheckedUtc": "2026-12-26T13:01:08Z"
     },
     "openrouter": {
       "configured": true,
@@ -102,7 +102,7 @@
       "model": "google/gemma-3-27b-it:free",
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:00:45Z"
+      "lastCheckedUtc": "2026-12-26T13:01:08Z"
     },
     "github": {
       "configured": true,
@@ -115,6 +115,6 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T13:01:03Z",
-  "lastUpdatedCairo": "2026-12-26 15:01:03 EET"
+  "lastUpdatedUtc": "2026-12-26T13:02:45Z",
+  "lastUpdatedCairo": "2026-12-26 15:02:45 EET"
 }

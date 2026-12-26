@@ -2,9 +2,11 @@
   "schemaVersion": "6.0",
   "limit": 5000,
   "hashes": [
-    "42240c3af921dc0ba5395f98"
+    "42240c3af921dc0ba5395f98",
+    "3e897122371151c8943d14d8"
   ],
   "gameIds": [
-    "cc_184903829194"
+    "cc_184903829194",
+    "edge_back_rank_mate"
   ]
 }
