@@ -10,28 +10,28 @@
   "lockedAtUtc": null,
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 2,
+    "total": 3,
     "chesscom": 1,
-    "lichess": 0,
+    "lichess": 1,
     "stockfish": 0,
     "edgeCase": 1
   },
-  "totalGamesAllTime": 6,
+  "totalGamesAllTime": 7,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_fifty_move_rule",
-    "source": "edgeCase",
-    "rating": null,
-    "timeControl": "synthetic",
-    "category": "fifty_move_rule",
-    "plies": 3,
-    "durationSec": 68.91,
+    "id": "li_61b83b83a255",
+    "source": "lichess",
+    "rating": 2657,
+    "timeControl": "blitz",
+    "category": "online_real",
+    "plies": 133,
+    "durationSec": 557.82,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 58.81,
-    "newDefectsCount": 1,
+    "oracleCaps": 88.95,
+    "newDefectsCount": 0,
     "geminiVerdict": "UNAVAILABLE(timeout)",
     "groqVerdict": "UNAVAILABLE(404)",
     "openrouterVerdict": "UNAVAILABLE(404)"
@@ -54,27 +54,27 @@
       "keys": [
         {
           "id": "k1",
+          "httpStatus": 503,
+          "status": "error",
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+        },
+        {
+          "id": "k2",
           "httpStatus": null,
           "status": "error",
           "reason": "The read operation timed out"
         },
         {
-          "id": "k2",
-          "httpStatus": 503,
-          "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
-        },
-        {
           "id": "k3",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k4",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k5",
@@ -84,13 +84,13 @@
         },
         {
           "id": "k6",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T15:22:43Z",
+      "lastCheckedUtc": "2026-12-26T15:31:03Z",
       "unavailableReason": "timeout"
     },
     "groq": {
@@ -101,7 +101,7 @@
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it",
-      "lastCheckedUtc": "2026-12-26T15:22:42Z",
+      "lastCheckedUtc": "2026-12-26T15:31:03Z",
       "unavailableReason": "404"
     },
     "openrouter": {
@@ -111,7 +111,7 @@
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now - use thi",
-      "lastCheckedUtc": "2026-12-26T15:22:43Z",
+      "lastCheckedUtc": "2026-12-26T15:31:03Z",
       "unavailableReason": "404"
     },
     "github": {
@@ -125,6 +125,6 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T15:23:49Z",
-  "lastUpdatedCairo": "2026-12-26 17:23:49 EET"
+  "lastUpdatedUtc": "2026-12-26T15:33:12Z",
+  "lastUpdatedCairo": "2026-12-26 17:33:12 EET"
 }
