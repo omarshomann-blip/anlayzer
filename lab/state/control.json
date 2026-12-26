@@ -1,8 +1,10 @@
 {
   "schemaVersion": "6.0",
-  "command": "none",
-  "commandId": null,
-  "requestedAtUtc": null,
-  "requestedBy": null,
+  "command": "run",
+  "commandId": "cmd_1798294593489_oim9",
+  "requestedAtUtc": "2026-12-26T14:16:33Z",
+  "lastCommandAt": "2026-12-26T14:16:33Z",
+  "updatedAt": "2026-12-26T14:16:33Z",
+  "requestedBy": "OMARSH0MAN",
   "forcePromptRequested": false
 }
