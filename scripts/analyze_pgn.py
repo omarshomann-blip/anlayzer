@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 417
+SCRIPT_REV = 418
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -156,16 +156,16 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "standard": {
             "labelAr": "قياسي",
             "bestMaxWinLoss": 0.0,
-            "excellentMaxWinLoss": 2.0,
-            "excellentMaxCpLoss": 30,
-            "goodMaxWinLoss": 5.0,
-            "goodMaxCpLoss": 65,
+            "excellentMaxWinLoss": 3.5,
+            "excellentMaxCpLoss": 95,
+            "goodMaxWinLoss": 7.0,
+            "goodMaxCpLoss": 120,
             "inaccuracyMinWinLoss": 5.0,
-            "inaccuracyMaxWinLoss": 10.0,
-            "inaccuracyMinCpLoss": 50,
-            "mistakeMinWinLoss": 10.0,
+            "inaccuracyMaxWinLoss": 13.0,
+            "inaccuracyMinCpLoss": 75,
+            "mistakeMinWinLoss": 13.0,
             "mistakeMaxWinLoss": 20.0,
-            "mistakeMinCpLoss": 120,
+            "mistakeMinCpLoss": 150,
             "blunderMinWinLoss": 20.0,
             "blunderMinCpLoss": 250,
             "blunderStrictRequiresWinLoss": True,
@@ -173,7 +173,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
             "brilliantMaxCpLoss": 10,
             "greatMaxWinLoss": 1.0,
             "greatPvGapWinPercent": 10.0,
-            "missMinWinLoss": 10.0,
+            "missMinWinLoss": 14.0,
             "missOppMistakeMinWinLoss": 12.0,
             "missOppMistakeMinCpLoss": 180,
             "missBlownWinBefore": 60.0,
@@ -3046,6 +3046,9 @@ def compute_move_win_and_cp_loss_v4(
             mate_before_w = after_mate_raw
             canonical_mate_after_w = after_mate_raw
             best_cp_w_raw = mate_to_ordered_cp_white(after_mate_raw)
+        elif after_mate_raw is not None and mate_before_w is None and _attacker_holds_forced_mate(after_mate_raw, not mover_white):
+            # D-12177701 fix: do NOT suppress opponent forced mate discovered after move when eval_before was numeric
+            canonical_mate_after_w = after_mate_raw
         after_cp_w_raw = mate_to_ordered_cp_white(canonical_mate_after_w) if canonical_mate_after_w is not None else best_cp_w_raw
     else:
         # Strict alignment with opponent's next ply evalBefore (fixes 35.Kg1 missing allowed_mate before 35...Bc5+!)
@@ -3113,8 +3116,15 @@ def compute_move_win_and_cp_loss_v4(
         delayed_min_delta=delayed_min_delta,
         played_cp_mover=played_cp_mover,
     )
-    # Hard guard: exact bestMove can NEVER emit allowed_mate / missed_mate / delayed_mate / slower_mate
-    if is_exact_best_match and mate_info.get("mateEvent") in ("allowed_mate", "missed_mate", "lost_mate_to_position", "delayed_mate", "slower_mate"):
+    # Hard guard: exact bestMove can NEVER emit missed_mate / delayed_mate / slower_mate / lost_mate_to_position.
+    # For allowed_mate, preserve it when transitioning from a non-mated numeric eval_before to forced mate against
+    # (so horizon/oracle parity matches on moves like Kf1 in D-12177701).
+    opp_forced_mate_transition = (
+        mate_info.get("mateEvent") == "allowed_mate"
+        and mate_before_w is None
+        and _attacker_holds_forced_mate(canonical_mate_after_w, not mover_white)
+    )
+    if is_exact_best_match and (not opp_forced_mate_transition) and mate_info.get("mateEvent") in ("allowed_mate", "missed_mate", "lost_mate_to_position", "delayed_mate", "slower_mate"):
         if _attacker_holds_forced_mate(mate_before_w, mover_white) or _attacker_holds_forced_mate(canonical_mate_after_w, mover_white):
             d_m = abs(int(canonical_mate_after_w if canonical_mate_after_w is not None else (mate_before_w or 0)))
             mate_info["mateEvent"] = "found_mate"
@@ -3317,7 +3327,7 @@ def classify_move_v4_with_rule(
     brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
     great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
     allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
-    miss_min_wl = float(p.get("missMinWinLoss", 10.0))
+    miss_min_wl = float(p.get("missMinWinLoss", 14.0))
     miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 12.0))
     miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 180))
     miss_blown_win_before = float(p.get("missBlownWinBefore", 60.0))
@@ -3495,14 +3505,18 @@ def classify_move_v4_with_rule(
             return "best", "نقلة متعادلة تماماً مع تقييم أفضل نقلة (0cp / 0.0%w).", False, "best_equal_eval"
         return "best", "مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False, "best_engine"
 
-    # 11. v4.3 miss_vs_blunder (flat rule with catastrophic collapse -> blunder)
+    # 11. v4.4 miss_vs_blunder (tightened so moderate inaccuracies ~10-13% without mate loss stay inaccuracy)
     opp_made_big_error = (prev_opp_win_loss >= miss_opp_min_wl) or (prev_opp_cp_loss >= miss_opp_min_cp)
-    is_unpunished_opp_error = opp_made_big_error and win_loss >= miss_min_wl
+    eff_miss_min_wl = max(14.0, miss_min_wl) if preset_id == "standard" else miss_min_wl
+    is_unpunished_opp_error = opp_made_big_error and (
+        win_loss >= eff_miss_min_wl or (cp_loss >= 200 and win_loss >= 13.0)
+    )
     is_blown_win = (
         win_before >= miss_blown_win_before
         and pv_gap_win12 is not None
         and pv_gap_win12 >= miss_blown_pv_gap
         and eff_win_after <= miss_blown_win_after_max
+        and win_loss >= 13.0
     )
     if is_unpunished_opp_error or is_blown_win:
         if win_loss >= miss_cat_blunder_wl and eff_win_after < miss_cat_blunder_wa:
@@ -3526,21 +3540,36 @@ def classify_move_v4_with_rule(
             "miss_vs_blunder",
         )
 
-    # 12. Strict blunder rule: NEVER classify blunder from cpLoss alone when winLoss < 20.0
+    # 12. Win%-first classification (never inflate tiny/zero Win% moves in decided endgames via cpLoss alone)
+    is_decided_pos = (float(win_before) >= 95.0) or (float(win_before) <= 5.0) or (eff_win_after >= 95.0)
+
+    if win_loss <= 0.0 and cp_loss <= 0 and mate_event is None:
+        return "best", "نقلة متعادلة تماماً مع تقييم أفضل نقلة (0cp / 0.0%w).", False, "best_equal_eval"
+
+    if win_loss < 1.5 and mate_event is None and (is_decided_pos or cp_loss < 120):
+        return "excellent", f"نقلة ممتازة تحافظ على الفرص دون تأثير جوهري ({cp_loss}cp / {win_loss:.1f}%).", False, "excellent_winloss"
+
     if win_loss >= blunder_min_wl:
         return "blunder", f"خطأ فادح تسبب بخسارة {win_loss:.1f}% من فرص الفوز ({cp_loss}cp).", False, "blunder_winloss"
 
-    if (not blunder_strict_wl) and cp_loss >= blunder_min_cp and win_loss >= 3.0:
+    if (not blunder_strict_wl) and (not is_decided_pos) and cp_loss >= blunder_min_cp and win_loss >= 10.0:
         return "blunder", f"خطأ فادح بفقدان {cp_loss}cp ({win_loss:.1f}%).", False, "blunder_winloss"
 
-    if win_loss >= float(p.get("mistakeMinWinLoss", 10.0)) or cp_loss >= int(p.get("mistakeMinCpLoss", 120)):
+    mistake_min_wl = float(p.get("mistakeMinWinLoss", 13.0))
+    mistake_min_cp = int(p.get("mistakeMinCpLoss", 150))
+    if win_loss >= mistake_min_wl or ((not is_decided_pos) and cp_loss >= mistake_min_cp and win_loss >= 7.0):
         return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "mistake_winloss"
 
-    if win_loss >= float(p.get("inaccuracyMinWinLoss", 5.0)) or cp_loss >= int(p.get("inaccuracyMinCpLoss", 50)):
+    inaccuracy_min_wl = float(p.get("inaccuracyMinWinLoss", 5.0))
+    inaccuracy_min_cp = int(p.get("inaccuracyMinCpLoss", 75))
+    clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= inaccuracy_min_cp) or cp_loss >= 200)
+    if win_loss >= inaccuracy_min_wl or clear_cp_inaccuracy:
         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
 
-    # 13. Non-best minor losses -> excellent or good (never best even for 1cp!)
-    if win_loss <= float(p.get("excellentMaxWinLoss", 2.0)) and cp_loss <= int(p.get("excellentMaxCpLoss", 30)):
+    # 13. Non-best minor losses -> excellent or good (aligned with Oracle Win% bands)
+    exc_max_wl = float(p.get("excellentMaxWinLoss", 3.5))
+    exc_max_cp = int(p.get("excellentMaxCpLoss", 95))
+    if win_loss <= exc_max_wl and (cp_loss <= exc_max_cp or is_decided_pos):
         return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "excellent_winloss"
 
     return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "good_winloss"
