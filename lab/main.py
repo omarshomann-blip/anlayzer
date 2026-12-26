@@ -37,6 +37,7 @@ from .core.storage import (
     commit_and_push,
     compute_analyzer_hash,
     count_open_defects,
+    format_repair_prompt_alert,
     get_current_commit_sha,
     load_config,
     load_control,
@@ -110,7 +111,7 @@ def main() -> int:
     max_run_sec = max(60, int(runner_cfg.get("maxRunMinutes") or 48) * 60)
     sleep_sec = max(0, int(runner_cfg.get("sleepBetweenGamesSec") or 2))
     branch = os.environ.get("GITHUB_REF_NAME", "").strip() or str(runner_cfg.get("branch") or "main")
-    max_retries = int(runner_cfg.get("maxGitPushRetries") or 3)
+    max_retries = int(runner_cfg.get("maxGitPushRetries") or 5)
     workflow_file = str(runner_cfg.get("workflowFile") or "chesslab-loop.yml")
     seen_limit = int((config.get("diversity") or {}).get("seenHashesLimit") or 5000)
 
@@ -350,8 +351,14 @@ def main() -> int:
         state["currentGame"] = None
         save_state(state, tz_name=tz_name)
         commit_and_push(_state_commit_paths(), "chore(chesslab): fatal error stop (rev 600)", branch, max_retries, notify_on_failure=False)
-        # Allowed silent-policy event #2: fatal technical error
-        send_telegram_text(f"خطأ تقني أوقف ChessLab v6.0 (ERROR_STOPPED):\n{err_text}")
+        # Allowed silent-policy event #2: fatal technical error with ready-to-copy repair prompt
+        send_telegram_text(
+            format_repair_prompt_alert(
+                "lab/main.py",
+                err_text,
+                "أصلح سبب توقف الحلقة (ERROR_STOPPED) مع الحفاظ على حماية ملفات lab/state الأربعة وعدم فقدان أوامر control.json.",
+            )
+        )
         print(f"FATAL ERROR: {err_text}", file=sys.stderr)
         return 1
 
