@@ -407,6 +407,31 @@ def send_telegram_text(text: str, timeout_sec: int = 20) -> Tuple[bool, str]:
     return _telegram_request("sendMessage", payload, "application/json", timeout_sec=timeout_sec)
 
 
+def format_repair_prompt_alert(
+    source_file: str,
+    error_text: str,
+    action_needed: str,
+    run_id: Optional[str] = None,
+) -> str:
+    """Format a concise Arabic Telegram error alert with a ready-to-copy repair prompt."""
+    rid = (run_id or os.environ.get("GITHUB_RUN_ID", "")).strip()
+    clean_err = redact_secrets(str(error_text or "").strip())[:900]
+    clean_file = str(source_file or "lab/core/storage.py").strip()
+    clean_action = str(action_needed or "أصلح السبب الجذري دون المساس بحماية lab/state الأربعة وأعد الاختبارات.").strip()
+    header = f"خطأ تقني في ChessLab v6.0" + (f" (run {rid})" if rid else "")
+    prompt_block = (
+        f"أصلح هذا الخطأ داخل {clean_file}:\n"
+        f"- الخطأ: {clean_err[:500]}\n"
+        f"- المطلوب: {clean_action}"
+    )
+    return redact_secrets(
+        f"{header}\n"
+        f"الملف: {clean_file}\n"
+        f"الخطأ: {clean_err}\n\n"
+        f"برومبت إصلاح جاهز للنسخ:\n{prompt_block}"
+    )[:3800]
+
+
 def send_telegram_document(file_path: Path, caption: str, timeout_sec: int = 30) -> Tuple[bool, str]:
     """Send markdown prompt as a Telegram document attachment (never hits 4096-char cap)."""
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
@@ -457,17 +482,154 @@ def _run_git(args: Sequence[str], cwd: Path, timeout: int = 45) -> subprocess.Co
     )
 
 
+def _extract_control_ts(ctrl: Dict[str, Any]) -> str:
+    return str(
+        ctrl.get("lastCommandAt")
+        or ctrl.get("updatedAt")
+        or ctrl.get("requestedAtUtc")
+        or ""
+    ).strip()
+
+
+def _merge_state_file_with_remote(
+    rel_path: str,
+    local_bytes: bytes,
+    remote_bytes: Optional[bytes],
+) -> bytes:
+    """Programmatically merge unified `lab/state/*.json` files so no Telegram command or progress is lost."""
+    if not remote_bytes:
+        return local_bytes
+    try:
+        local_obj = json.loads(local_bytes.decode("utf-8"))
+        remote_obj = json.loads(remote_bytes.decode("utf-8"))
+    except Exception:
+        return local_bytes
+    if not isinstance(local_obj, dict) or not isinstance(remote_obj, dict):
+        return local_bytes
+
+    merged: Dict[str, Any]
+    if rel_path == "lab/state/control.json":
+        local_cmd = str(local_obj.get("command") or "none")
+        remote_cmd = str(remote_obj.get("command") or "none")
+        local_ts = _extract_control_ts(local_obj)
+        remote_ts = _extract_control_ts(remote_obj)
+        # Preserve the latest real control command (e.g. run / pause / generate_prompt from Telegram).
+        if remote_cmd != "none" and local_cmd == "none":
+            merged = dict(remote_obj)
+        elif local_cmd != "none" and remote_cmd == "none":
+            merged = dict(local_obj)
+        elif remote_cmd != "none" and local_cmd != "none":
+            merged = dict(remote_obj if remote_ts >= local_ts else local_obj)
+        else:
+            merged = dict(remote_obj if remote_ts > local_ts else local_obj)
+    elif rel_path == "lab/state/seen_hashes.json":
+        cap = max(100, int(local_obj.get("limit") or remote_obj.get("limit") or 5000))
+        hashes = list(dict.fromkeys([*(remote_obj.get("hashes") or []), *(local_obj.get("hashes") or [])]))[-cap:]
+        game_ids = list(dict.fromkeys([*(remote_obj.get("gameIds") or []), *(local_obj.get("gameIds") or [])]))[-cap:]
+        merged = {
+            "schemaVersion": "6.0",
+            "limit": cap,
+            "hashes": hashes,
+            "gameIds": game_ids,
+        }
+    elif rel_path == "lab/state/defects.json":
+        merged = dict(remote_obj)
+        merged.update(local_obj)
+        by_key: Dict[str, Dict[str, Any]] = {}
+        order: List[str] = []
+        for src in (remote_obj.get("openDefects") or [], local_obj.get("openDefects") or []):
+            for item in src:
+                if not isinstance(item, dict):
+                    continue
+                key = str(item.get("error_hash") or item.get("fingerprint") or item.get("id") or "")
+                if not key:
+                    continue
+                if key not in by_key:
+                    by_key[key] = dict(item)
+                    order.append(key)
+                else:
+                    cur = by_key[key]
+                    cur["occurrenceCount"] = max(int(cur.get("occurrenceCount") or 1), int(item.get("occurrenceCount") or 1))
+                    gids = list(dict.fromkeys([*(cur.get("distinctGameIds") or []), *(item.get("distinctGameIds") or [])]))
+                    if gids:
+                        cur["distinctGameIds"] = gids
+                    for tf, pick_min in (("firstSeenUtc", True), ("lastSeenUtc", False)):
+                        a, b = str(cur.get(tf) or ""), str(item.get(tf) or "")
+                        if a and b:
+                            cur[tf] = min(a, b) if pick_min else max(a, b)
+                        elif b:
+                            cur[tf] = b
+        merged["openDefects"] = [by_key[k] for k in order]
+        ph_map: Dict[str, Any] = {}
+        for src in (remote_obj.get("promptHistory") or [], local_obj.get("promptHistory") or []):
+            for item in src:
+                if isinstance(item, dict):
+                    pk = str(item.get("id") or json.dumps(item, sort_keys=True, ensure_ascii=False))
+                    ph_map[pk] = item
+        if ph_map:
+            merged["promptHistory"] = list(ph_map.values())
+        # Merge watchdog metadata without dropping circuit-breaker state or cooldowns
+        r_wd = remote_obj.get("watchdog") if isinstance(remote_obj.get("watchdog"), dict) else {}
+        l_wd = local_obj.get("watchdog") if isinstance(local_obj.get("watchdog"), dict) else {}
+        if r_wd or l_wd:
+            errs = dict(r_wd.get("errors") or {})
+            errs.update(l_wd.get("errors") or {})
+            cds = dict(r_wd.get("cooldowns") or {})
+            for ck, cv in (l_wd.get("cooldowns") or {}).items():
+                cds[ck] = max(float(cds.get(ck) or 0.0), float(cv or 0.0))
+            merged["watchdog"] = {"errors": errs, "cooldowns": cds}
+    elif rel_path == "lab/state/state.json":
+        merged = dict(remote_obj)
+        merged.update(local_obj)
+        merged["totalGamesAllTime"] = max(
+            int(remote_obj.get("totalGamesAllTime") or 0),
+            int(local_obj.get("totalGamesAllTime") or 0),
+        )
+        r_gsp = remote_obj.get("gamesSinceLastPrompt") if isinstance(remote_obj.get("gamesSinceLastPrompt"), dict) else {}
+        l_gsp = local_obj.get("gamesSinceLastPrompt") if isinstance(local_obj.get("gamesSinceLastPrompt"), dict) else {}
+        gsp_keys = ("total", "chesscom", "lichess", "stockfish", "edgeCase")
+        merged["gamesSinceLastPrompt"] = {
+            k: max(int(r_gsp.get(k) or 0), int(l_gsp.get(k) or 0)) for k in gsp_keys
+        }
+        r_ts = str(remote_obj.get("lastUpdatedUtc") or "")
+        l_ts = str(local_obj.get("lastUpdatedUtc") or "")
+        if r_ts > l_ts and remote_obj.get("status"):
+            merged["status"] = remote_obj["status"]
+            merged["statusReason"] = remote_obj.get("statusReason")
+        if remote_obj.get("watchdog") and not local_obj.get("watchdog"):
+            merged["watchdog"] = remote_obj["watchdog"]
+    else:
+        return local_bytes
+
+    _assert_no_nan_inf(merged)
+    return (json.dumps(merged, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def _remote_file_bytes(rel_path: str, branch: str, root: Path) -> Optional[bytes]:
+    res = subprocess.run(
+        ["git", "show", f"origin/{branch}:{rel_path}"],
+        cwd=str(root),
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    return res.stdout if res.returncode == 0 else None
+
+
 def commit_and_push(
     paths: Sequence[str],
     message: str,
     branch: str = "main",
-    max_retries: int = 3,
+    max_retries: int = 5,
     repo_root: Optional[Path] = None,
     notify_on_failure: bool = True,
 ) -> Tuple[bool, str]:
     """Commit and push ONLY existing explicit paths with zero `|| true` masking.
 
-    Retries `git pull --rebase` up to `max_retries` times on non-fast-forward rejection.
+    Before every push attempt, runs `git fetch origin <branch>` and `git pull --rebase --autostash origin <branch>`.
+    On conflict inside `lab/state/`, aborts rebase, programmatically merges local changes with latest
+    `origin/<branch>` (preserving the newest Telegram command in `control.json`), and retries up to
+    `max_retries` (default 5) with progressive backoff.
     """
     root = repo_root or REPO_ROOT
     if not (root / ".git").exists():
@@ -490,11 +652,22 @@ def commit_and_push(
     _run_git(["config", "user.name", "chesslab-v6-bot"], root)
     _run_git(["config", "user.email", "actions@users.noreply.github.com"], root)
 
+    # Keep local snapshots so conflict recovery on lab/state/*.json never loses updates.
+    local_snapshots: Dict[str, bytes] = {
+        rel: (root / rel).read_bytes() for rel in existing if (root / rel).is_file()
+    }
+
     add_res = _run_git(["add", "--", *existing], root)
     if add_res.returncode != 0:
         err = redact_secrets(f"git add failed: {add_res.stderr.strip() or add_res.stdout.strip()}")
         if notify_on_failure:
-            send_telegram_text(f"خطأ تقني في حفظ ChessLab v6.0:\n{err[:600]}")
+            send_telegram_text(
+                format_repair_prompt_alert(
+                    "lab/core/storage.py",
+                    err,
+                    "تحقق من مسارات lab/state وصلاحيات Git وأعد المحاولة.",
+                )
+            )
         return False, err
 
     diff_res = _run_git(["diff", "--cached", "--quiet"], root)
@@ -503,34 +676,95 @@ def commit_and_push(
     if diff_res.returncode not in (0, 1):
         err = redact_secrets(f"git diff --cached failed: {diff_res.stderr.strip()}")
         if notify_on_failure:
-            send_telegram_text(f"خطأ تقني في حفظ ChessLab v6.0:\n{err[:600]}")
+            send_telegram_text(
+                format_repair_prompt_alert(
+                    "lab/core/storage.py",
+                    err,
+                    "افحص حالة git index وتأكد من خلوها من التعارضات.",
+                )
+            )
         return False, err
 
     commit_res = _run_git(["commit", "-m", message], root)
     if commit_res.returncode != 0:
         err = redact_secrets(f"git commit failed: {commit_res.stderr.strip() or commit_res.stdout.strip()}")
         if notify_on_failure:
-            send_telegram_text(f"خطأ تقني في حفظ ChessLab v6.0:\n{err[:600]}")
+            send_telegram_text(
+                format_repair_prompt_alert(
+                    "lab/core/storage.py",
+                    err,
+                    "تحقق من إعدادات git commit وعدم وجود تعارض مسبق.",
+                )
+            )
         return False, err
 
+    attempts = max(1, int(max_retries))
     last_err = ""
-    for attempt in range(1, max(1, max_retries) + 1):
+    for attempt in range(1, attempts + 1):
+        # Always fetch + pull --rebase --autostash before pushing
+        fetch_res = _run_git(["fetch", "origin", branch], root, timeout=60)
+        if fetch_res.returncode != 0:
+            last_err = redact_secrets(f"git fetch failed: {fetch_res.stderr.strip() or fetch_res.stdout.strip()}")
+            if attempt < attempts:
+                time.sleep(min(15, 2 ** attempt))
+                continue
+            break
+
+        pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", branch], root, timeout=60)
+        if pull_res.returncode != 0:
+            pull_err = redact_secrets(pull_res.stderr.strip() or pull_res.stdout.strip())
+            _run_git(["rebase", "--abort"], root)
+
+            # Programmatically merge conflicted lab/state/* files onto latest origin/<branch>
+            reset_res = _run_git(["reset", "--mixed", f"origin/{branch}"], root, timeout=30)
+            if reset_res.returncode == 0:
+                merged_paths: List[str] = []
+                for rel, snap in local_snapshots.items():
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if rel.startswith("lab/state/") and rel.endswith(".json"):
+                        remote_bytes = _remote_file_bytes(rel, branch, root)
+                        merged_bytes = _merge_state_file_with_remote(rel, snap, remote_bytes)
+                        target.write_bytes(merged_bytes)
+                    else:
+                        target.write_bytes(snap)
+                    merged_paths.append(rel)
+                if merged_paths:
+                    _run_git(["add", "--", *merged_paths], root)
+                    d_res = _run_git(["diff", "--cached", "--quiet"], root)
+                    if d_res.returncode == 1:
+                        c_res = _run_git(["commit", "-m", message], root)
+                        if c_res.returncode != 0:
+                            last_err = redact_secrets(f"merge commit failed: {c_res.stderr.strip() or pull_err}")
+                            if attempt < attempts:
+                                time.sleep(min(15, 2 ** attempt))
+                                continue
+                            break
+                    elif d_res.returncode == 0:
+                        return True, f"Already synced with origin/{branch} on attempt {attempt}"
+            else:
+                last_err = redact_secrets(f"pull --rebase failed: {pull_err}")
+                if attempt < attempts:
+                    time.sleep(min(15, 2 ** attempt))
+                    continue
+                break
+
         push_res = _run_git(["push", "origin", f"HEAD:{branch}"], root, timeout=60)
         if push_res.returncode == 0:
             return True, f"Pushed on attempt {attempt}"
         last_err = redact_secrets(push_res.stderr.strip() or push_res.stdout.strip())
-        if attempt < max_retries:
-            pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", branch], root, timeout=60)
-            if pull_res.returncode != 0:
-                _run_git(["rebase", "--abort"], root)
-                last_err = redact_secrets(f"pull --rebase failed: {pull_res.stderr.strip() or pull_res.stdout.strip()}")
-                time.sleep(2 * attempt)
-        else:
-            break
+        if attempt < attempts:
+            time.sleep(min(15, 2 ** attempt))
 
-    msg = f"git push failed after {max_retries} attempts: {last_err[:500]}"
+    msg = f"git push failed after {attempts} attempts: {last_err[:500]}"
     if notify_on_failure:
-        send_telegram_text(f"خطأ تقني خطير في رفع حالة ChessLab v6.0 إلى GitHub:\n{msg}")
+        send_telegram_text(
+            format_repair_prompt_alert(
+                "lab/core/storage.py",
+                msg,
+                "راجع تعارضات الدفع المتزامن على main وتأكد من تنسيق concurrency في workflows ثم أعد المحاولة دون فقدان أوامر control.json.",
+            )
+        )
     return False, msg
 
 
