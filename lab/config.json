@@ -83,7 +83,7 @@
     "analyzerTimeoutSec": 180,
     "oracleTimeoutSec": 180,
     "sleepBetweenGamesSec": 2,
-    "maxGitPushRetries": 3,
+    "maxGitPushRetries": 5,
     "workflowFile": "chesslab-loop.yml",
     "branch": "main"
   },
