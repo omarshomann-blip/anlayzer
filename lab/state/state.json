@@ -1,9 +1,9 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت P-003-20261226: تصعيد لتكرار 4 عيب significant في مباراتين مختلفتين أو أكثر",
-  "commitSha": "368c6f51819050f230b6cbdbd2503f7cd0b31e4a",
+  "status": "PAUSED_MANUAL",
+  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
+  "commitSha": "97bb21af89d1d352084475e92cc5ba5ff38c3e7c",
   "analyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
   "lockedCommitSha": "368c6f51819050f230b6cbdbd2503f7cd0b31e4a",
   "lockedAnalyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
@@ -125,6 +125,6 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T15:44:30Z",
-  "lastUpdatedCairo": "2026-12-26 17:44:30 EET"
+  "lastUpdatedUtc": "2026-12-26T15:57:42Z",
+  "lastUpdatedCairo": "2026-12-26 17:57:42 EET"
 }
