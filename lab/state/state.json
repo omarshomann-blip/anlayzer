@@ -1,47 +1,52 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "RUNNING",
-  "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت P-001-20261226: تصعيد فوري لوجود 1 عيب blocker",
   "commitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
   "analyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521",
-  "lockedCommitSha": null,
-  "lockedAnalyzerHash": null,
-  "lockedAtUtc": null,
-  "updateCycle": 0,
+  "lockedCommitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
+  "lockedAnalyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521",
+  "lockedAtUtc": "2026-12-26T13:09:28Z",
+  "updateCycle": 1,
   "gamesSinceLastPrompt": {
-    "total": 2,
-    "chesscom": 1,
+    "total": 0,
+    "chesscom": 0,
     "lichess": 0,
     "stockfish": 0,
-    "edgeCase": 1
+    "edgeCase": 0
   },
-  "totalGamesAllTime": 2,
+  "totalGamesAllTime": 3,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_back_rank_mate",
-    "source": "edgeCase",
-    "rating": null,
-    "timeControl": "synthetic",
-    "category": "back_rank_mate",
-    "plies": 1,
-    "durationSec": 98.39,
+    "id": "li_43a46d0a7aa0",
+    "source": "lichess",
+    "rating": 3031,
+    "timeControl": "bullet",
+    "category": "online_real",
+    "plies": 118,
+    "durationSec": 398.5,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 100.0,
-    "newDefectsCount": 0,
+    "oracleCaps": 92.2,
+    "newDefectsCount": 7,
     "geminiVerdict": "UNAVAILABLE",
     "groqVerdict": "UNAVAILABLE",
     "openrouterVerdict": "UNAVAILABLE"
   },
   "openDefectsCount": {
-    "blocker": 0,
-    "significant": 0,
+    "blocker": 1,
+    "significant": 6,
     "minor": 0
   },
-  "lastPromptSent": null,
+  "lastPromptSent": {
+    "id": "P-001-20261226",
+    "sentAtUtc": "2026-12-26T13:09:28Z",
+    "defectsCount": 1,
+    "reason": "تصعيد فوري لوجود 1 عيب blocker"
+  },
   "apiHealth": {
     "gemini": {
       "configuredCount": 6,
@@ -49,21 +54,21 @@
       "keys": [
         {
           "id": "k1",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k2",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k3",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k4",
@@ -85,7 +90,7 @@
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T13:01:08Z"
+      "lastCheckedUtc": "2026-12-26T13:09:03Z"
     },
     "groq": {
       "configured": true,
@@ -94,7 +99,7 @@
       "remainingRequests": null,
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:01:08Z"
+      "lastCheckedUtc": "2026-12-26T13:09:03Z"
     },
     "openrouter": {
       "configured": true,
@@ -102,7 +107,7 @@
       "model": "google/gemma-3-27b-it:free",
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:01:08Z"
+      "lastCheckedUtc": "2026-12-26T13:09:03Z"
     },
     "github": {
       "configured": true,
@@ -115,6 +120,6 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T13:02:45Z",
-  "lastUpdatedCairo": "2026-12-26 15:02:45 EET"
+  "lastUpdatedUtc": "2026-12-26T13:09:28Z",
+  "lastUpdatedCairo": "2026-12-26 15:09:28 EET"
 }

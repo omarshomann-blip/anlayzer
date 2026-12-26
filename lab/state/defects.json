@@ -1,6 +1,591 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "openDefects": [],
-  "promptHistory": []
+  "openDefects": [
+    {
+      "id": "D-50F0E3F8",
+      "fingerprint": "numeric_unbounded_delta:evalDiffCp",
+      "severity": "blocker",
+      "category": "numeric_integrity",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 3,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/math.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 41,
+        "fen": "4k1n1/1b2pp2/p2p2p1/qp6/4PN1P/2rQ1P2/nKP5/3R1BNR w - - 2 21",
+        "field": "evalDiffCp",
+        "actual": 9735,
+        "expected": "bounded within [-2000, 2000] with Win% separated"
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 41,
+          "fen": "4k1n1/1b2pp2/p2p2p1/qp6/4PN1P/2rQ1P2/nKP5/3R1BNR w - - 2 21",
+          "field": "evalDiffCp",
+          "actual": 9735,
+          "expected": "bounded within [-2000, 2000] with Win% separated"
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 44,
+          "fen": "4k1n1/1b2pp2/p2p2p1/1p6/4PN1P/q1rQ1P2/n1P5/RK3BNR b - - 5 22",
+          "field": "evalDiffCp",
+          "actual": 9416,
+          "expected": "bounded within [-2000, 2000] with Win% separated"
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 91,
+          "fen": "4k3/4pp2/p4qp1/1p1b4/5P2/3R4/1KB5/8 w - - 1 46",
+          "field": "evalDiffCp",
+          "actual": 9246,
+          "expected": "bounded within [-2000, 2000] with Win% separated"
+        }
+      ],
+      "rootCauseHypothesis": "حقل evalDiffCp يحتوي قفزة رقمية غير مفصولة عن المات (مثل Δ كبير جداً).",
+      "status": "sent_in_prompt",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z",
+      "sentGameCount": 1
+    },
+    {
+      "id": "D-8AE2149D",
+      "fingerprint": "oracle_cls_gap:miss_vs_inaccuracy",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 30,
+        "fen": "2rqk1n1/1b2pp2/pn1p2p1/1p5N/3bP2P/5P2/PPPQ4/1K1R1BNR b - - 0 15",
+        "san": "Bxb2",
+        "field": "classification",
+        "actual": "miss",
+        "expected": "inaccuracy",
+        "oracleWinLoss": 0.1189,
+        "oracleCpLossCapped": 130.0,
+        "oracleBestSan": "Qc7",
+        "oraclePv": [
+          "Qc7",
+          "c3",
+          "Be5",
+          "Nf4",
+          "b4"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 30,
+          "fen": "2rqk1n1/1b2pp2/pn1p2p1/1p5N/3bP2P/5P2/PPPQ4/1K1R1BNR b - - 0 15",
+          "san": "Bxb2",
+          "field": "classification",
+          "actual": "miss",
+          "expected": "inaccuracy",
+          "oracleWinLoss": 0.1189,
+          "oracleCpLossCapped": 130.0,
+          "oracleBestSan": "Qc7",
+          "oraclePv": [
+            "Qc7",
+            "c3",
+            "Be5",
+            "Nf4",
+            "b4"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Bxb2 عند ply 30: المحلل أعطى miss بينما Oracle العميق أعطى inaccuracy (أفضل نقلة: Qc7).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    },
+    {
+      "id": "D-4CA7EDDA",
+      "fingerprint": "oracle_cls_gap:inaccuracy_vs_best",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 3,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 40,
+        "fen": "2r1k1n1/1b2pp2/p2p2p1/qp6/4PN1P/3Q1P2/nKP5/3R1BNR b - - 1 20",
+        "san": "Rc3",
+        "field": "classification",
+        "actual": "inaccuracy",
+        "expected": "best",
+        "oracleWinLoss": 0.0092,
+        "oracleCpLossCapped": 16.0,
+        "oracleBestSan": "Rc4",
+        "oraclePv": [
+          "Rc4",
+          "Qb3",
+          "Rb4",
+          "Nge2",
+          "Rxb3+"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 40,
+          "fen": "2r1k1n1/1b2pp2/p2p2p1/qp6/4PN1P/3Q1P2/nKP5/3R1BNR b - - 1 20",
+          "san": "Rc3",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "best",
+          "oracleWinLoss": 0.0092,
+          "oracleCpLossCapped": 16.0,
+          "oracleBestSan": "Rc4",
+          "oraclePv": [
+            "Rc4",
+            "Qb3",
+            "Rb4",
+            "Nge2",
+            "Rxb3+"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 92,
+          "fen": "4k3/4pp2/p4qp1/1p1b4/5P2/2R5/1KB5/8 b - - 2 46",
+          "san": "e6",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "b4",
+          "oraclePv": [
+            "b4",
+            "Ba4+",
+            "Kd8",
+            "Bc2",
+            "Qxc3+"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 96,
+          "fen": "4k3/5p2/p3pqp1/3B4/1p3P2/2R5/1K6/8 b - - 0 48",
+          "san": "Ke7",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "Qxc3+",
+          "oraclePv": [
+            "Qxc3+",
+            "Kb1",
+            "exd5",
+            "Ka2",
+            "Qc2+"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Rc3 عند ply 40: المحلل أعطى inaccuracy بينما Oracle العميق أعطى best (أفضل نقلة: Rc4).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    },
+    {
+      "id": "D-AB65FC87",
+      "fingerprint": "oracle_cls_gap:inaccuracy_vs_excellent",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 4,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 57,
+        "fen": "4k3/1b2pp2/p2p1np1/1p6/4Pq1P/3B1P2/8/RK4NR w - - 2 29",
+        "san": "Bc2",
+        "field": "classification",
+        "actual": "inaccuracy",
+        "expected": "excellent",
+        "oracleWinLoss": 0.0303,
+        "oracleCpLossCapped": 88.0,
+        "oracleBestSan": "Kc2",
+        "oraclePv": [
+          "Kc2",
+          "Kf8",
+          "Rd1",
+          "Bc8",
+          "Ne2"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 57,
+          "fen": "4k3/1b2pp2/p2p1np1/1p6/4Pq1P/3B1P2/8/RK4NR w - - 2 29",
+          "san": "Bc2",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "oracleWinLoss": 0.0303,
+          "oracleCpLossCapped": 88.0,
+          "oracleBestSan": "Kc2",
+          "oraclePv": [
+            "Kc2",
+            "Kf8",
+            "Rd1",
+            "Bc8",
+            "Ne2"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 59,
+          "fen": "4k3/1b2pp2/p4np1/1p1p4/4Pq1P/5P2/2B5/RK4NR w - - 0 30",
+          "san": "e5",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "oracleWinLoss": 0.0253,
+          "oracleCpLossCapped": 84.0,
+          "oracleBestSan": "h5",
+          "oraclePv": [
+            "h5",
+            "gxh5",
+            "Ra3",
+            "dxe4",
+            "Nh3"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 60,
+          "fen": "4k3/1b2pp2/p4np1/1p1pP3/5q1P/5P2/2B5/RK4NR b - - 0 30",
+          "san": "Qxe5",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "oracleWinLoss": 0.0296,
+          "oracleCpLossCapped": 99.0,
+          "oracleBestSan": "Qb4+",
+          "oraclePv": [
+            "Qb4+",
+            "Kc1",
+            "Qe1+",
+            "Kb2",
+            "Qxe5+"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 70,
+          "fen": "4k3/1b2pp2/p5p1/1p1n2N1/3p3P/3R1P2/1KB5/R3q3 b - - 7 35",
+          "san": "Qb4+",
+          "field": "classification",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "oracleWinLoss": 0.0202,
+          "oracleCpLossCapped": 57.0,
+          "oracleBestSan": "Qe5",
+          "oraclePv": [
+            "Qe5",
+            "Rad1",
+            "Ne3",
+            "Rc1",
+            "Bd5"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Bc2 عند ply 57: المحلل أعطى inaccuracy بينما Oracle العميق أعطى excellent (أفضل نقلة: Kc2).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    },
+    {
+      "id": "D-99C47F8B",
+      "fingerprint": "oracle_cls_gap:mistake_vs_good",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 3,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 83,
+        "fen": "4k3/4pp2/p5p1/1pqb2N1/3R3P/2nR1P2/2B5/2K5 w - - 5 42",
+        "san": "Rxc3",
+        "field": "classification",
+        "actual": "mistake",
+        "expected": "good",
+        "oracleWinLoss": 0.0353,
+        "oracleCpLossCapped": 109.0,
+        "oracleBestSan": "Kb2",
+        "oraclePv": [
+          "Kb2",
+          "b4",
+          "Bb3",
+          "Ne2",
+          "Bxd5"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 83,
+          "fen": "4k3/4pp2/p5p1/1pqb2N1/3R3P/2nR1P2/2B5/2K5 w - - 5 42",
+          "san": "Rxc3",
+          "field": "classification",
+          "actual": "mistake",
+          "expected": "good",
+          "oracleWinLoss": 0.0353,
+          "oracleCpLossCapped": 109.0,
+          "oracleBestSan": "Kb2",
+          "oraclePv": [
+            "Kb2",
+            "b4",
+            "Bb3",
+            "Ne2",
+            "Bxd5"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 86,
+          "fen": "4k3/4pp2/p5p1/1p1b2N1/3q3P/3R1P2/2B5/2K5 b - - 1 43",
+          "san": "Qxh4",
+          "field": "classification",
+          "actual": "mistake",
+          "expected": "good",
+          "oracleWinLoss": 0.0492,
+          "oracleCpLossCapped": 155.0,
+          "oracleBestSan": "Qa1+",
+          "oraclePv": [
+            "Qa1+",
+            "Kd2",
+            "Qa5+",
+            "Ke2",
+            "Bc4"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 87,
+          "fen": "4k3/4pp2/p5p1/1p1b2N1/7q/3R1P2/2B5/2K5 w - - 0 44",
+          "san": "Kb2",
+          "field": "classification",
+          "actual": "mistake",
+          "expected": "good",
+          "oracleWinLoss": 0.0589,
+          "oracleCpLossCapped": 215.0,
+          "oracleBestSan": "Rxd5",
+          "oraclePv": [
+            "Rxd5",
+            "e6",
+            "Nxe6",
+            "Qe1+",
+            "Kb2"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Rxc3 عند ply 83: المحلل أعطى mistake بينما Oracle العميق أعطى good (أفضل نقلة: Kb2).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    },
+    {
+      "id": "D-D01AE79C",
+      "fingerprint": "oracle_cls_gap:blunder_vs_best",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 3,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 95,
+        "fen": "4k3/5p2/p3pqp1/3b4/1p3P2/1BR5/1K6/8 w - - 0 48",
+        "san": "Bxd5",
+        "field": "classification",
+        "actual": "blunder",
+        "expected": "best",
+        "oracleWinLoss": 0.0,
+        "oracleCpLossCapped": 0.0,
+        "oracleBestSan": "Bc2",
+        "oraclePv": [
+          "Bc2",
+          "Qxc3+",
+          "Kb1",
+          "Qe1+",
+          "Kb2"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 95,
+          "fen": "4k3/5p2/p3pqp1/3b4/1p3P2/1BR5/1K6/8 w - - 0 48",
+          "san": "Bxd5",
+          "field": "classification",
+          "actual": "blunder",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "Bc2",
+          "oraclePv": [
+            "Bc2",
+            "Qxc3+",
+            "Kb1",
+            "Qe1+",
+            "Kb2"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 99,
+          "fen": "8/4kp2/p3p1p1/3B4/1p3P2/2q5/8/1K6 w - - 0 50",
+          "san": "f5",
+          "field": "classification",
+          "actual": "blunder",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "Be4",
+          "oraclePv": [
+            "Be4",
+            "Qe1+",
+            "Kb2",
+            "Qxe4",
+            "f5"
+          ]
+        },
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 103,
+          "fen": "8/5p2/4pkp1/p2B4/1p6/2q5/8/1K6 w - - 0 52",
+          "san": "Ba2",
+          "field": "classification",
+          "actual": "blunder",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "Bf3",
+          "oraclePv": [
+            "Bf3",
+            "Qxf3",
+            "Kc2",
+            "Qc3+",
+            "Kd1"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Bxd5 عند ply 95: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Bc2).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    },
+    {
+      "id": "D-577BA165",
+      "fingerprint": "oracle_cls_gap:mistake_vs_best",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_43a46d0a7aa0"
+      ],
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "evidence": {
+        "gameId": "li_43a46d0a7aa0",
+        "ply": 97,
+        "fen": "8/4kp2/p3pqp1/3B4/1p3P2/2R5/1K6/8 w - - 1 49",
+        "san": "Kb1",
+        "field": "classification",
+        "actual": "mistake",
+        "expected": "best",
+        "oracleWinLoss": 0.0,
+        "oracleCpLossCapped": 0.0,
+        "oracleBestSan": "Ka2",
+        "oraclePv": [
+          "Ka2",
+          "Qxc3",
+          "Be4",
+          "Qc4+",
+          "Kb2"
+        ]
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_43a46d0a7aa0",
+          "ply": 97,
+          "fen": "8/4kp2/p3pqp1/3B4/1p3P2/2R5/1K6/8 w - - 1 49",
+          "san": "Kb1",
+          "field": "classification",
+          "actual": "mistake",
+          "expected": "best",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleBestSan": "Ka2",
+          "oraclePv": [
+            "Ka2",
+            "Qxc3",
+            "Be4",
+            "Qc4+",
+            "Kb2"
+          ]
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Kb1 عند ply 97: المحلل أعطى mistake بينما Oracle العميق أعطى best (أفضل نقلة: Ka2).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-26T13:09:28Z",
+      "lastSeenUtc": "2026-12-26T13:09:28Z"
+    }
+  ],
+  "promptHistory": [
+    {
+      "id": "P-001-20261226",
+      "sentAtUtc": "2026-12-26T13:09:28Z",
+      "reason": "تصعيد فوري لوجود 1 عيب blocker",
+      "defectsCount": 1,
+      "defectIds": [
+        "D-50F0E3F8"
+      ],
+      "lockedCommitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
+      "lockedAnalyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521"
+    }
+  ]
 }

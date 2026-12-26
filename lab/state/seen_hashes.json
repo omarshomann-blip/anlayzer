@@ -3,10 +3,12 @@
   "limit": 5000,
   "hashes": [
     "42240c3af921dc0ba5395f98",
-    "3e897122371151c8943d14d8"
+    "3e897122371151c8943d14d8",
+    "43a46d0a7aa04b8771a18127"
   ],
   "gameIds": [
     "cc_184903829194",
-    "edge_back_rank_mate"
+    "edge_back_rank_mate",
+    "li_43a46d0a7aa0"
   ]
 }
