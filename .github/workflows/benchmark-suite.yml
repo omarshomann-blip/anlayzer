@@ -1,4 +1,4 @@
-name: ChessLab v5.0 Benchmark & Operations Suite (rev 532)
+name: ChessLab v6.0 Benchmark Suite (rev 600)
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       suite_mode:
-        description: 'Execution mode for ChessLab v5.0'
+        description: 'Execution mode for ChessLab v6.0 (rev 600)'
         required: true
         default: 'core8'
         type: choice
@@ -19,20 +19,15 @@ on:
           - anchor83
           - all_ready
           - judge_only
-          - factory_run
-          - observer_run
-          - auto_loop_once
-          - continuous_batch
           - holdout_verify
           - full_pipeline
 
 concurrency:
-  group: chesslab-v5-${{ github.event.inputs.suite_mode || 'core8' }}
+  group: chesslab-v6-bench-${{ github.event.inputs.suite_mode || 'core8' }}
   cancel-in-progress: false
 
 permissions:
   contents: write
-  pull-requests: write
   actions: read
 
 jobs:
@@ -41,23 +36,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Send standalone Telegram connectivity check
+      - name: Send standalone Telegram connectivity check (rev 600)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_MODE: 'test_telegram'
-          NOTIFY_EVENT: 'test_telegram'
-          NOTIFY_MESSAGE: 'job_id=${{ github.event.inputs.job_id }}'
-          TELEGRAM_FAIL_HARD: '1'
-        run: python lab/scripts/telegram_notify.py
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          job_id = os.environ.get("JOB_ID", "").strip() or "manual"
+          if not token or not chat_id:
+              print("Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID.", file=sys.stderr)
+              sys.exit(1)
+
+          payload = {
+              "chat_id": chat_id,
+              "text": f"اختبار اتصال تليجرام — ChessLab v6.0 (rev 600)\njob_id={job_id}",
+              "disable_web_page_preview": True,
+          }
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  res = json.loads(resp.read().decode("utf-8", errors="replace"))
+                  if not res.get("ok"):
+                      print("Telegram sendMessage returned ok=false.", file=sys.stderr)
+                      sys.exit(1)
+                  print("Telegram connectivity check OK.")
+          except urllib.error.HTTPError as exc:
+              print(f"Telegram sendMessage failed with HTTP {exc.code}.", file=sys.stderr)
+              sys.exit(1)
+          except Exception as exc:
+              print(f"Telegram sendMessage error: {type(exc).__name__}.", file=sys.stderr)
+              sys.exit(1)
+          PY
 
   run_lab_suite:
     if: ${{ github.event.inputs.suite_mode != 'test_telegram' }}
@@ -69,197 +93,102 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check remote_control.json pause guard
-        id: pause_guard
-        run: |
-          PAUSED=$(python3 -c "import json, pathlib; p=pathlib.Path('lab/state/remote_control.json'); d=json.loads(p.read_text('utf-8')) if p.is_file() else {}; print('true' if d.get('paused') else 'false')")
-          echo "paused=${PAUSED}" >> "$GITHUB_OUTPUT"
-          if [ "${PAUSED}" = "true" ]; then
-            echo "REMOTE_PAUSED: تم الإيقاف المؤقت من تليجرام (/pause)"
-            exit 0
-          fi
-
       - name: Set up Python 3.11
-        if: steps.pause_guard.outputs.paused != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Check unified v6.0 pause guard (control.json / state.json)
+        id: pause_guard
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          ctrl_p = pathlib.Path("lab/state/control.json")
+          state_p = pathlib.Path("lab/state/state.json")
+          ctrl = json.loads(ctrl_p.read_text("utf-8")) if ctrl_p.is_file() else {}
+          state = json.loads(state_p.read_text("utf-8")) if state_p.is_file() else {}
+          paused = (ctrl.get("command") == "pause") or (state.get("status") == "PAUSED_MANUAL")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"paused={'true' if paused else 'false'}\n")
+          print(f"pause_guard={paused} (status={state.get('status')} cmd={ctrl.get('command')})")
+          PY
 
       - name: Verify Anchor 83 SHA-256 lock
         if: steps.pause_guard.outputs.paused != 'true'
         id: anchor
         run: sha256sum -c lab/data/anchor83.sha256
 
-      - name: Check holdout isolation in generative scripts
-        if: steps.pause_guard.outputs.paused != 'true'
-        run: |
-          if grep -rnE '(open|read_text|Path)\s*\([^)]*holdout' lab/scripts/smart_observer.py lab/scripts/patch_writer.py; then
-            echo "ERROR: Forbidden holdout file read detected in generative scripts."
-            exit 1
-          fi
-          echo "Holdout isolation check OK"
-
       - name: Install python-chess
         if: steps.pause_guard.outputs.paused != 'true'
         run: pip install --no-cache-dir python-chess
 
-      - name: Install native Stockfish (when benchmark engine required)
-        if: ${{ steps.pause_guard.outputs.paused != 'true' && (github.event.inputs.suite_mode == 'smoke' || github.event.inputs.suite_mode == 'core8' || github.event.inputs.suite_mode == 'anchor83' || github.event.inputs.suite_mode == 'all_ready' || github.event.inputs.suite_mode == 'holdout_verify' || github.event.inputs.suite_mode == 'auto_loop_once' || github.event.inputs.suite_mode == 'continuous_batch' || github.event.inputs.suite_mode == 'full_pipeline') }}
+      - name: Install native Stockfish
+        if: ${{ steps.pause_guard.outputs.paused != 'true' && github.event.inputs.suite_mode != 'anchor83' && github.event.inputs.suite_mode != 'judge_only' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
-          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
 
-      - name: Execute selected lab suite_mode (v5.0 rev 532)
+      - name: Execute ChessLab v6.0 suite_mode (rev 600)
         if: steps.pause_guard.outputs.paused != 'true'
         id: exec
         env:
           JOB_ID: ${{ github.event.inputs.job_id }}
           SUITE_MODE: ${{ github.event.inputs.suite_mode }}
-          LAB_OUTPUT_DIR: results/${{ github.event.inputs.job_id }}
-          PLAYER_USERNAME: ${{ vars.PLAYER_USERNAME || '' }}
-          FACTORY_RSS_URLS: ${{ vars.FACTORY_RSS_URLS || '' }}
-          FACTORY_YOUTUBE_URLS: ${{ vars.FACTORY_YOUTUBE_URLS || '' }}
-          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
-          AUTO_MERGE_MODE: ${{ vars.AUTO_MERGE_MODE || 'pr' }}
-          CONTINUOUS_AUTO_COMMIT: 'true'
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 || '' }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 || '' }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 || '' }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 || '' }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 || '' }}
+          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 || '' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
+          GH_PAT: ${{ secrets.GH_PAT || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+          PYTHONUNBUFFERED: '1'
         run: |
           set -o pipefail
-          MODE="${SUITE_MODE}"
-          case "${MODE}" in
-            smoke|core8|anchor83|all_ready|holdout_verify)
-              python lab/scripts/run_benchmark.py 2>&1 | tee /tmp/bench_run.log
-              AUDIT_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" AUDIT_OUTPUT_PATH="${LAB_OUTPUT_DIR}/audit.json" python lab/scripts/audit_checks.py || true
-              JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges.json" python lab/scripts/judges.py || true
+          case "${SUITE_MODE}" in
+            anchor83)
+              echo "Anchor 83 SHA-256 verification passed (rev 600)."
               ;;
-            judge_only)
-              AUDIT_DIGEST_PATH="lab/state/latest_digest.json" AUDIT_OUTPUT_PATH="${LAB_OUTPUT_DIR}/audit.json" python lab/scripts/audit_checks.py || true
-              JUDGES_DIGEST_PATH="lab/state/latest_digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges.json" python lab/scripts/judges.py || true
-              ;;
-            factory_run)
-              python lab/scripts/match_factory.py 2>&1 | tee /tmp/bench_run.log
-              ;;
-            observer_run)
-              python lab/scripts/smart_observer.py 2>&1 | tee /tmp/bench_run.log
-              ;;
-            auto_loop_once)
-              mkdir -p "${LAB_OUTPUT_DIR}"
-              if [ -f lab/state/digest.json ]; then
-                cp lab/state/digest.json "${LAB_OUTPUT_DIR}/prev_digest.json"
-                JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/prev_digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges_prev.json" python lab/scripts/judges.py || true
-              fi
-              python lab/scripts/run_benchmark.py 2>&1 | tee /tmp/bench_run.log
-              JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges_champ.json" python lab/scripts/judges.py || true
-              python lab/scripts/smart_observer.py 2>&1 | tee -a /tmp/bench_run.log
-              python lab/scripts/patch_writer.py 2>&1 | tee -a /tmp/bench_run.log
-              CHAMPION_JUDGES_PATH="${LAB_OUTPUT_DIR}/judges_prev.json" CHALLENGER_JUDGES_PATH="${LAB_OUTPUT_DIR}/judges_champ.json" CHAMPION_DIGEST_PATH="${LAB_OUTPUT_DIR}/prev_digest.json" CHALLENGER_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" python lab/scripts/evolution_loop.py 2>&1 | tee -a /tmp/bench_run.log
-              ;;
-            continuous_batch)
-              git config user.name "chesslab-v5-bot"
-              git config user.email "actions@users.noreply.github.com"
-              python lab/scripts/continuous_batch_runner.py 2>&1 | tee /tmp/bench_run.log
-              ;;
-            full_pipeline)
-              python lab/scripts/match_factory.py 2>&1 | tee /tmp/bench_run.log
-              SUITE_MODE="core8" python lab/scripts/run_benchmark.py 2>&1 | tee -a /tmp/bench_run.log
-              JUDGES_DIGEST_PATH="${LAB_OUTPUT_DIR}/digest.json" JUDGES_OUTPUT_PATH="${LAB_OUTPUT_DIR}/judges.json" python lab/scripts/judges.py || true
-              python lab/scripts/smart_observer.py 2>&1 | tee -a /tmp/bench_run.log
+            smoke|core8|all_ready|judge_only|holdout_verify|full_pipeline)
+              python3 -m lab.main 2>&1 | tee /tmp/chesslab_bench.log
               ;;
             *)
-              echo "Unsupported SUITE_MODE=${MODE}"
+              echo "Unsupported SUITE_MODE=${SUITE_MODE}"
               exit 1
               ;;
           esac
-          python lab/scripts/manifest_builder.py
 
-      - name: Upload compact lab artifacts (5-day retention)
-        if: always() && steps.pause_guard.outputs.paused != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lab-v5-${{ github.event.inputs.suite_mode }}-${{ github.event.inputs.job_id }}
-          path: |
-            results/${{ github.event.inputs.job_id }}/digest.json
-            results/${{ github.event.inputs.job_id }}/audit.json
-            results/${{ github.event.inputs.job_id }}/judges.json
-            lab/state/status_manifest.json
-            lab/state/hypothesis.json
-            lab/state/latest_cvc.json
-            lab/state/api_quota_ledger.json
-            lab/state/defect_cooldown.json
-            lab/state/rollback_state.json
-            lab/state/current_batch.json
-            lab/reports/batches/
-          if-no-files-found: ignore
-          retention-days: 5
-
-      - name: Rotate old logs into lab/state/archive/
-        if: always() && steps.pause_guard.outputs.paused != 'true'
-        env:
-          STATE_GUARD_ACTION: 'rotate'
-        run: python lab/scripts/state_guard.py || true
-
-      - name: Commit updated lab/state and unified pool files [skip ci]
-        if: always() && steps.pause_guard.outputs.paused != 'true'
-        env:
-          AUTO_LOOP_ENABLED: ${{ vars.AUTO_LOOP_ENABLED || 'false' }}
-        run: |
-          git config user.name "chesslab-v5-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add lab/pool/unified_games.jsonl lab/state/status_manifest.json lab/state/digest.json lab/state/latest_digest.json lab/state/tuned_params.json lab/state/hourly_audit.json lab/state/auto_merge_ledger.json lab/state/latest_cvc.json lab/state/learning_log.jsonl lab/state/hypothesis.json lab/state/api_quota_ledger.json lab/state/last_patch.json lab/state/defect_cooldown.json lab/state/rollback_state.json lab/state/current_batch.json lab/state/active_run_watchdog.json lab/state/archive/ lab/reports/batches/ lab/data/queue/pending_games.json lab/data/queue/seen_hashes.json || true
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(lab-v5): update state for ${{ github.event.inputs.suite_mode }} (${{ github.event.inputs.job_id }}) rev 532 [skip ci]"
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-
-      - name: Post-merge health check & Auto-Rollback (main smoke/core8)
-        if: ${{ always() && steps.pause_guard.outputs.paused != 'true' && (github.event.inputs.suite_mode == 'smoke' || github.event.inputs.suite_mode == 'core8') }}
-        env:
-          STATE_GUARD_ACTION: 'post_merge_check'
-          GITHUB_SHA: ${{ github.sha }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          git config user.name "chesslab-v5-bot"
-          git config user.email "actions@users.noreply.github.com"
-          APPLY="0"
-          if [ "${GITHUB_REF_NAME}" = "main" ]; then
-            APPLY="1"
-          fi
-          AUTO_ROLLBACK_APPLY="${APPLY}" python lab/scripts/state_guard.py || true
-          git add lab/state/rollback_state.json lab/state/remote_control.json || true
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(lab-v5): record post-merge guard state rev 532 [skip ci]"
-          fi
-          if [ "$(git rev-list --count "origin/${GITHUB_REF_NAME}..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-
-      - name: Update lkg-verified checkpoint tag
-        if: ${{ steps.pause_guard.outputs.paused != 'true' && steps.exec.outcome == 'success' && steps.anchor.outcome == 'success' && github.ref_name == 'main' && (github.event.inputs.suite_mode == 'smoke' || github.event.inputs.suite_mode == 'core8' || github.event.inputs.suite_mode == 'anchor83') }}
-        env:
-          STATE_GUARD_ACTION: 'update_lkg'
-          PUSH_LKG_TAG: '1'
-        run: python lab/scripts/state_guard.py || true
-
-      - name: Send Telegram alert (with digest.json only on failure/suspicion)
-        if: always()
+      - name: Notify Telegram on fatal workflow failure only
+        if: failure()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NOTIFY_EVENT: 'round_finished'
-          NOTIFY_DIGEST_PATH: results/${{ github.event.inputs.job_id }}/digest.json
-          JOB_STATUS: ${{ job.status }}
+          RUN_ID: ${{ github.run_id }}
+          SUITE_MODE: ${{ github.event.inputs.suite_mode }}
+          JOB_ID: ${{ github.event.inputs.job_id }}
         run: |
-          TAIL_LOG=""
-          if [ "${JOB_STATUS}" != "success" ] && [ -f /tmp/bench_run.log ]; then
-            TAIL_LOG="$(tail -n 25 /tmp/bench_run.log | tr '\n' ' ' | cut -c1-900)"
-          fi
-          NOTIFY_ERROR_LINE="${TAIL_LOG}" NOTIFY_MESSAGE="mode=${{ github.event.inputs.suite_mode }} | status=${JOB_STATUS} | outcome=${{ steps.exec.outcome }} | anchor=${{ steps.anchor.outcome }} | job=${{ github.event.inputs.job_id }} | run=${{ github.run_id }}" python lab/scripts/telegram_notify.py || true
+          python3 - <<'PY'
+          import os, pathlib, sys
+          sys.path.insert(0, ".")
+          from lab.core.storage import redact_secrets, send_telegram_text
+          log_p = pathlib.Path("/tmp/chesslab_bench.log")
+          tail = ""
+          if log_p.is_file():
+              lines = log_p.read_text("utf-8", errors="replace").splitlines()
+              tail = "\n".join(lines[-20:])
+          msg = redact_secrets(
+              f"خطأ في benchmark-suite.yml — ChessLab v6.0 (rev 600)\n"
+              f"mode={os.environ.get('SUITE_MODE', '-')} | job={os.environ.get('JOB_ID', '-')} | run={os.environ.get('RUN_ID', '-')}\n{tail}"
+          )[:3500]
+          ok, detail = send_telegram_text(msg)
+          print(f"Failure alert sent: ok={ok} detail={detail}")
+          PY
