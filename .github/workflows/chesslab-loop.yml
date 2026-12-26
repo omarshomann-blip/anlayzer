@@ -12,7 +12,7 @@ on:
     - cron: '*/30 * * * *'
 
 concurrency:
-  group: chesslab-v6-loop
+  group: chesslab-main-git-push
   cancel-in-progress: false
 
 permissions:
@@ -105,15 +105,18 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, sys
           sys.path.insert(0, ".")
-          from lab.core.storage import redact_secrets, send_telegram_text
+          from lab.core.storage import format_repair_prompt_alert, send_telegram_text
           log_p = pathlib.Path("/tmp/chesslab_v6.log")
           tail = ""
           if log_p.is_file():
               lines = log_p.read_text("utf-8", errors="replace").splitlines()
               tail = "\n".join(lines[-20:])
-          msg = redact_secrets(
-              f"خطأ تقني في workflow chesslab-loop.yml (run {os.environ.get('RUN_ID', '-')})\n{tail}"
-          )[:3500]
+          msg = format_repair_prompt_alert(
+              ".github/workflows/chesslab-loop.yml",
+              tail or "فشل تشغيل chesslab-loop.yml دون تفاصيل إضافية.",
+              "افحص سبب الفشل أعلاه في lab/main.py أو lab/core/storage.py وأصلح السبب الجذري مع الحفاظ على حماية ملفات lab/state الأربعة.",
+              run_id=os.environ.get("RUN_ID", ""),
+          )
           ok, detail = send_telegram_text(msg)
           print(f"Failure alert sent: ok={ok} detail={detail}")
           PY
