@@ -277,6 +277,36 @@ def _call_gemini(
     return best_text, health
 
 
+def _is_request_too_large(status: Optional[int], err_text: str) -> bool:
+    if status == 413:
+        return True
+    if status not in (400, 429):
+        return False
+    low = (err_text or "").lower()
+    markers = (
+        "request too large",
+        "too large",
+        "tokens per minute",
+        "token limit",
+        "context_length",
+        "maximum context",
+        "reduce your message",
+        "rate_limit_exceeded",
+    )
+    return any(m in low for m in markers)
+
+
+def _shrink_prompt(prompt: str, max_chars: int) -> str:
+    if len(prompt) <= max_chars:
+        return prompt
+    marker = "\nDATA:\n"
+    if marker in prompt:
+        head, tail = prompt.split(marker, 1)
+        budget = max(240, max_chars - len(head) - len(marker) - 32)
+        return f"{head}{marker}{tail[:budget]}...(truncated)"
+    return prompt[: max(240, max_chars - 16)] + "...(truncated)"
+
+
 def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -293,47 +323,64 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
     timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
     ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
     models = list(ai_cfg.get("groqModelsFallback") or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
+    max_prompt_chars = int(ai_cfg.get("groqMaxPromptChars") or 2400)
+    compact_retry_chars = int(ai_cfg.get("groqCompactRetryChars") or 1200)
 
+    base_prompt = _shrink_prompt(prompt, max_prompt_chars)
     last_status = None
     last_headers: Dict[str, str] = {}
     last_model = models[0]
     for model in models:
         last_model = model
-        status, data, _, hdrs = _http_json(
-            "https://api.groq.com/openai/v1/chat/completions",
-            {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "User-Agent": ua,
-            },
-            payload={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "max_tokens": 900,
-            },
-            timeout_sec=timeout,
-        )
-        last_status = status
-        last_headers = hdrs
-        if status == 200 and isinstance(data, dict):
-            choices = data.get("choices") or []
-            msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
-            if msg:
-                rem_req = hdrs.get("x-ratelimit-remaining-requests")
-                rem_tok = hdrs.get("x-ratelimit-remaining-tokens")
-                return str(msg).strip(), {
-                    "configured": True,
-                    "httpStatus": 200,
+        attempts = [(base_prompt, 700)]
+        if len(base_prompt) > compact_retry_chars:
+            attempts.append((_shrink_prompt(base_prompt, compact_retry_chars), 450))
+        for attempt_idx, (candidate_prompt, max_tok) in enumerate(attempts):
+            status, data, err_text, hdrs = _http_json(
+                "https://api.groq.com/openai/v1/chat/completions",
+                {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": ua,
+                },
+                payload={
                     "model": model,
-                    "remainingRequests": rem_req,
-                    "remainingTokens": rem_tok,
-                    "quotaSource": "ترويسات API المباشرة" if (rem_req or rem_tok) else "تتبع محلي — لم تُرجع الترويسات رصيداً",
-                    "lastCheckedUtc": utc_now_iso(),
-                }
-        if status in (404, 429):
-            continue
-        break
+                    "messages": [{"role": "user", "content": candidate_prompt}],
+                    "temperature": 0.1,
+                    "max_tokens": max_tok,
+                },
+                timeout_sec=timeout,
+            )
+            last_status = status
+            last_headers = hdrs
+            if status == 200 and isinstance(data, dict):
+                choices = data.get("choices") or []
+                msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
+                if msg:
+                    rem_req = hdrs.get("x-ratelimit-remaining-requests")
+                    rem_tok = hdrs.get("x-ratelimit-remaining-tokens")
+                    return str(msg).strip(), {
+                        "configured": True,
+                        "httpStatus": 200,
+                        "model": model,
+                        "remainingRequests": rem_req,
+                        "remainingTokens": rem_tok,
+                        "quotaSource": "ترويسات API المباشرة" if (rem_req or rem_tok) else "تتبع محلي — لم تُرجع الترويسات رصيداً",
+                        "lastCheckedUtc": utc_now_iso(),
+                    }
+            if _is_request_too_large(status, err_text) and attempt_idx + 1 < len(attempts):
+                continue
+            if status in (404, 413, 429):
+                break
+            return None, {
+                "configured": True,
+                "httpStatus": last_status,
+                "model": last_model,
+                "remainingRequests": last_headers.get("x-ratelimit-remaining-requests"),
+                "remainingTokens": last_headers.get("x-ratelimit-remaining-tokens"),
+                "quotaSource": "ترويسات API المباشرة" if last_headers.get("x-ratelimit-remaining-requests") else "تتبع محلي",
+                "lastCheckedUtc": utc_now_iso(),
+            }
 
     return None, {
         "configured": True,
@@ -415,18 +462,23 @@ def _build_compact_evidence_packet(
     oracle_result: Dict[str, Any],
     deterministic_defects: List[Dict[str, Any]],
     games_since_prompt: Dict[str, Any],
+    max_moves: int = 20,
+    max_defects: int = 12,
+    include_reason: bool = True,
 ) -> str:
     sample_moves = []
-    for m in (analyzer_result or {}).get("moves", [])[:20]:
-        sample_moves.append({
+    for m in (analyzer_result or {}).get("moves", [])[:max_moves]:
+        row: Dict[str, Any] = {
             "ply": m.get("ply"),
             "san": m.get("san"),
             "cls": m.get("classification"),
             "winLoss": m.get("winLoss"),
             "cpLoss": m.get("evalDiffCp"),
             "mateEvent": m.get("mateEvent"),
-            "reasonAr": str(m.get("classificationReasonAr") or "")[:120],
-        })
+        }
+        if include_reason:
+            row["reasonAr"] = str(m.get("classificationReasonAr") or "")[:120]
+        sample_moves.append(row)
     packet = {
         "game": {
             "id": game_meta.get("id"),
@@ -446,9 +498,9 @@ def _build_compact_evidence_packet(
         "oracle": {
             "oracleRan": oracle_result.get("oracleRan"),
             "metrics": oracle_result.get("metrics"),
-            "sampleMoves": (oracle_result.get("moves") or [])[:20],
+            "sampleMoves": (oracle_result.get("moves") or [])[:max_moves],
         },
-        "deterministicDefects": deterministic_defects[:12],
+        "deterministicDefects": deterministic_defects[:max_defects],
         "gamesSinceLastPrompt": games_since_prompt,
     }
     return json.dumps(packet, ensure_ascii=False)
@@ -472,19 +524,40 @@ def run_triple_review(
     packet_str = _build_compact_evidence_packet(
         game_meta, analyzer_result, oracle_result, deterministic_defects, games_since_prompt
     )
+    ops_packet_str = _build_compact_evidence_packet(
+        game_meta,
+        analyzer_result,
+        oracle_result,
+        deterministic_defects,
+        games_since_prompt,
+        max_moves=6,
+        max_defects=5,
+        include_reason=False,
+    )
+    if len(ops_packet_str) > 2000:
+        ops_packet_str = _build_compact_evidence_packet(
+            game_meta,
+            analyzer_result,
+            oracle_result,
+            deterministic_defects,
+            games_since_prompt,
+            max_moves=3,
+            max_defects=3,
+            include_reason=False,
+        )
     valid_plies = {
         int(m["ply"]) for m in (analyzer_result or {}).get("moves", []) if isinstance(m.get("ply"), int)
     } | {
         int(m["ply"]) for m in (oracle_result.get("moves") or []) if isinstance(m.get("ply"), int)
     }
 
-    # 1. Groq operational review
+    # 1. Groq & OpenRouter operational review (capped payload to avoid Groq 413/429 TPM overflow)
     ops_prompt = (
         "أنت مراجع تشغيلي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل). "
         "راجع البيانات الخام فقط وأعد JSON فقط بالصيغة: "
         '{"verdict":"OK|WARN","summary":"جملة عربية واحدة","defects":[]}.\n'
         "يُمنع اختراع أي رقم أو ادعاء بلا evidence تحتوي field وactual.\n"
-        f"DATA:\n{packet_str}"
+        f"DATA:\n{ops_packet_str}"
     )
     groq_raw, groq_health = _call_groq(ops_prompt, config)
     openrouter_raw, or_health = _call_openrouter(ops_prompt, config)
@@ -495,12 +568,12 @@ def run_triple_review(
         xc_groq_prompt = (
             "راجع تقرير OpenRouter التالي مقابل البيانات الخام وأعد JSON فقط: "
             '{"agrees":true|false,"conflictNote":"مختصر"}.\n'
-            f"REPORT:\n{openrouter_raw[:800]}\nDATA:\n{packet_str[:2500]}"
+            f"REPORT:\n{openrouter_raw[:600]}\nDATA:\n{ops_packet_str[:1600]}"
         )
         xc_or_prompt = (
             "راجع تقرير Groq التالي مقابل البيانات الخام وأعد JSON فقط: "
             '{"agrees":true|false,"conflictNote":"مختصر"}.\n'
-            f"REPORT:\n{groq_raw[:800]}\nDATA:\n{packet_str[:2500]}"
+            f"REPORT:\n{groq_raw[:600]}\nDATA:\n{ops_packet_str[:1600]}"
         )
         xc_g_raw, _ = _call_groq(xc_groq_prompt, config)
         xc_o_raw, _ = _call_openrouter(xc_or_prompt, config)
