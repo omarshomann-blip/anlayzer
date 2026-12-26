@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'scripts/**'
+      - 'src/review/**'
       - 'lab/core/**'
       - 'lab/main.py'
   workflow_dispatch:
@@ -75,7 +76,10 @@ jobs:
           should_run = True
           if event_name == "push":
               if status == "WAITING_FOR_UPDATE":
-                  accepted, reason_ar, cur_hash, cur_sha = verify_new_update(state, watch_paths)
+                  gate_state = dict(state)
+                  if not gate_state.get("lockedAnalyzerHash") and ctrl.get("lockedAnalyzerHash"):
+                      gate_state["lockedAnalyzerHash"] = ctrl.get("lockedAnalyzerHash")
+                  accepted, reason_ar, cur_hash, cur_sha = verify_new_update(gate_state, watch_paths)
                   if accepted:
                       state["status"] = "RUNNING"
                       state["statusReason"] = f"تم فك القفل تلقائياً بعد دفع تحديث حقيقي (analyzerHash: {cur_hash[:12]}…)"
