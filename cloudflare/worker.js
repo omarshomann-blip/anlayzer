@@ -30,6 +30,17 @@ const WORKFLOW_FILE = "chesslab-loop.yml";
 const STATE_PATH = "lab/state/state.json";
 const CONTROL_PATH = "lab/state/control.json";
 const DEFECTS_PATH = "lab/state/defects.json";
+const CONFIG_PATH = "lab/config.json";
+const DEFAULT_WATCH_PATHS = [
+  "scripts/analyze_pgn.py",
+  "scripts/review_config.json",
+  "src/review/reviewPipeline.ts",
+  "src/review/classifier.ts",
+  "src/review/math.ts",
+  "src/review/tactics.ts",
+  "src/review/normalizer.ts",
+  "src/review/auditor.ts",
+];
 const NOT_MEASURED = "لم يُقَس بعد";
 const LOCAL_TRACKING_LABEL = "(تتبع محلي — لا يعرض API رصيداً مباشراً)";
 
@@ -259,6 +270,77 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
   const meta = await res.json();
   const text = decodeBase64Utf8(meta.content || "");
   return { ok: true, status: res.status, data: JSON.parse(text), sha: meta.sha || null, error: null };
+}
+
+function concatUint8Arrays(chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
+}
+
+function bytesToHex(buffer) {
+  const arr = new Uint8Array(buffer);
+  let hex = "";
+  for (let i = 0; i < arr.length; i++) {
+    hex += arr[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+/**
+ * Compute deterministic SHA-256 across live analyzer files from GitHub API,
+ * matching lab/core/storage.py:compute_analyzer_hash byte-for-byte.
+ * State files (`lab/state/*`) are strictly excluded.
+ */
+export async function computeLiveAnalyzerHash(env, watchPaths, fetchImpl = fetch) {
+  const cfg = getRepoConfig(env);
+  if (!cfg.token) {
+    return { ok: false, hash: null, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط." };
+  }
+  const list = Array.isArray(watchPaths) && watchPaths.length > 0 ? watchPaths : DEFAULT_WATCH_PATHS;
+  const sortedPaths = list
+    .map((p) => String(p || "").trim())
+    .filter((p) => p && !p.startsWith("lab/state/"))
+    .sort();
+
+  const encoder = new TextEncoder();
+  const chunks = [];
+  const missingBytes = encoder.encode("<MISSING>");
+  const sepBytes = encoder.encode("\n---\n");
+
+  for (const rel of sortedPaths) {
+    const encodedPath = rel.split("/").map(encodeURIComponent).join("/");
+    const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: noCacheHeaders(cfg.token, { Accept: "application/vnd.github.raw+json" }),
+      cf: { cacheTtl: 0, cacheEverything: false },
+    });
+    chunks.push(encoder.encode(`PATH:${rel}\n`));
+    if (res.status === 404) {
+      chunks.push(missingBytes);
+    } else if (res.ok) {
+      const ab = await res.arrayBuffer();
+      chunks.push(new Uint8Array(ab));
+    } else {
+      const body = await res.text().catch(() => "");
+      return {
+        ok: false,
+        hash: null,
+        error: redactSecrets(`HTTP ${res.status} أثناء قراءة ${rel}: ${body.slice(0, 80)}`, env),
+      };
+    }
+    chunks.push(sepBytes);
+  }
+
+  const digest = await crypto.subtle.digest("SHA-256", concatUint8Arrays(chunks));
+  return { ok: true, hash: bytesToHex(digest), error: null };
 }
 
 async function writeControlJson(env, commandObj, fetchImpl = fetch) {
@@ -603,10 +685,27 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
       return `تم تجاهل أمر (تشغيل / استئناف) المكرر. انتظر ${persistWaitSec} ثانية قبل إعادة المحاولة.`;
     }
 
-    // Idempotency checks against live state.json & control.json
+    // Idempotency & live analyzerHash check against GitHub API directly
+    let unlockDetectedMsg = "";
     if (stateData.status === "WAITING_FOR_UPDATE") {
-      markButtonUsed(effectiveChatId, btnInfo, nowMs);
-      return "النظام مقفل حالياً بانتظار تحديث حقيقي يغيّر analyzerHash بعد آخر برومبت. ارفع التحديث أولاً ثم أعد الضغط.";
+      const cfgRes = await readRepoJson(env, CONFIG_PATH, fetchImpl);
+      const watchPaths =
+        cfgRes.ok && cfgRes.data && Array.isArray(cfgRes.data.analyzerWatchPaths)
+          ? cfgRes.data.analyzerWatchPaths
+          : DEFAULT_WATCH_PATHS;
+      const liveHashRes = await computeLiveAnalyzerHash(env, watchPaths, fetchImpl);
+      if (!liveHashRes.ok) {
+        markButtonUsed(effectiveChatId, btnInfo, nowMs);
+        return `تعذر التحقق المباشر من analyzerHash عبر GitHub API: ${liveHashRes.error}`;
+      }
+      const lockedHash = typeof stateData.lockedAnalyzerHash === "string" ? stateData.lockedAnalyzerHash.trim() : "";
+      if (lockedHash && liveHashRes.hash === lockedHash) {
+        markButtonUsed(effectiveChatId, btnInfo, nowMs);
+        return `النظام مقفل حالياً: analyzerHash الفعلي (${liveHashRes.hash.slice(0, 12)}…) مطابق للقفل (${lockedHash.slice(0, 12)}…). ارفع تحديثاً حقيقياً يغيّر ملفات المحلل ثم أعد الضغط.`;
+      }
+      unlockDetectedMsg = lockedHash
+        ? `\nتم رصد تغيّر حقيقي في analyzerHash (${lockedHash.slice(0, 12)}… ← ${liveHashRes.hash.slice(0, 12)}…).`
+        : `\nanalyzerHash الفعلي: ${liveHashRes.hash.slice(0, 12)}….`;
     }
     if (stateData.status === "RUNNING" && ctrlData.command !== "pause") {
       markButtonUsed(effectiveChatId, btnInfo, nowMs);
@@ -618,7 +717,7 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
     if (!w.ok) return `تعذر تسجيل أمر التشغيل: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_run", fetchImpl);
     if (!d.ok) return `تم تسجيل أمر التشغيل لكن تعذر إطلاق السلسلة: ${d.error}`;
-    return "تم إرسال أمر (تشغيل / استئناف). إذا كان النظام مقفلاً بعد برومبت، فلن يستأنف إلا بعد التحقق من تغيّر analyzerHash الحقيقي.";
+    return `تم إرسال أمر (تشغيل / استئناف).${unlockDetectedMsg}`;
   }
 
   if (btnInfo && btnInfo.key === "pause") {
