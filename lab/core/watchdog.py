@@ -63,6 +63,7 @@ from .storage import (
     atomic_write_json,
     atomic_write_text,
     commit_and_push,
+    format_repair_prompt_alert,
     redact_secrets,
     send_telegram_text,
     utc_now_iso,
@@ -1084,12 +1085,18 @@ def run_watchdog(repo_root: Path = REPO_ROOT) -> int:
         stage_paths,
         commit_msg,
         branch=branch,
-        max_retries=3,
+        max_retries=5,
         repo_root=repo_root,
         notify_on_failure=False,
     )
     if not push_ok:
-        alerts.append(f"فشل رفع تعديلات watchdog إلى GitHub: {push_detail[:200]}")
+        alerts.append(
+            format_repair_prompt_alert(
+                "lab/core/watchdog.py",
+                push_detail,
+                "راجع تعارضات الدفع إلى main وتأكد من تنسيق concurrency (chesslab-main-git-push) وحماية lab/state الأربعة.",
+            )
+        )
 
     # If cloudflare/worker.js was patched and pushed, deploy `tele` immediately
     if push_ok and "cloudflare/worker.js" in code_files_patched:
