@@ -274,7 +274,49 @@ def _call_gemini(
             "reason": last_err[:100],
         })
 
+    if best_text is None:
+        health["unavailableReason"] = classify_unavailable_reason(health, is_gemini=True)
     return best_text, health
+
+
+def classify_unavailable_reason(health: Dict[str, Any], is_gemini: bool = False) -> str:
+    """Return a short, secret-free failure code explaining why a provider returned UNAVAILABLE."""
+    if is_gemini:
+        cfg_cnt = int(health.get("configuredCount") or 0)
+        if cfg_cnt == 0:
+            return "no_key"
+        keys = health.get("keys") or []
+        if not keys:
+            return "skipped"
+        if all(str(k.get("status") or "") == "cooldown" for k in keys):
+            return "cooldown_429"
+        statuses = [k.get("httpStatus") for k in keys if k.get("httpStatus") is not None]
+        reasons_low = " ".join(str(k.get("reason") or "").lower() for k in keys)
+        if 429 in statuses:
+            return "429"
+        if 401 in statuses:
+            return "401"
+        if 403 in statuses:
+            return "403"
+        if 404 in statuses:
+            return "404"
+        if "timeout" in reasons_low or "timed out" in reasons_low:
+            return "timeout"
+        if statuses:
+            return f"http_{statuses[-1]}"
+        return "net_err"
+
+    if not bool(health.get("configured")):
+        return "no_key"
+    st = health.get("httpStatus")
+    err_low = str(health.get("errorSnippet") or "").lower()
+    if st in (401, 403, 404, 413, 429):
+        return str(st)
+    if "timeout" in err_low or "timed out" in err_low:
+        return "timeout"
+    if isinstance(st, int) and st > 0:
+        return f"http_{st}"
+    return "net_err"
 
 
 def _is_request_too_large(status: Optional[int], err_text: str) -> bool:
@@ -328,6 +370,7 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
 
     base_prompt = _shrink_prompt(prompt, max_prompt_chars)
     last_status = None
+    last_err_text = ""
     last_headers: Dict[str, str] = {}
     last_model = models[0]
     for model in models:
@@ -352,6 +395,7 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
                 timeout_sec=timeout,
             )
             last_status = status
+            last_err_text = err_text
             last_headers = hdrs
             if status == 200 and isinstance(data, dict):
                 choices = data.get("choices") or []
@@ -372,25 +416,31 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
                 continue
             if status in (404, 413, 429):
                 break
-            return None, {
+            err_health = {
                 "configured": True,
                 "httpStatus": last_status,
                 "model": last_model,
                 "remainingRequests": last_headers.get("x-ratelimit-remaining-requests"),
                 "remainingTokens": last_headers.get("x-ratelimit-remaining-tokens"),
                 "quotaSource": "ترويسات API المباشرة" if last_headers.get("x-ratelimit-remaining-requests") else "تتبع محلي",
+                "errorSnippet": redact_secrets(last_err_text)[:100],
                 "lastCheckedUtc": utc_now_iso(),
             }
+            err_health["unavailableReason"] = classify_unavailable_reason(err_health, is_gemini=False)
+            return None, err_health
 
-    return None, {
+    fail_health = {
         "configured": True,
         "httpStatus": last_status,
         "model": last_model,
         "remainingRequests": last_headers.get("x-ratelimit-remaining-requests"),
         "remainingTokens": last_headers.get("x-ratelimit-remaining-tokens"),
         "quotaSource": "ترويسات API المباشرة" if last_headers.get("x-ratelimit-remaining-requests") else "تتبع محلي",
+        "errorSnippet": redact_secrets(last_err_text)[:100],
         "lastCheckedUtc": utc_now_iso(),
     }
+    fail_health["unavailableReason"] = classify_unavailable_reason(fail_health, is_gemini=False)
+    return None, fail_health
 
 
 def _call_openrouter(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
@@ -411,10 +461,11 @@ def _call_openrouter(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str]
         or ["meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-8b:free", "google/gemma-3-27b-it:free"]
     )
     last_status = None
+    last_err_text = ""
     last_model = models[0]
     for model in models:
         last_model = model
-        status, data, _, _ = _http_json(
+        status, data, err_text, _ = _http_json(
             "https://openrouter.ai/api/v1/chat/completions",
             {
                 "Authorization": f"Bearer {api_key}",
@@ -430,6 +481,7 @@ def _call_openrouter(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str]
             timeout_sec=timeout,
         )
         last_status = status
+        last_err_text = err_text
         if status == 200 and isinstance(data, dict):
             choices = data.get("choices") or []
             msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
@@ -446,14 +498,17 @@ def _call_openrouter(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str]
             continue
         break
 
-    return None, {
+    fail_health = {
         "configured": True,
         "httpStatus": last_status,
         "model": last_model,
         "creditsRemaining": None,
         "quotaSource": "تتبع محلي",
+        "errorSnippet": redact_secrets(last_err_text)[:100],
         "lastCheckedUtc": utc_now_iso(),
     }
+    fail_health["unavailableReason"] = classify_unavailable_reason(fail_health, is_gemini=False)
+    return None, fail_health
 
 
 def _build_compact_evidence_packet(
@@ -608,10 +663,18 @@ def run_triple_review(
         ai_defects.extend(acc)
         rejected_count += rej
 
+    def _verdict_label(parsed_obj: Dict[str, Any], raw_text: Optional[str], health_obj: Dict[str, Any], ok_fallback: str, is_gem: bool = False) -> str:
+        if parsed_obj.get("verdict"):
+            return str(parsed_obj.get("verdict"))
+        if raw_text:
+            return ok_fallback if parsed_obj else "UNAVAILABLE(parse_err)"
+        reason = str(health_obj.get("unavailableReason") or classify_unavailable_reason(health_obj, is_gemini=is_gem))
+        return f"UNAVAILABLE({reason})"
+
     return {
-        "geminiVerdict": str(gemini_obj.get("verdict") or ("UNAVAILABLE" if not gemini_raw else "PASS")),
-        "groqVerdict": str(groq_obj.get("verdict") or ("UNAVAILABLE" if not groq_raw else "OK")),
-        "openrouterVerdict": str(or_obj.get("verdict") or ("UNAVAILABLE" if not openrouter_raw else "OK")),
+        "geminiVerdict": _verdict_label(gemini_obj, gemini_raw, gemini_health, "PASS", is_gem=True),
+        "groqVerdict": _verdict_label(groq_obj, groq_raw, groq_health, "OK", is_gem=False),
+        "openrouterVerdict": _verdict_label(or_obj, openrouter_raw, or_health, "OK", is_gem=False),
         "crossConflict": cross_conflict,
         "geminiSummary": redact_secrets(str(gemini_obj.get("summary") or ""))[:300],
         "aiDefects": ai_defects,
