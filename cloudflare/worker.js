@@ -45,6 +45,85 @@ export const REPLY_KEYBOARD = {
 
 const EXCLUDED_GEMINI_PARTS = ["image", "tts", "embedding", "whisper", "imagen", "veo", "aqa"];
 
+// Button cooldowns (ms): 15s for read buttons, 30s for state-mutating control buttons
+const READ_COOLDOWN_MS = 15_000;
+const CONTROL_COOLDOWN_MS = 30_000;
+const DEDUP_TTL_MS = 5 * 60_000;
+const MAX_CACHE_ENTRIES = 250;
+
+const _seenUpdateIds = new Map();
+const _buttonCooldowns = new Map();
+
+function _pruneMap(map, ttlMs, nowMs) {
+  if (map.size <= MAX_CACHE_ENTRIES) return;
+  for (const [k, ts] of map.entries()) {
+    if (nowMs - ts >= ttlMs || map.size > MAX_CACHE_ENTRIES) {
+      map.delete(k);
+    }
+  }
+}
+
+function normalizeButtonKey(text) {
+  const cmd = String(text || "").trim();
+  if (cmd === "تشغيل / استئناف" || cmd === "/run" || cmd === "/resume") return { key: "run", kind: "control" };
+  if (cmd === "إيقاف مؤقت" || cmd === "/pause") return { key: "pause", kind: "control" };
+  if (cmd === "اصنع برومبت الآن" || cmd === "/prompt") return { key: "generate_prompt", kind: "control" };
+  if (cmd === "الحالة الحية" || cmd === "/status" || cmd === "/start") return { key: "status", kind: "read" };
+  if (cmd === "فحص المفاتيح" || cmd === "/keys") return { key: "keys", kind: "read" };
+  if (cmd === "الأخطاء الحالية" || cmd === "/defects") return { key: "defects", kind: "read" };
+  return null;
+}
+
+function checkAndGetRemainingCooldownSec(chatId, btnInfo, nowMs = Date.now()) {
+  if (!btnInfo) return 0;
+  const cdMs = btnInfo.kind === "control" ? CONTROL_COOLDOWN_MS : READ_COOLDOWN_MS;
+  const mapKey = `${String(chatId || "global")}:${btnInfo.key}`;
+  const last = _buttonCooldowns.get(mapKey) || 0;
+  if (last > 0 && nowMs - last < cdMs) {
+    return Math.max(1, Math.ceil((cdMs - (nowMs - last)) / 1000));
+  }
+  return 0;
+}
+
+function markButtonUsed(chatId, btnInfo, nowMs = Date.now()) {
+  if (!btnInfo) return;
+  const mapKey = `${String(chatId || "global")}:${btnInfo.key}`;
+  _buttonCooldowns.set(mapKey, nowMs);
+  _pruneMap(_buttonCooldowns, CONTROL_COOLDOWN_MS * 2, nowMs);
+}
+
+function isDuplicateUpdateId(updateId, nowMs = Date.now()) {
+  if (updateId === undefined || updateId === null || updateId === "") return false;
+  const key = String(updateId);
+  const prev = _seenUpdateIds.get(key) || 0;
+  if (prev > 0 && nowMs - prev < DEDUP_TTL_MS) {
+    return true;
+  }
+  _seenUpdateIds.set(key, nowMs);
+  _pruneMap(_seenUpdateIds, DEDUP_TTL_MS, nowMs);
+  return false;
+}
+
+function getPersistentControlCooldownSec(controlData, targetCmd, nowMs = Date.now()) {
+  if (!controlData || typeof controlData !== "object") return 0;
+  const prevCmd = String(controlData.command || "").trim();
+  if (prevCmd !== targetCmd) return 0;
+  const rawTs = controlData.lastCommandAt || controlData.updatedAt || controlData.requestedAtUtc;
+  if (!rawTs) return 0;
+  const parsed = Date.parse(String(rawTs));
+  if (!Number.isFinite(parsed)) return 0;
+  const elapsed = nowMs - parsed;
+  if (elapsed >= 0 && elapsed < CONTROL_COOLDOWN_MS) {
+    return Math.max(1, Math.ceil((CONTROL_COOLDOWN_MS - elapsed) / 1000));
+  }
+  return 0;
+}
+
+export function _resetWorkerCooldownCachesForTests() {
+  _seenUpdateIds.clear();
+  _buttonCooldowns.clear();
+}
+
 function readEnv(env, key, fallback = "") {
   const raw = env && Object.prototype.hasOwnProperty.call(env, key) ? env[key] : undefined;
   const val = String(raw || "").trim();
@@ -187,11 +266,14 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   if (!cfg.token) {
     return { ok: false, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker." };
   }
+  const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   const payload = {
     schemaVersion: "6.0",
     command: commandObj.command,
     commandId: `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    requestedAtUtc: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    requestedAtUtc: nowIso,
+    lastCommandAt: nowIso,
+    updatedAt: nowIso,
     requestedBy: commandObj.requestedBy || "telegram",
     forcePromptRequested: Boolean(commandObj.forcePromptRequested),
   };
@@ -494,10 +576,44 @@ async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
   return { ok: true, status: res.status };
 }
 
-export async function routeCommand(text, env, fromUser = "telegram", fetchImpl = fetch) {
+export async function routeCommand(text, env, fromUser = "telegram", fetchImpl = fetch, chatId = "") {
   const cmd = String(text || "").trim();
+  const btnInfo = normalizeButtonKey(cmd);
+  const nowMs = Date.now();
+  const effectiveChatId = String(chatId || "").trim() || readEnv(env, "TELEGRAM_CHAT_ID") || "global";
 
-  if (cmd === "تشغيل / استئناف" || cmd === "/run" || cmd === "/resume") {
+  // Per-button, per-chat in-memory cooldown check before touching GitHub or external APIs
+  const memWaitSec = checkAndGetRemainingCooldownSec(effectiveChatId, btnInfo, nowMs);
+  if (memWaitSec > 0) {
+    return `تم تجاهل الضغط المكرر على هذا الزر. انتظر ${memWaitSec} ثانية قبل إعادة المحاولة.`;
+  }
+
+  if (btnInfo && btnInfo.key === "run") {
+    const [ctrlRes, stateRes] = await Promise.all([
+      readRepoJson(env, CONTROL_PATH, fetchImpl),
+      readRepoJson(env, STATE_PATH, fetchImpl),
+    ]);
+    const ctrlData = ctrlRes.ok && ctrlRes.data ? ctrlRes.data : {};
+    const stateData = stateRes.ok && stateRes.data ? stateRes.data : {};
+
+    // Cross-isolate persistent cooldown check via control.json lastCommandAt
+    const persistWaitSec = getPersistentControlCooldownSec(ctrlData, "run", nowMs);
+    if (persistWaitSec > 0) {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return `تم تجاهل أمر (تشغيل / استئناف) المكرر. انتظر ${persistWaitSec} ثانية قبل إعادة المحاولة.`;
+    }
+
+    // Idempotency checks against live state.json & control.json
+    if (stateData.status === "WAITING_FOR_UPDATE") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return "النظام مقفل حالياً بانتظار تحديث حقيقي يغيّر analyzerHash بعد آخر برومبت. ارفع التحديث أولاً ثم أعد الضغط.";
+    }
+    if (stateData.status === "RUNNING" && ctrlData.command !== "pause") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return "النظام يعمل بالفعل.";
+    }
+
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     const w = await writeControlJson(env, { command: "run", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
     if (!w.ok) return `تعذر تسجيل أمر التشغيل: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_run", fetchImpl);
@@ -505,22 +621,51 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
     return "تم إرسال أمر (تشغيل / استئناف). إذا كان النظام مقفلاً بعد برومبت، فلن يستأنف إلا بعد التحقق من تغيّر analyzerHash الحقيقي.";
   }
 
-  if (cmd === "إيقاف مؤقت" || cmd === "/pause") {
+  if (btnInfo && btnInfo.key === "pause") {
+    const [ctrlRes, stateRes] = await Promise.all([
+      readRepoJson(env, CONTROL_PATH, fetchImpl),
+      readRepoJson(env, STATE_PATH, fetchImpl),
+    ]);
+    const ctrlData = ctrlRes.ok && ctrlRes.data ? ctrlRes.data : {};
+    const stateData = stateRes.ok && stateRes.data ? stateRes.data : {};
+
+    const persistWaitSec = getPersistentControlCooldownSec(ctrlData, "pause", nowMs);
+    if (persistWaitSec > 0) {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return `تم تجاهل أمر (إيقاف مؤقت) المكرر. انتظر ${persistWaitSec} ثانية قبل إعادة المحاولة.`;
+    }
+
+    if (stateData.status === "PAUSED_MANUAL" && ctrlData.command !== "run") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return "النظام متوقف مؤقتاً بالفعل.";
+    }
+
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     const w = await writeControlJson(env, { command: "pause", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
     if (!w.ok) return `تعذر تسجيل أمر الإيقاف المؤقت: ${w.error}`;
     await dispatchWorkflow(env, "telegram_pause", fetchImpl);
     return "تم إرسال أمر (إيقاف مؤقت). سيتوقف التشغيل بأمان بعد حفظ الحالة.";
   }
 
-  if (cmd === "الحالة الحية" || cmd === "/status" || cmd === "/start") {
+  if (btnInfo && btnInfo.key === "status") {
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     return handleLiveStatus(env, fetchImpl);
   }
 
-  if (cmd === "فحص المفاتيح" || cmd === "/keys") {
+  if (btnInfo && btnInfo.key === "keys") {
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     return handleCheckKeys(env, fetchImpl);
   }
 
-  if (cmd === "اصنع برومبت الآن" || cmd === "/prompt") {
+  if (btnInfo && btnInfo.key === "generate_prompt") {
+    const ctrlRes = await readRepoJson(env, CONTROL_PATH, fetchImpl);
+    const ctrlData = ctrlRes.ok && ctrlRes.data ? ctrlRes.data : {};
+    const persistWaitSec = getPersistentControlCooldownSec(ctrlData, "generate_prompt", nowMs);
+    if (persistWaitSec > 0) {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return `تم تجاهل طلب (اصنع برومبت الآن) المكرر. انتظر ${persistWaitSec} ثانية قبل إعادة المحاولة.`;
+    }
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     const w = await writeControlJson(env, { command: "generate_prompt", requestedBy: fromUser, forcePromptRequested: true }, fetchImpl);
     if (!w.ok) return `تعذر تسجيل طلب البرومبت: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_prompt", fetchImpl);
@@ -528,7 +673,8 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
     return "تم طلب توليد وإرسال ملف latest_prompt.md فوراً. سيصلك كمرفق فور اكتمال التشغيل.";
   }
 
-  if (cmd === "الأخطاء الحالية" || cmd === "/defects") {
+  if (btnInfo && btnInfo.key === "defects") {
+    markButtonUsed(effectiveChatId, btnInfo, nowMs);
     return handleOpenDefects(env, fetchImpl);
   }
 
@@ -586,10 +732,11 @@ export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
 
     targetChatId = incomingChatId;
 
+    // Immediately acknowledge callback_query to clear Telegram's loading spinner
     if (cb && cb.id) {
       const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
       if (botToken) {
-        fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
+        await fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ callback_query_id: cb.id }),
@@ -597,7 +744,12 @@ export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
       }
     }
 
-    const replyText = await routeCommand(text, env, fromUser, fetchImpl);
+    // Deduplicate repeated Telegram webhook deliveries by update_id
+    if (isDuplicateUpdateId(update && update.update_id)) {
+      return new Response("OK", { status: 200 });
+    }
+
+    const replyText = await routeCommand(text, env, fromUser, fetchImpl, targetChatId);
     await sendTelegramMessage(env, targetChatId, replyText, fetchImpl);
     return new Response("OK", { status: 200 });
   } catch (err) {
