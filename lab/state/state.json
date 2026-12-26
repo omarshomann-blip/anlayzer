@@ -2,13 +2,13 @@
   "schemaVersion": "6.0",
   "scriptRev": 600,
   "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت P-001-20261226: تصعيد فوري لوجود 1 عيب blocker",
-  "commitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
-  "analyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521",
-  "lockedCommitSha": "de8b21e3a998ebedb0fcd46c0f66005dd3e5eb15",
-  "lockedAnalyzerHash": "2ac932eaae5d40afa58f2de20d7beb613f325cb131b9cd573d00f1a7e62fe521",
-  "lockedAtUtc": "2026-12-26T13:09:28Z",
-  "updateCycle": 1,
+  "statusReason": "تم إصدار البرومبت P-002-20261226: تصعيد لتكرار 5 عيب significant في مباراتين مختلفتين أو أكثر",
+  "commitSha": "dead1cf2bdbdf0ae59484c0f05bac1603a61b022",
+  "analyzerHash": "8525dec814f6b57be62854316c935079d241fd71a9079e620dfe91243e85a166",
+  "lockedCommitSha": "dead1cf2bdbdf0ae59484c0f05bac1603a61b022",
+  "lockedAnalyzerHash": "8525dec814f6b57be62854316c935079d241fd71a9079e620dfe91243e85a166",
+  "lockedAtUtc": "2026-12-26T14:26:14Z",
+  "updateCycle": 2,
   "gamesSinceLastPrompt": {
     "total": 0,
     "chesscom": 0,
@@ -16,36 +16,36 @@
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 3,
+  "totalGamesAllTime": 4,
   "currentGame": null,
   "lastGame": {
-    "id": "li_43a46d0a7aa0",
-    "source": "lichess",
-    "rating": 3031,
-    "timeControl": "bullet",
-    "category": "online_real",
-    "plies": 118,
-    "durationSec": 398.5,
+    "id": "sf_500v2200_04b0bc03a4",
+    "source": "stockfish",
+    "rating": 1350,
+    "timeControl": "local_engine",
+    "category": "sparring_500v2200",
+    "plies": 84,
+    "durationSec": 528.01,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 92.2,
-    "newDefectsCount": 7,
+    "oracleCaps": 86.57,
+    "newDefectsCount": 3,
     "geminiVerdict": "UNAVAILABLE",
     "groqVerdict": "UNAVAILABLE",
     "openrouterVerdict": "UNAVAILABLE"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 6,
+    "significant": 9,
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "P-001-20261226",
-    "sentAtUtc": "2026-12-26T13:09:28Z",
-    "defectsCount": 1,
-    "reason": "تصعيد فوري لوجود 1 عيب blocker"
+    "id": "P-002-20261226",
+    "sentAtUtc": "2026-12-26T14:26:14Z",
+    "defectsCount": 9,
+    "reason": "تصعيد لتكرار 5 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -60,27 +60,27 @@
         },
         {
           "id": "k2",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k3",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k4",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k5",
-          "httpStatus": 503,
+          "httpStatus": null,
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "reason": "The read operation timed out"
         },
         {
           "id": "k6",
@@ -90,7 +90,7 @@
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T13:09:03Z"
+      "lastCheckedUtc": "2026-12-26T14:24:30Z"
     },
     "groq": {
       "configured": true,
@@ -99,7 +99,7 @@
       "remainingRequests": null,
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:09:03Z"
+      "lastCheckedUtc": "2026-12-26T14:24:28Z"
     },
     "openrouter": {
       "configured": true,
@@ -107,19 +107,19 @@
       "model": "google/gemma-3-27b-it:free",
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
-      "lastCheckedUtc": "2026-12-26T13:09:03Z"
+      "lastCheckedUtc": "2026-12-26T14:24:30Z"
     },
     "github": {
       "configured": true,
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798293518,
+      "resetUtc": 1798298240,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-26T12:58:38Z"
+      "lastCheckedUtc": "2026-12-26T14:17:19Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T13:09:28Z",
-  "lastUpdatedCairo": "2026-12-26 15:09:28 EET"
+  "lastUpdatedUtc": "2026-12-26T14:26:14Z",
+  "lastUpdatedCairo": "2026-12-26 16:26:14 EET"
 }
