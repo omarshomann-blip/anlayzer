@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 417).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 418).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 417, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 418, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 417, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 418, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -1454,8 +1454,86 @@ def main() -> int:
             for b in digest_obj["errorsBySignature"].values():
                 assert len(b["samples"]) <= 3
 
+    def test_p002_20261226_regressions() -> None:
+        # D-8AE2149D: ply 30 Bxb2, winLoss=11.89, cpLoss=130 -> inaccuracy (never miss)
+        cls_8ae, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=25, mover_white=False,
+            played_uci="d4b2", played_san="Bxb2", best_move_uci="d8c7",
+            win_before=68.0, win_loss=11.89, cp_loss=130, mate_event=None,
+            pv_gap_win12=12.0, is_real_sacrifice=False, played_cp_mover=60,
+            prev_opp_win_loss=15.0, prev_opp_cp_loss=200, win_after=56.11,
+            config=config,
+        )
+        assert cls_8ae in ("inaccuracy", "mistake"), f"D-8AE2149D got {cls_8ae}"
+        assert cls_8ae != "miss", "D-8AE2149D must not escalate 11.89% loss to miss"
+
+        # D-4CA7EDDA: ply 40 Rc3, winLoss=0.92, cpLoss=16 (or cp drift in decided position) -> excellent (never inaccuracy)
+        cls_4ca, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=22, mover_white=False,
+            played_uci="c8c3", played_san="Rc3", best_move_uci="c8c4",
+            win_before=90.0, win_loss=0.92, cp_loss=16, mate_event=None,
+            pv_gap_win12=1.0, is_real_sacrifice=False, played_cp_mover=450,
+            win_after=89.08, config=config,
+        )
+        assert cls_4ca in ("best", "excellent"), f"D-4CA7EDDA got {cls_4ca}"
+
+        # D-AB65FC87: ply 57 Bc2, winLoss=3.03, cpLoss=88 -> excellent (never inaccuracy)
+        cls_ab6, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=18, mover_white=True,
+            played_uci="d3c2", played_san="Bc2", best_move_uci="b1c2",
+            win_before=12.0, win_loss=3.03, cp_loss=88, mate_event=None,
+            pv_gap_win12=3.0, is_real_sacrifice=False, played_cp_mover=-350,
+            win_after=8.97, config=config,
+        )
+        assert cls_ab6 == "excellent", f"D-AB65FC87 expected excellent, got {cls_ab6}"
+
+        # D-99C47F8B: ply 83 Rxc3, winLoss=3.53, cpLoss=109 -> good (never mistake)
+        cls_99c, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=15, mover_white=True,
+            played_uci="d3c3", played_san="Rxc3", best_move_uci="c1b2",
+            win_before=18.0, win_loss=3.53, cp_loss=109, mate_event=None,
+            pv_gap_win12=4.0, is_real_sacrifice=False, played_cp_mover=-260,
+            win_after=14.47, config=config,
+        )
+        assert cls_99c == "good", f"D-99C47F8B expected good, got {cls_99c}"
+
+        # D-D01AE79C & D-577BA165: zero loss & 0 cpLoss with no mateEvent -> best (never blunder/mistake)
+        for did, uci, san, best_u in (
+            ("D-D01AE79C", "b3d5", "Bxd5", "b3c2"),
+            ("D-577BA165", "b2b1", "Kb1", "b2a2"),
+        ):
+            cls_z, _, _, _ = ap.classify_move_v4_with_rule(
+                is_book=False, legal_moves_count=10, mover_white=True,
+                played_uci=uci, played_san=san, best_move_uci=best_u,
+                win_before=98.0, win_loss=0.0, cp_loss=0, mate_event=None,
+                pv_gap_win12=0.0, is_real_sacrifice=False, played_cp_mover=900,
+                win_after=98.0, config=config,
+            )
+            assert cls_z == "best", f"{did} expected best on 0/0 non-mate, got {cls_z}"
+
+        # D-12177701: Kf1 horizon transition from numeric evalBefore to forced mate against -> allowed_mate preserved
+        wl_kf1 = ap.compute_move_win_and_cp_loss_v4(
+            eval_before={"cpWhite": -900, "mateWhite": None, "bestMove": "e1f1", "depth": 16},
+            eval_after={"cpWhite": None, "mateWhite": -4, "depth": 18},
+            mover_white=True,
+            played_uci="e1f1",
+            played_san="Kf1",
+            config=config,
+        )
+        assert wl_kf1["mateEvent"] == "allowed_mate", f"D-12177701 got mateEvent={wl_kf1['mateEvent']}"
+
+        # D-77688871 & D-69852FFD: analyzer still honors lost_mate_to_position -> miss when mate is detected
+        cls_lm, _, _, _ = ap.classify_move_v4_with_rule(
+            is_book=False, legal_moves_count=14, mover_white=False,
+            played_uci="e3h3", played_san="Rxh3", best_move_uci="c8c1",
+            win_before=100.0, win_loss=0.88, cp_loss=0, mate_event="lost_mate_to_position",
+            pv_gap_win12=0.88, is_real_sacrifice=False, played_cp_mover=1000,
+            win_after=99.12, config=config,
+        )
+        assert cls_lm == "miss", f"D-77688871 lost_mate_to_position expected miss, got {cls_lm}"
+
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/412)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/418)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
@@ -1488,6 +1566,7 @@ def main() -> int:
         ("v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants", test_v44_rev408_decoupled_helpers_and_invariants),
         ("v4.4 rev 415 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
         ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards", test_v44_rev415_mandatory_acceptance_checks),
+        ("P-002-20261226 regressions (all 9 defects, Win%-first + allowed_mate horizon)", test_p002_20261226_regressions),
     ]
 
     for name, fn in tests:
