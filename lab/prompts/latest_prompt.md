@@ -1,10 +1,10 @@
 # برومبت إصلاح جذري — ChessLab v6.0 (`P-003-20261226`)
 
-- **التاريخ (UTC):** `2026-12-26T15:16:57Z`
-- **سبب التصعيد:** تصعيد لتكرار 3 عيب significant في مباراتين مختلفتين أو أكثر
-- **Commit SHA المقفل:** `5fc4dc57aa31b04687bec1addd6547ca5e5fecdc`
-- **Analyzer SHA-256 المقفل:** `3231bb04e9f4b20bf085e6ce8cc5c68395627333f51b3704c48d2947ddccb1dd`
-- **مباريات منذ آخر برومبت:** `1` (Chess.com: `1`, Lichess: `0`, Stockfish: `0`, EdgeCase: `0`)
+- **التاريخ (UTC):** `2026-12-26T15:37:26Z`
+- **سبب التصعيد:** تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر
+- **Commit SHA المقفل:** `cf83114b553006c7cfabb2ff11cb2e0310d49415`
+- **Analyzer SHA-256 المقفل:** `da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e`
+- **مباريات منذ آخر برومبت:** `4` (Chess.com: `1`, Lichess: `1`, Stockfish: `1`, EdgeCase: `1`)
 
 ## إلزاميات الإصلاح الدائمة
 1. أصلح السبب الجذري **وكافة الحالات المماثلة** داخل الملف المتأثر فقط بالكامل — لا ترقيع فردي.
@@ -13,67 +13,11 @@
 4. أضف اختبار انحدار حتمي يعيد إنتاج كل عيب ويثبت إصلاحه قبل التسليم.
 5. بعد رفع التحديث إلى GitHub، يجب أن يتغير `analyzerHash` الفعلي لملفات المحلل حتى يقبل النظام استئناف الحلقة (تغيير `lab/state/*` وحده لا يكفي).
 
-## العيوب المرصودة بالأدلة (5)
+## العيوب المرصودة بالأدلة (3)
 
-### 1. [SIGNIFICANT] `D-4CA7EDDA` — `oracle_cls_gap:inaccuracy_vs_best`
+### 1. [SIGNIFICANT] `D-D01AE79C` — `oracle_cls_gap:blunder_vs_best`
 - **التصنيف:** `classification_mismatch`
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, cc_188808940538` (التكرار: `7`)
-- **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Rc3 عند ply 40: المحلل أعطى inaccuracy بينما Oracle العميق أعطى best (أفضل نقلة: Rc4).
-- **الدليل القابل لإعادة الإنتاج:**
-```json
-{
-  "gameId": "li_43a46d0a7aa0",
-  "ply": 40,
-  "fen": "2r1k1n1/1b2pp2/p2p2p1/qp6/4PN1P/3Q1P2/nKP5/3R1BNR b - - 1 20",
-  "san": "Rc3",
-  "field": "classification",
-  "actual": "inaccuracy",
-  "expected": "best",
-  "oracleWinLoss": 0.0092,
-  "oracleCpLossCapped": 16.0,
-  "oracleBestSan": "Rc4",
-  "oraclePv": [
-    "Rc4",
-    "Qb3",
-    "Rb4",
-    "Nge2",
-    "Rxb3+"
-  ]
-}
-```
-
-### 2. [SIGNIFICANT] `D-99C47F8B` — `oracle_cls_gap:mistake_vs_good`
-- **التصنيف:** `classification_mismatch`
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, cc_188808940538` (التكرار: `5`)
-- **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Rxc3 عند ply 83: المحلل أعطى mistake بينما Oracle العميق أعطى good (أفضل نقلة: Kb2).
-- **الدليل القابل لإعادة الإنتاج:**
-```json
-{
-  "gameId": "li_43a46d0a7aa0",
-  "ply": 83,
-  "fen": "4k3/4pp2/p5p1/1pqb2N1/3R3P/2nR1P2/2B5/2K5 w - - 5 42",
-  "san": "Rxc3",
-  "field": "classification",
-  "actual": "mistake",
-  "expected": "good",
-  "oracleWinLoss": 0.0353,
-  "oracleCpLossCapped": 109.0,
-  "oracleBestSan": "Kb2",
-  "oraclePv": [
-    "Kb2",
-    "b4",
-    "Bb3",
-    "Ne2",
-    "Bxd5"
-  ]
-}
-```
-
-### 3. [SIGNIFICANT] `D-D01AE79C` — `oracle_cls_gap:blunder_vs_best`
-- **التصنيف:** `classification_mismatch`
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, cc_188808940538` (التكرار: `12`)
+- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, sf_1000v1800_8fd765c215` (التكرار: `9`)
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
 - **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Bxd5 عند ply 95: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Bc2).
 - **الدليل القابل لإعادة الإنتاج:**
@@ -99,58 +43,58 @@
 }
 ```
 
-### 4. [SIGNIFICANT] `D-971D546A` — `oracle_cls_gap:miss_vs_good`
+### 2. [SIGNIFICANT] `D-577BA165` — `oracle_cls_gap:mistake_vs_best`
 - **التصنيف:** `classification_mismatch`
-- **المباريات المختلفة:** `cc_188808940538` (التكرار: `1`)
+- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_1000v1800_8fd765c215` (التكرار: `2`)
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Bd2 عند ply 39: المحلل أعطى miss بينما Oracle العميق أعطى good (أفضل نقلة: Bxg7).
+- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Kb1 عند ply 97: المحلل أعطى mistake بينما Oracle العميق أعطى best (أفضل نقلة: Ka2).
 - **الدليل القابل لإعادة الإنتاج:**
 ```json
 {
-  "gameId": "cc_188808940538",
-  "ply": 39,
-  "fen": "r2q1rk1/pp1nppbp/1npp2p1/P7/4P3/2BPN1P1/1PP2PBP/1R1QR1K1 w - - 3 20",
-  "san": "Bd2",
+  "gameId": "li_43a46d0a7aa0",
+  "ply": 97,
+  "fen": "8/4kp2/p3pqp1/3B4/1p3P2/2R5/1K6/8 w - - 1 49",
+  "san": "Kb1",
   "field": "classification",
-  "actual": "miss",
-  "expected": "good",
-  "oracleWinLoss": 0.231,
-  "oracleCpLossCapped": 323.0,
-  "oracleBestSan": "Bxg7",
+  "actual": "mistake",
+  "expected": "best",
+  "oracleWinLoss": 0.0,
+  "oracleCpLossCapped": 0.0,
+  "oracleBestSan": "Ka2",
   "oraclePv": [
-    "Bxg7",
-    "Kxg7",
-    "axb6",
-    "axb6",
-    "Qd2"
+    "Ka2",
+    "Qxc3",
+    "Be4",
+    "Qc4+",
+    "Kb2"
   ]
 }
 ```
 
-### 5. [SIGNIFICANT] `D-7A5D4AB2` — `oracle_cls_gap:good_vs_miss`
+### 3. [SIGNIFICANT] `D-971D546A` — `oracle_cls_gap:miss_vs_good`
 - **التصنيف:** `classification_mismatch`
-- **المباريات المختلفة:** `cc_188808940538` (التكرار: `1`)
+- **المباريات المختلفة:** `edge_fifty_move_rule` (التكرار: `1`)
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Ng4 عند ply 102: المحلل أعطى good بينما Oracle العميق أعطى miss (أفضل نقلة: Rxf2).
+- **الفرضية الجذرية:** اختلاف حاد في تصنيف النقلة Ra3 عند ply 1: المحلل أعطى miss بينما Oracle العميق أعطى good (أفضل نقلة: Rxh1).
 - **الدليل القابل لإعادة الإنتاج:**
 ```json
 {
-  "gameId": "cc_188808940538",
-  "ply": 102,
-  "fen": "8/p4pkp/1p3rp1/P2Pn3/1p1n3P/6P1/5P2/5B1K b - - 0 51",
-  "san": "Ng4",
+  "gameId": "edge_fifty_move_rule",
+  "ply": 1,
+  "fen": "8/8/8/8/4k3/8/4K3/R6r w - - 98 120",
+  "san": "Ra3",
   "field": "classification",
-  "actual": "good",
-  "expected": "miss",
-  "oracleWinLoss": 0.0278,
-  "oracleCpLossCapped": 35.0,
-  "oracleBestSan": "Rxf2",
+  "actual": "miss",
+  "expected": "good",
+  "oracleWinLoss": 0.3682,
+  "oracleCpLossCapped": 512.0,
+  "oracleBestSan": "Rxh1",
   "oraclePv": [
-    "Rxf2",
-    "Bg2",
-    "Ndf3",
-    "axb6",
-    "axb6"
+    "Rxh1",
+    "Kd5",
+    "Rd1+",
+    "Kc4",
+    "Rd8"
   ]
 }
 ```

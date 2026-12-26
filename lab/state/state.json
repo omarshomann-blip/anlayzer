@@ -1,38 +1,38 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "RUNNING",
-  "statusReason": "تم التحقق من تحديث حقيقي جديد في ملفات المحلل (تغيّر analyzerHash).",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت P-003-20261226: تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر",
   "commitSha": "cf83114b553006c7cfabb2ff11cb2e0310d49415",
   "analyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedCommitSha": null,
-  "lockedAnalyzerHash": null,
-  "lockedAtUtc": null,
-  "updateCycle": 2,
+  "lockedCommitSha": "cf83114b553006c7cfabb2ff11cb2e0310d49415",
+  "lockedAnalyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
+  "lockedAtUtc": "2026-12-26T15:37:26Z",
+  "updateCycle": 3,
   "gamesSinceLastPrompt": {
-    "total": 3,
-    "chesscom": 1,
-    "lichess": 1,
+    "total": 0,
+    "chesscom": 0,
+    "lichess": 0,
     "stockfish": 0,
-    "edgeCase": 1
+    "edgeCase": 0
   },
-  "totalGamesAllTime": 7,
+  "totalGamesAllTime": 8,
   "currentGame": null,
   "lastGame": {
-    "id": "li_61b83b83a255",
-    "source": "lichess",
-    "rating": 2657,
-    "timeControl": "blitz",
-    "category": "online_real",
-    "plies": 133,
-    "durationSec": 557.82,
+    "id": "sf_1000v1800_8fd765c215",
+    "source": "stockfish",
+    "rating": 1400,
+    "timeControl": "local_engine",
+    "category": "sparring_1000v1800",
+    "plies": 121,
+    "durationSec": 242.06,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 88.95,
+    "oracleCaps": 93.26,
     "newDefectsCount": 0,
-    "geminiVerdict": "UNAVAILABLE(timeout)",
+    "geminiVerdict": "UNAVAILABLE(http_503)",
     "groqVerdict": "UNAVAILABLE(404)",
     "openrouterVerdict": "UNAVAILABLE(404)"
   },
@@ -42,10 +42,10 @@
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "P-002-20261226",
-    "sentAtUtc": "2026-12-26T14:26:14Z",
-    "defectsCount": 9,
-    "reason": "تصعيد لتكرار 5 عيب significant في مباراتين مختلفتين أو أكثر"
+    "id": "P-003-20261226",
+    "sentAtUtc": "2026-12-26T15:37:26Z",
+    "defectsCount": 3,
+    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -60,38 +60,38 @@
         },
         {
           "id": "k2",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k3",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k4",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k5",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         },
         {
           "id": "k6",
-          "httpStatus": null,
+          "httpStatus": 503,
           "status": "error",
-          "reason": "The read operation timed out"
+          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
         }
       ],
       "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T15:31:03Z",
-      "unavailableReason": "timeout"
+      "lastCheckedUtc": "2026-12-26T15:37:05Z",
+      "unavailableReason": "http_503"
     },
     "groq": {
       "configured": true,
@@ -101,7 +101,7 @@
       "remainingTokens": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it",
-      "lastCheckedUtc": "2026-12-26T15:31:03Z",
+      "lastCheckedUtc": "2026-12-26T15:37:04Z",
       "unavailableReason": "404"
     },
     "openrouter": {
@@ -111,7 +111,7 @@
       "creditsRemaining": null,
       "quotaSource": "تتبع محلي",
       "errorSnippet": "{\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now - use thi",
-      "lastCheckedUtc": "2026-12-26T15:31:03Z",
+      "lastCheckedUtc": "2026-12-26T15:37:05Z",
       "unavailableReason": "404"
     },
     "github": {
@@ -125,6 +125,6 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T15:33:12Z",
-  "lastUpdatedCairo": "2026-12-26 17:33:12 EET"
+  "lastUpdatedUtc": "2026-12-26T15:37:27Z",
+  "lastUpdatedCairo": "2026-12-26 17:37:27 EET"
 }
