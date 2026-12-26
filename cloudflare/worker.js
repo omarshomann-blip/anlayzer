@@ -1,7 +1,7 @@
 /**
  * ChessLab v6.0 (rev 600) — Silent 6-Button Cloudflare Worker Control Plane.
  *
- * Production env / secret names (trimmed with String(value || "").trim()):
+ * Production secret / env names (every value trimmed with String(value || "").trim()):
  * - GITHUB_PAT (fallback: GH_PAT, then GITHUB_TOKEN)
  * - GITHUB_REPO (fallback: GH_REPO; supports both "owner/repo" and "repo")
  * - GITHUB_OWNER (optional when GITHUB_REPO is "owner/repo")
@@ -19,9 +19,10 @@
  *   `cf: { cacheTtl: 0, cacheEverything: false }`, unique timestamp query param)
  *   from GitHub Contents API for `lab/state/{state,control,defects}.json`.
  * - Full `try/catch` wrapping request handling: sends sanitized short error to
- *   `TELEGRAM_CHAT_ID` and returns HTTP 200 so Telegram updates never pile up.
- * - Explicit `WEBHOOK_SECRET` verification against `X-Telegram-Bot-Api-Secret-Token`
- *   returning HTTP 401 with clear `console.error` diagnostics (never silent).
+ *   `TELEGRAM_CHAT_ID` (no secret printed) and returns HTTP 200 to Telegram.
+ * - Explicit `WEBHOOK_SECRET` check against `X-Telegram-Bot-Api-Secret-Token`
+ *   logging a clear `console.error` on mismatch and returning HTTP 401.
+ * - Handles both `message` (`edited_message`) and `callback_query` immediately.
  * - Zero secret leakage in responses, Telegram messages, or logs.
  */
 
@@ -163,13 +164,7 @@ function noCacheHeaders(token, extra = {}) {
 async function readRepoJson(env, path, fetchImpl = fetch) {
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    return {
-      ok: false,
-      status: 0,
-      error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker.",
-      data: null,
-      sha: null,
-    };
+    return { ok: false, status: 0, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker.", data: null, sha: null };
   }
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
@@ -181,13 +176,7 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    return {
-      ok: false,
-      status: res.status,
-      error: redactSecrets(`HTTP ${res.status} (${cfg.owner}/${cfg.repo}:${path}): ${body.slice(0, 120)}`, env),
-      data: null,
-      sha: null,
-    };
+    return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${body.slice(0, 120)}`, env), data: null, sha: null };
   }
   const meta = await res.json();
   const text = decodeBase64Utf8(meta.content || "");
@@ -232,10 +221,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
       continue;
     }
     const errText = await putRes.text().catch(() => "");
-    return {
-      ok: false,
-      error: redactSecrets(`HTTP ${putRes.status} (${cfg.owner}/${cfg.repo}): ${errText.slice(0, 140)}`, env),
-    };
+    return { ok: false, error: redactSecrets(`HTTP ${putRes.status}: ${errText.slice(0, 140)}`, env) };
   }
   return { ok: false, error: "تعذر تحديث control.json بعد إعادة المحاولة." };
 }
@@ -254,11 +240,7 @@ async function dispatchWorkflow(env, reason, fetchImpl = fetch) {
   });
   if (res.status === 204 || res.ok) return { ok: true, status: res.status };
   const txt = await res.text().catch(() => "");
-  return {
-    ok: false,
-    status: res.status,
-    error: redactSecrets(`HTTP ${res.status} (${cfg.owner}/${cfg.repo}): ${txt.slice(0, 140)}`, env),
-  };
+  return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${txt.slice(0, 140)}`, env) };
 }
 
 function loadGeminiKeys(env) {
@@ -311,11 +293,7 @@ async function pingGeminiKey(key, idx, env, fetchImpl = fetch) {
     const list = (modelsData.models || [])
       .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
       .map((m) => String(m.name || "").replace("models/", ""))
-      .filter(
-        (n) =>
-          n.toLowerCase().startsWith("gemini-") &&
-          !EXCLUDED_GEMINI_PARTS.some((b) => n.toLowerCase().includes(b))
-      );
+      .filter((n) => n.toLowerCase().startsWith("gemini-") && !EXCLUDED_GEMINI_PARTS.some((b) => n.toLowerCase().includes(b)));
 
     const prefs = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
     const chosen = prefs.find((p) => list.includes(p)) || list[0] || "gemini-2.5-flash";
@@ -375,10 +353,9 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
       });
       const remReq = res.headers.get("x-ratelimit-remaining-requests");
       const remTok = res.headers.get("x-ratelimit-remaining-tokens");
-      const quotaNote =
-        remReq || remTok
-          ? `المتبقي (ترويسات API): طلبات=${fmtVal(remReq)} | توكن=${fmtVal(remTok)}`
-          : LOCAL_TRACKING_LABEL;
+      const quotaNote = remReq || remTok
+        ? `المتبقي (ترويسات API): طلبات=${fmtVal(remReq)} | توكن=${fmtVal(remTok)}`
+        : LOCAL_TRACKING_LABEL;
       lines.push(`• Groq: HTTP ${res.status} — ${quotaNote}`);
     } catch (err) {
       lines.push(`• Groq: خطأ — ${redactSecrets(String(err), env).slice(0, 80)}`);
@@ -413,7 +390,7 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
   // 4. GitHub API
   const cfg = getRepoConfig(env);
   if (!cfg.token) {
-    lines.push("• GitHub API: غير مضبوط (GITHUB_PAT / GH_PAT)");
+    lines.push("• GitHub API: غير مضبوط");
   } else {
     try {
       const ghRes = await fetchImpl("https://api.github.com/rate_limit", {
@@ -425,11 +402,9 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
       if (ghRes.ok) {
         const ghJson = await ghRes.json();
         const core = (ghJson.resources && ghJson.resources.core) || {};
-        lines.push(
-          `• GitHub API (${cfg.owner}/${cfg.repo}): HTTP 200 — المتبقي: ${fmtVal(core.remaining)} / ${fmtVal(core.limit)}`
-        );
+        lines.push(`• GitHub API: HTTP 200 — المتبقي: ${fmtVal(core.remaining)} / ${fmtVal(core.limit)}`);
       } else {
-        lines.push(`• GitHub API (${cfg.owner}/${cfg.repo}): HTTP ${ghRes.status}`);
+        lines.push(`• GitHub API: HTTP ${ghRes.status}`);
       }
     } catch (err) {
       lines.push(`• GitHub API: خطأ — ${redactSecrets(String(err), env).slice(0, 80)}`);
@@ -489,9 +464,7 @@ async function handleOpenDefects(env, fetchImpl = fetch) {
   const lines = [`الأخطاء الحالية (${active.length} عيب غير مغلق):`];
   for (const d of active.slice(0, 12)) {
     const gamesCount = Array.isArray(d.distinctGameIds) ? d.distinctGameIds.length : 0;
-    lines.push(
-      `• [${String(d.severity || "minor").toUpperCase()}] ${d.id} (${d.status}) — ${d.fingerprint} | مباريات: ${gamesCount}`
-    );
+    lines.push(`• [${String(d.severity || "minor").toUpperCase()}] ${d.id} (${d.status}) — ${d.fingerprint} | مباريات: ${gamesCount}`);
   }
   if (active.length > 12) {
     lines.push(`… وهناك ${active.length - 12} عيباً إضافياً في lab/state/defects.json.`);
@@ -503,7 +476,7 @@ async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
   const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
   const targetChatId = String(chatId || "").trim() || readEnv(env, "TELEGRAM_CHAT_ID");
   if (!botToken || !targetChatId) {
-    console.error("ChessLab Worker: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID; cannot reply.");
+    console.error("ChessLab Worker: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID.");
     return { ok: false, status: 0 };
   }
   const safeText = redactSecrets(text, env).slice(0, 3950);
@@ -519,9 +492,7 @@ async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
   });
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
-    console.error(
-      `ChessLab Worker: Telegram sendMessage failed HTTP ${res.status}: ${redactSecrets(errBody.slice(0, 200), env)}`
-    );
+    console.error(`ChessLab Worker: sendMessage failed HTTP ${res.status}: ${redactSecrets(errBody.slice(0, 200), env)}`);
     return { ok: false, status: res.status };
   }
   return { ok: true, status: res.status };
@@ -531,11 +502,7 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
   const cmd = String(text || "").trim();
 
   if (cmd === "تشغيل / استئناف" || cmd === "/run" || cmd === "/resume") {
-    const w = await writeControlJson(
-      env,
-      { command: "run", requestedBy: fromUser, forcePromptRequested: false },
-      fetchImpl
-    );
+    const w = await writeControlJson(env, { command: "run", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
     if (!w.ok) return `تعذر تسجيل أمر التشغيل: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_run", fetchImpl);
     if (!d.ok) return `تم تسجيل أمر التشغيل لكن تعذر إطلاق السلسلة: ${d.error}`;
@@ -543,5 +510,122 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
   }
 
   if (cmd === "إيقاف مؤقت" || cmd === "/pause") {
-    const w = await writeControlJson(
-      e
+    const w = await writeControlJson(env, { command: "pause", requestedBy: fromUser, forcePromptRequested: false }, fetchImpl);
+    if (!w.ok) return `تعذر تسجيل أمر الإيقاف المؤقت: ${w.error}`;
+    await dispatchWorkflow(env, "telegram_pause", fetchImpl);
+    return "تم إرسال أمر (إيقاف مؤقت). سيتوقف التشغيل بأمان بعد حفظ الحالة.";
+  }
+
+  if (cmd === "الحالة الحية" || cmd === "/status" || cmd === "/start") {
+    return handleLiveStatus(env, fetchImpl);
+  }
+
+  if (cmd === "فحص المفاتيح" || cmd === "/keys") {
+    return handleCheckKeys(env, fetchImpl);
+  }
+
+  if (cmd === "اصنع برومبت الآن" || cmd === "/prompt") {
+    const w = await writeControlJson(env, { command: "generate_prompt", requestedBy: fromUser, forcePromptRequested: true }, fetchImpl);
+    if (!w.ok) return `تعذر تسجيل طلب البرومبت: ${w.error}`;
+    const d = await dispatchWorkflow(env, "telegram_prompt", fetchImpl);
+    if (!d.ok) return `تم تسجيل الطلب لكن تعذر إطلاق السلسلة: ${d.error}`;
+    return "تم طلب توليد وإرسال ملف latest_prompt.md فوراً. سيصلك كمرفق فور اكتمال التشغيل.";
+  }
+
+  if (cmd === "الأخطاء الحالية" || cmd === "/defects") {
+    return handleOpenDefects(env, fetchImpl);
+  }
+
+  return "استخدم أحد الأزرار الستة في لوحة التحكم بالأسفل فقط.";
+}
+
+export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
+  if (request.method === "GET") {
+    return new Response("ChessLab v6.0 Worker OK", { status: 200 });
+  }
+  if (request.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405 });
+  }
+
+  // Strict WEBHOOK_SECRET check against X-Telegram-Bot-Api-Secret-Token (never silent).
+  const expectedSecret = getWebhookSecret(env);
+  if (expectedSecret) {
+    const got = String(request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "").trim();
+    if (!got || !timingSafeEqualString(got, expectedSecret)) {
+      console.error(
+        `ChessLab Worker: WEBHOOK_SECRET mismatch (HTTP 401) — header ${got ? "did not match" : "is missing"}.`
+      );
+      return new Response("Unauthorized", { status: 401 });
+    }
+  }
+
+  const allowedChatId = readEnv(env, "TELEGRAM_CHAT_ID");
+  let targetChatId = allowedChatId;
+
+  try {
+    const update = await request.json();
+    const msg = update && (update.message || update.edited_message);
+    const cb = update && update.callback_query;
+    const incomingChatId =
+      msg && msg.chat
+        ? String(msg.chat.id || "").trim()
+        : cb && cb.message && cb.message.chat
+          ? String(cb.message.chat.id || "").trim()
+          : "";
+    const text =
+      msg && typeof msg.text === "string"
+        ? msg.text
+        : cb && typeof cb.data === "string"
+          ? cb.data
+          : "";
+    const fromUser =
+      (msg && msg.from && msg.from.username) ||
+      (cb && cb.from && cb.from.username) ||
+      "telegram";
+
+    if (!incomingChatId || (allowedChatId && incomingChatId !== allowedChatId)) {
+      console.error(`ChessLab Worker: Ignored update (missing or unauthorized chat_id: ${incomingChatId || "none"}).`);
+      return new Response("OK", { status: 200 });
+    }
+
+    targetChatId = incomingChatId;
+
+    if (cb && cb.id) {
+      const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
+      if (botToken) {
+        fetchImpl(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ callback_query_id: cb.id }),
+        }).catch(() => {});
+      }
+    }
+
+    const replyText = await routeCommand(text, env, fromUser, fetchImpl);
+    await sendTelegramMessage(env, targetChatId, replyText, fetchImpl);
+    return new Response("OK", { status: 200 });
+  } catch (err) {
+    const safeErr = redactSecrets(err && err.message ? err.message : String(err), env).slice(0, 350);
+    console.error(`ChessLab Worker: Internal error: ${safeErr}`);
+    try {
+      const notifyChatId = allowedChatId || targetChatId;
+      if (notifyChatId) {
+        await sendTelegramMessage(
+          env,
+          notifyChatId,
+          `خطأ تقني داخل Worker:\n${safeErr}`,
+          fetchImpl
+        );
+      }
+    } catch (notifyErr) {
+      console.error(`ChessLab Worker: Failed to notify Telegram: ${redactSecrets(String(notifyErr), env).slice(0, 200)}`);
+    }
+    return new Response("OK", { status: 200 });
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    return handleWebhookRequest(request, env, fetch);
+  },
+};
