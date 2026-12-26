@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 416).
+Deterministic Stockfish-free Golden Test Suite for scripts/analyze_pgn.py (Schema 4.4, SCRIPT_REV = 417).
 Runs cleanly inside GitHub Actions (.github/workflows/golden-test.yml) after installing python-chess.
 Exits with code 0 when every check passes, or 1 if any check fails.
 """
@@ -43,7 +43,7 @@ def main() -> int:
         assert cfg_path.exists(), "scripts/review_config.json missing"
         raw = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert raw.get("schemaVersion") == "4.4", f"schemaVersion={raw.get('schemaVersion')}"
-        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 416, f"scriptRev mismatch: {raw.get('scriptRev')}"
+        assert int(raw.get("scriptRev", 0)) == ap.SCRIPT_REV == 417, f"scriptRev mismatch: {raw.get('scriptRev')}"
         for section in (
             "engine",
             "accuracy",
@@ -761,7 +761,7 @@ def main() -> int:
         import chess.pgn as _pgn
         import benchmark_runner as br  # type: ignore
 
-        assert br.SCRIPT_REV == ap.SCRIPT_REV == 416, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
+        assert br.SCRIPT_REV == ap.SCRIPT_REV == 417, f"benchmark_runner SCRIPT_REV mismatch: {br.SCRIPT_REV}"
         assert br.SCHEMA_VERSION == ap.SCHEMA_VERSION == "4.4", f"benchmark_runner SCHEMA_VERSION mismatch: {br.SCHEMA_VERSION}"
         assert len(br.BENCHMARK_GAMES) == 8, f"Expected 8 benchmark games, got {len(br.BENCHMARK_GAMES)}"
         assert len(br.EXPANDED_BENCHMARK_GAMES) == 30, f"Expected 30 expanded games, got {len(br.EXPANDED_BENCHMARK_GAMES)}"
@@ -942,7 +942,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 416
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 417
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1355,6 +1355,35 @@ def main() -> int:
         assert "Anglo-Indian" not in ap.translate_opening_name("Anglo-Indian Defense", config)
         assert "Formation" not in ap.translate_opening_name("King's Indian Formation", config)
 
+        # 5c. D-50F0E3F8 regression test: evalDiffCp strictly bounded within [-2000, 2000] with Win% separated
+        wl_d50_mate_against = ap.compute_move_win_and_cp_loss_v4(
+            {"cpWhite": 250, "mateWhite": None, "depth": 18, "bestMove": "d3e2", "bestScoreCpWhite": 250, "legalMovesCount": 30, "isBook": False},
+            {"cpWhite": None, "mateWhite": -3, "depth": 18},
+            True, "d3d4", "Qd4", config,
+        )
+        assert -2000 <= wl_d50_mate_against["evalDiffCp"] <= 2000, wl_d50_mate_against
+        assert wl_d50_mate_against["evalDiffCp"] == 1250, wl_d50_mate_against
+        assert wl_d50_mate_against["cpLoss"] == 1000, wl_d50_mate_against
+        assert wl_d50_mate_against["winLoss"] > 50.0, wl_d50_mate_against
+        assert wl_d50_mate_against["mateEvent"] == "allowed_mate", wl_d50_mate_against
+
+        wl_d50_mate_swing = ap.compute_move_win_and_cp_loss_v4(
+            {"cpWhite": None, "mateWhite": 3, "depth": 18, "bestMove": "e1g1", "bestScoreCpWhite": 9997, "legalMovesCount": 25, "isBook": False},
+            {"cpWhite": None, "mateWhite": -2, "depth": 18},
+            True, "a2a3", "a3", config,
+        )
+        assert wl_d50_mate_swing["evalDiffCp"] == 2000, wl_d50_mate_swing
+        assert wl_d50_mate_swing["cpLoss"] == 1000, wl_d50_mate_swing
+        assert wl_d50_mate_swing["winLoss"] == 100.0, wl_d50_mate_swing
+
+        wl_d50_extreme_cp = ap.compute_move_win_and_cp_loss_v4(
+            {"cpWhite": 3500, "mateWhite": None, "depth": 18, "bestMove": "e1g1", "bestScoreCpWhite": 3500, "legalMovesCount": 25, "isBook": False},
+            {"cpWhite": -3500, "mateWhite": None, "depth": 18},
+            True, "a2a3", "a3", config,
+        )
+        assert wl_d50_extreme_cp["evalDiffCp"] == 2000, wl_d50_extreme_cp
+        assert wl_d50_extreme_cp["cpLoss"] == 1000, wl_d50_extreme_cp
+
         # 6. _extract_key_moves_detailed forwards recapture & probe diagnostics (7.Qxc4 / 13.bxc3)
         kmd = br._extract_key_moves_detailed([
             {
@@ -1397,7 +1426,7 @@ def main() -> int:
             for i in range(83)
         ]
         p_many = {
-            "schemaVersion": "4.4", "scriptRev": 416, "suiteMode": "all_ready", "engineName": "Stub",
+            "schemaVersion": "4.4", "scriptRev": 417, "suiteMode": "all_ready", "engineName": "Stub",
             "totalDurationMs": 83 * 500, "gamesSumMs": 83 * 500, "microFensMs": 0, "overheadMs": 0,
             "games": many_games, "microFens": [], "crossGameAssertions": {"allPassed": True},
         }
