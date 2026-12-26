@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: chesslab-watchdog
+  group: chesslab-main-git-push
   cancel-in-progress: false
 
 permissions:
