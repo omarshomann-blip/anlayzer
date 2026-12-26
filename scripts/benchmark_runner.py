@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 416).
+From-Scratch Offline Benchmark Suite Runner for Chess Analyzer (Schema 4.4, SCRIPT_REV = 417).
 - Runs 8 core reference games (+ optional mammoth63 / low_accuracy / all_ready / expanded30 / all38 suites) + microFens completely offline (BENCHMARK_MODE=1, NO_CLOUD_EVAL=1, NO_TABLEBASE=1).
 - Uses the exact latest analyze_pgn.py and review_config.json analysis engine with zero quality downgrades.
 - Supports GitHub Actions execution via os.environ:
@@ -44,7 +44,7 @@ import analyze_pgn as ap  # type: ignore
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 416
+SCRIPT_REV = 417
 MAX_ZIP_FILES = 10
 MAX_GAME_SHARDS = MAX_ZIP_FILES - 2
 MIN_GAMES_PER_SHARD = 12
