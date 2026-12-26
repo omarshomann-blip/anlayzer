@@ -2,13 +2,13 @@
   "schemaVersion": "5.0",
   "scriptRev": 532,
   "verdict": "PASS",
-  "summary": "النظام مستقر في الحالة الابتدائية (IDLE). تم اجتياز جميع اختبارات الكناري (9/9) بنجاح مع عدم وجود حالات انهيار (crashCount: 0). تم رصد تحديث كبير في ملف cloudflare/worker.js، ولكن لا توجد بيانات أداء (games) حتى الآن لتقييم أي تراجع في الدقة.",
+  "summary": "النظام في حالة خمول مستقرة (IDLE) مع نجاح كامل لجميع اختبارات الكناري (9/9). التغيير الأخير يتركز في ملفات سير عمل النشر (CI/CD) بزيادة 122 سطراً، وهو ما يشير إلى تحديث في بنية التوزيع دون وجود خلل منطقي مرصود في البيانات الحالية.",
   "suspicions": [],
-  "affectedCommit": "d4ac8a9789",
-  "aiStudioPrompt": "Review the logic changes in cloudflare/worker.js (commit d4ac8a9789) to ensure that the refactoring of 138 insertions and 120 deletions does not affect the handling of chess engine evaluations or the integration with Gemini/Groq APIs, given that Groq status is currently unknown.",
+  "affectedCommit": "819cebea4c",
+  "aiStudioPrompt": "Analyze the recent 122-line modification in .github/workflows/deploy-worker.yml to ensure deployment secrets and environment variables are handled securely in rev 532.",
   "recommendedAction": "none",
   "deterministicPassed": true,
   "deterministicFailures": [],
   "aiReviewed": true,
-  "checkedAtUtc": "2026-12-26T02:07:24Z"
+  "checkedAtUtc": "2026-12-26T09:37:01Z"
 }

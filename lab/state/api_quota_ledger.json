@@ -21,8 +21,8 @@
     "2026-12-26": {
       "providers": {
         "gemini": {
-          "requests": 1,
-          "ok": 1,
+          "requests": 2,
+          "ok": 2,
           "lastStatus": "available",
           "activeModel": "gemini-3-flash-preview",
           "cooldownUntil": ""
@@ -60,12 +60,12 @@
     },
     "2026-12-26": {
       "gemini": {
-        "requests": 1,
-        "successes": 1,
+        "requests": 2,
+        "successes": 2,
         "tokens": {
-          "prompt": 494,
-          "completion": 216,
-          "total": 1498
+          "prompt": 987,
+          "completion": 402,
+          "total": 3001
         },
         "rateLimitHeaders": {},
         "errors": {
@@ -82,7 +82,7 @@
         "lastStatus": "available",
         "lastErrorDetail": "",
         "lastModel": "gemini-3-flash-preview",
-        "lastUsedUtc": "2026-12-26T02:07:30Z"
+        "lastUsedUtc": "2026-12-26T09:37:06Z"
       }
     }
   },
@@ -116,12 +116,12 @@
     },
     "2026-12-26": {
       "gemini": {
-        "requests": 1,
-        "successes": 1,
+        "requests": 2,
+        "successes": 2,
         "tokens": {
-          "prompt": 494,
-          "completion": 216,
-          "total": 1498
+          "prompt": 987,
+          "completion": 402,
+          "total": 3001
         },
         "rateLimitHeaders": {},
         "errors": {
@@ -138,21 +138,21 @@
         "lastStatus": "available",
         "lastErrorDetail": "",
         "lastModel": "gemini-3-flash-preview",
-        "lastUsedUtc": "2026-12-26T02:07:30Z"
+        "lastUsedUtc": "2026-12-26T09:37:06Z"
       }
     }
   },
   "workingModels": {
     "gemini": {
       "model": "gemini-3-flash-preview",
-      "discoveredUtc": "2026-12-26T02:07:30Z",
-      "expiresUtc": "2026-12-27T02:07:30Z"
+      "discoveredUtc": "2026-12-26T09:37:06Z",
+      "expiresUtc": "2026-12-27T09:37:06Z"
     }
   },
   "geminiKeys": {
     "k_0e5d873856": {
-      "requests": 1,
-      "ok": 1,
+      "requests": 2,
+      "ok": 2,
       "status": "available",
       "cooldownUntil": ""
     },
@@ -187,15 +187,15 @@
       "cooldownUntil": ""
     }
   },
-  "geminiRotationIndex": 6,
+  "geminiRotationIndex": 7,
   "providerSummary": {
     "gemini": {
       "status": "available",
       "lastErrorCode": null,
       "lastErrorDetail": "",
       "cooldownUntilUtc": "",
-      "lastUsedUtc": "2026-12-26T02:07:30Z",
-      "lastSuccessUtc": "2026-12-26T02:07:30Z",
+      "lastUsedUtc": "2026-12-26T09:37:06Z",
+      "lastSuccessUtc": "2026-12-26T09:37:06Z",
       "workingModel": "gemini-3-flash-preview"
     },
     "groq": {
@@ -215,5 +215,5 @@
       "lastSuccessUtc": ""
     }
   },
-  "updatedUtc": "2026-12-26T02:07:30Z"
+  "updatedUtc": "2026-12-26T09:37:06Z"
 }
