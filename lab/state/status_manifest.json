@@ -1,7 +1,7 @@
 {
   "schemaVersion": "5.0",
   "scriptRev": 532,
-  "updatedUtc": "2026-12-25T18:43:56Z",
+  "updatedUtc": "2026-12-26T05:54:18Z",
   "anchorSha256": "97a68e3d2439b0c8be387bb2030bef6fe70dc501ba92636f5ea267fb7821566e",
   "approvedSuiteModes": [
     "test_telegram",
@@ -23,8 +23,8 @@
   "paused": false,
   "emergencyStop": false,
   "hourlyAuditVerdict": "PASS",
-  "unifiedPoolCount": 111,
-  "queueCount": 57,
+  "unifiedPoolCount": 126,
+  "queueCount": 60,
   "learningLogCount": 1,
   "latestDigestStatus": "IDLE",
   "latestCvcDecision": "NONE",
@@ -58,7 +58,7 @@
       "phase": 3,
       "title": "مخزن المباريات الموحّد والمصنع",
       "status": "ready",
-      "summary": "مخزن المباريات الموحّد: 111 مباراة"
+      "summary": "مخزن المباريات الموحّد: 126 مباراة"
     },
     {
       "phase": 4,
