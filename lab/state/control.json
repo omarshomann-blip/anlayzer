@@ -1,8 +1,8 @@
 {
   "schemaVersion": "6.0",
-  "command": "none",
-  "commandId": null,
-  "requestedAtUtc": null,
-  "requestedBy": null,
+  "command": "run",
+  "commandId": "cmd_1798279799648_mqzt",
+  "requestedAtUtc": "2026-12-26T10:09:59Z",
+  "requestedBy": "OMARSH0MAN",
   "forcePromptRequested": false
 }
