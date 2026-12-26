@@ -1,4 +1,4 @@
-name: Deploy Cloudflare Worker
+name: Deploy Cloudflare Worker and Bind Telegram Webhook
 
 on:
   push:
@@ -12,15 +12,130 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: deploy-cloudflare-worker
+  cancel-in-progress: false
+
 jobs:
-  deploy:
+  deploy_and_bind:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Deploy Worker to Cloudflare
-        uses: cloudflare/wrangler-action@v3
+
+      - name: Validate required secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_NAME: ${{ secrets.CLOUDFLARE_WORKER_NAME }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+        run: |
+          MISSING=""
+          for k in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_WORKER_NAME TELEGRAM_BOT_TOKEN WEBHOOK_SECRET; do
+            val="${!k:-}"
+            if [ -z "$val" ]; then
+              MISSING="$MISSING $k"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing required GitHub Secrets:$MISSING"
+            exit 1
+          fi
+          echo "All required GitHub Secrets are present."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: cloudflare
+          node-version: "22"
+
+      - name: Deploy worker.js to existing Cloudflare Worker
+        id: deploy
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKER_NAME: ${{ secrets.CLOUDFLARE_WORKER_NAME }}
+          CLOUDFLARE_WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL || '' }}
+        run: |
+          set -o pipefail
+          WORKER_NAME="$(printf '%s' "$CLOUDFLARE_WORKER_NAME" | tr -d '\r\n' | xargs)"
+          npx --yes wrangler@3 deploy --name "$WORKER_NAME" 2>&1 | tee /tmp/wrangler_deploy.log
+
+          WORKER_URL="$(printf '%s' "$CLOUDFLARE_WORKER_URL" | tr -d '\r\n' | xargs)"
+          if [ -z "$WORKER_URL" ]; then
+            if MATCHED_URL="$(grep -Eo 'https://[A-Za-z0-9._-]+\.workers\.dev' /tmp/wrangler_deploy.log | tail -n 1)"; then
+              WORKER_URL="$MATCHED_URL"
+            fi
+          fi
+          if [ -z "$WORKER_URL" ]; then
+            echo "::error::Could not determine deployed Worker URL. Set CLOUDFLARE_WORKER_URL secret or check Wrangler output."
+            exit 1
+          fi
+          WORKER_URL="${WORKER_URL%/}"
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed Worker URL: $WORKER_URL"
+
+      - name: Bind Telegram Webhook and verify via getWebhookInfo
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+
+          bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          secret = os.environ.get("WEBHOOK_SECRET", "").strip()
+          worker_url = os.environ.get("WORKER_URL", "").strip().rstrip("/")
+
+          if not bot_token or not secret or not worker_url:
+              print("Missing required env values for webhook binding.", file=sys.stderr)
+              sys.exit(1)
+
+          def tg_post(method, payload=None):
+              url = f"https://api.telegram.org/bot{bot_token}/{method}"
+              data = json.dumps(payload).encode("utf-8") if payload is not None else b""
+              req = urllib.request.Request(
+                  url,
+                  data=data,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return json.loads(resp.read().decode("utf-8", errors="replace"))
+              except urllib.error.HTTPError as exc:
+                  # Never include bot token or secret in error output
+                  print(f"Telegram {method} failed with HTTP {exc.code}", file=sys.stderr)
+                  sys.exit(1)
+              except Exception as exc:
+                  print(f"Telegram {method} request error: {type(exc).__name__}", file=sys.stderr)
+                  sys.exit(1)
+
+          set_res = tg_post("setWebhook", {
+              "url": worker_url,
+              "secret_token": secret,
+              "allowed_updates": ["message", "callback_query"],
+              "drop_pending_updates": True,
+          })
+          print(f"setWebhook ok={set_res.get('ok')} description={set_res.get('description', '')}")
+          if not set_res.get("ok"):
+              sys.exit(1)
+
+          info_res = tg_post("getWebhookInfo", {})
+          result = info_res.get("result") or {}
+          summary = [
+              "### Telegram Webhook Info",
+              f"- **url:** `{result.get('url', '')}`",
+              f"- **pending_update_count:** `{result.get('pending_update_count', '')}`",
+              f"- **last_error_message:** `{result.get('last_error_message', '') or 'none'}`",
+          ]
+          text = "\n".join(summary)
+          print(text)
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(text + "\n")
+          PY
