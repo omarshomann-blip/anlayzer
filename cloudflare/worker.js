@@ -574,8 +574,47 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
   return lines.join("\n");
 }
 
+function formatElapsedArabic(startIso, nowMs = Date.now()) {
+  if (!startIso) return "غير معروفة";
+  const parsed = Date.parse(String(startIso));
+  if (!Number.isFinite(parsed)) return "غير معروفة";
+  const sec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  const mins = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    return `${hrs} س ${mins % 60} د`;
+  }
+  if (mins > 0) return `${mins} د ${remSec} ث`;
+  return `${remSec} ث`;
+}
+
+async function fetchActiveWorkflowRun(env, fetchImpl = fetch) {
+  const cfg = getRepoConfig(env);
+  if (!cfg.token) return { ok: false, activeRun: null, latestRun: null };
+  const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/runs?per_page=3&t=${Date.now()}`;
+  try {
+    const res = await fetchImpl(url, {
+      method: "GET",
+      headers: noCacheHeaders(cfg.token),
+      cf: { cacheTtl: 0, cacheEverything: false },
+    });
+    if (!res.ok) return { ok: false, activeRun: null, latestRun: null };
+    const data = await res.json();
+    const runs = Array.isArray(data && data.workflow_runs) ? data.workflow_runs : [];
+    const activeRun = runs.find((r) => r && (r.status === "queued" || r.status === "in_progress")) || null;
+    const latestRun = runs[0] || null;
+    return { ok: true, activeRun, latestRun };
+  } catch {
+    return { ok: false, activeRun: null, latestRun: null };
+  }
+}
+
 async function handleLiveStatus(env, fetchImpl = fetch) {
-  const res = await readRepoJson(env, STATE_PATH, fetchImpl);
+  const [res, runsRes] = await Promise.all([
+    readRepoJson(env, STATE_PATH, fetchImpl),
+    fetchActiveWorkflowRun(env, fetchImpl),
+  ]);
   if (!res.ok) {
     return `تعذر قراءة state.json (بدون كاش): ${res.error}`;
   }
@@ -585,15 +624,33 @@ async function handleLiveStatus(env, fetchImpl = fetch) {
   const lg = s.lastGame || null;
   const lp = s.lastPromptSent || null;
 
-  const lines = [
-    `الحالة الحية — ChessLab v6.0 (rev ${fmtVal(s.scriptRev)})`,
+  const lines = [`الحالة الحية — ChessLab v6.0 (rev ${fmtVal(s.scriptRev)})`];
+
+  if (runsRes && runsRes.activeRun) {
+    const ar = runsRes.activeRun;
+    const stAr = ar.status === "queued" ? "في قائمة الانتظار (queued)" : "قيد التنفيذ الآن (in_progress)";
+    const elapsed = formatElapsedArabic(ar.run_started_at || ar.created_at);
+    lines.push(
+      `🟢 دورة نشطة الآن: run #${fmtVal(ar.run_number)} (id: ${fmtVal(ar.id)})`,
+      `• حالة التشغيل: ${stAr} | المدة المنقضية: ${elapsed}`,
+      `────────────────────`,
+      `آخر لقطة مكتملة في state.json:`
+    );
+  } else if (runsRes && runsRes.latestRun && runsRes.latestRun.status === "completed") {
+    const lr = runsRes.latestRun;
+    lines.push(
+      `آخر دورة Actions: run #${fmtVal(lr.run_number)} (${fmtVal(lr.conclusion || lr.status)})`
+    );
+  }
+
+  lines.push(
     `الحالة: ${fmtVal(s.status)}`,
     `السبب: ${fmtVal(s.statusReason)}`,
     `آخر تحديث: ${fmtVal(s.lastUpdatedCairo || s.lastUpdatedUtc)}`,
     `المباريات منذ آخر برومبت: ${fmtVal(gsp.total)} (CC:${fmtVal(gsp.chesscom)} | Li:${fmtVal(gsp.lichess)} | SF:${fmtVal(gsp.stockfish)} | Edge:${fmtVal(gsp.edgeCase)})`,
     `إجمالي المباريات: ${fmtVal(s.totalGamesAllTime)}`,
-    `العيوب المفتوحة: blocker=${fmtVal(odc.blocker)} | significant=${fmtVal(odc.significant)} | minor=${fmtVal(odc.minor)}`,
-  ];
+    `العيوب المفتوحة: blocker=${fmtVal(odc.blocker)} | significant=${fmtVal(odc.significant)} | minor=${fmtVal(odc.minor)}`
+  );
   if (lg) {
     lines.push(
       `آخر مباراة: ${fmtVal(lg.id)} (${fmtVal(lg.source)} | ${fmtVal(lg.timeControl)} | rating=${fmtVal(lg.rating)})`,
@@ -704,7 +761,7 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
         return `النظام مقفل حالياً: analyzerHash الفعلي (${liveHashRes.hash.slice(0, 12)}…) مطابق للقفل (${lockedHash.slice(0, 12)}…). ارفع تحديثاً حقيقياً يغيّر ملفات المحلل ثم أعد الضغط.`;
       }
       unlockDetectedMsg = lockedHash
-        ? `\nتم رصد تغيّر حقيقي في analyzerHash (${lockedHash.slice(0, 12)}… ← ${liveHashRes.hash.slice(0, 12)}…).`
+        ? `\nتم قبول الاستئناف بعد رصد تغيّر حقيقي في analyzerHash (${lockedHash.slice(0, 12)}… ← ${liveHashRes.hash.slice(0, 12)}…). تم الحفاظ على سجل المباريات السابقة.`
         : `\nanalyzerHash الفعلي: ${liveHashRes.hash.slice(0, 12)}….`;
     }
     if (stateData.status === "RUNNING" && ctrlData.command !== "pause") {
@@ -717,7 +774,7 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
     if (!w.ok) return `تعذر تسجيل أمر التشغيل: ${w.error}`;
     const d = await dispatchWorkflow(env, "telegram_run", fetchImpl);
     if (!d.ok) return `تم تسجيل أمر التشغيل لكن تعذر إطلاق السلسلة: ${d.error}`;
-    return `تم إرسال أمر (تشغيل / استئناف).${unlockDetectedMsg}`;
+    return `تم قبول وإرسال أمر (تشغيل / استئناف).${unlockDetectedMsg}`;
   }
 
   if (btnInfo && btnInfo.key === "pause") {
