@@ -15,7 +15,7 @@
  *
  * Guarantees:
  * - Exact 6 persistent Reply Keyboard buttons (zero legacy buttons).
- * - Strict no-cache reads (`Cache-Control: no-store`, `Pragma: no-cache`,
+ * - Strict no-cache reads (`Cache-Control: no-cache`, `Pragma: no-cache`,
  *   `cf: { cacheTtl: 0, cacheEverything: false }`, unique timestamp query param)
  *   from GitHub Contents API for `lab/state/{state,control,defects}.json`.
  * - Full `try/catch` wrapping request handling: sends sanitized short error to
@@ -152,7 +152,7 @@ function encodeUtf8ToBase64(text) {
 function noCacheHeaders(token, extra = {}) {
   const h = {
     Accept: "application/vnd.github+json",
-    "Cache-Control": "no-store",
+    "Cache-Control": "no-cache",
     Pragma: "no-cache",
     "User-Agent": "ChessLab-Worker/6.0",
     ...extra,
@@ -170,7 +170,6 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
   const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
   const res = await fetchImpl(url, {
     method: "GET",
-    cache: "no-store",
     headers: noCacheHeaders(cfg.token),
     cf: { cacheTtl: 0, cacheEverything: false },
   });
@@ -210,7 +209,6 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
     if (cur.ok && cur.sha) putBody.sha = cur.sha;
     const putRes = await fetchImpl(putUrl, {
       method: "PUT",
-      cache: "no-store",
       headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
       body: JSON.stringify(putBody),
     });
@@ -234,7 +232,6 @@ async function dispatchWorkflow(env, reason, fetchImpl = fetch) {
   const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${encodeURIComponent(WORKFLOW_FILE)}/dispatches`;
   const res = await fetchImpl(url, {
     method: "POST",
-    cache: "no-store",
     headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
     body: JSON.stringify({ ref: cfg.branch, inputs: { reason: String(reason || "telegram") } }),
   });
@@ -393,9 +390,8 @@ async function handleCheckKeys(env, fetchImpl = fetch) {
     lines.push("• GitHub API: غير مضبوط");
   } else {
     try {
-      const ghRes = await fetchImpl("https://api.github.com/rate_limit", {
+      const ghRes = await fetchImpl(`https://api.github.com/rate_limit?t=${Date.now()}`, {
         method: "GET",
-        cache: "no-store",
         headers: noCacheHeaders(cfg.token),
         cf: { cacheTtl: 0, cacheEverything: false },
       });
