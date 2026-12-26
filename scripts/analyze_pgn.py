@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 416
+SCRIPT_REV = 417
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -3077,19 +3077,15 @@ def compute_move_win_and_cp_loss_v4(
         played_cp_mover = after_clamped_w if mover_white else -after_clamped_w
         cp_loss = int(clamp(0, 1000, best_cp_mover - played_cp_mover))
 
-    if best_cp_w_raw is not None and after_cp_w_raw is not None:
-        if mate_before_w is not None or canonical_mate_after_w is not None:
-            bm4 = int(best_cp_w_raw) if mover_white else -int(best_cp_w_raw)
-            am4 = int(after_cp_w_raw) if mover_white else -int(after_cp_w_raw)
-            eval_diff_cp = int(max(0, bm4 - am4))
-        else:
-            b4 = int(clamp(-4000, 4000, float(best_cp_w_raw)))
-            a4 = int(clamp(-4000, 4000, float(after_cp_w_raw)))
-            bm4 = b4 if mover_white else -b4
-            am4 = a4 if mover_white else -a4
-            eval_diff_cp = int(max(0, bm4 - am4))
+    # D-50F0E3F8 fix: compute evalDiffCp strictly from [-1000, 1000] clamped scores
+    # so mate transitions (±10000) and extreme non-mate scores (±4000) NEVER leak
+    # unbounded deltas into evalDiffCp. Win% / winLoss / mateEvent stay separated.
+    if best_clamped_w is not None and after_clamped_w is not None:
+        bm_c = int(best_clamped_w) if mover_white else -int(best_clamped_w)
+        am_c = int(after_clamped_w) if mover_white else -int(after_clamped_w)
+        eval_diff_cp = int(clamp(0, 2000, bm_c - am_c))
     else:
-        eval_diff_cp = cp_loss
+        eval_diff_cp = int(clamp(0, 2000, cp_loss))
 
     # Hard guard: if playedMove == bestMove, zero out loss unconditionally
     if is_exact_best_match:
@@ -6125,7 +6121,7 @@ def run_analysis(
                 "endgameType": eg_type,
                 "explanationLines": explanation_lines,
                 "source": before_pos.get("source"),
-                "evalDiffCp": 0 if (is_book_move or wl_res["deliveredCheckmate"]) else int(wl_res.get("evalDiffCp", final_cp_loss)),
+                "evalDiffCp": 0 if (is_book_move or wl_res["deliveredCheckmate"]) else int(clamp(-2000, 2000, float(wl_res.get("evalDiffCp", final_cp_loss) or 0))),
                 "cpWinMismatch": bool(wl_res.get("cpWinMismatch", False)),
                 "prevCap": bool(prev_move_cap),
                 "prevTo": prev_move_to_sq,
