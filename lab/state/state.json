@@ -10,31 +10,31 @@
   "lockedAtUtc": null,
   "updateCycle": 4,
   "gamesSinceLastPrompt": {
-    "total": 3,
-    "chesscom": 0,
+    "total": 4,
+    "chesscom": 1,
     "lichess": 1,
     "stockfish": 1,
     "edgeCase": 1
   },
-  "totalGamesAllTime": 12,
+  "totalGamesAllTime": 13,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_2200v600_2ae2fec4fc",
-    "source": "stockfish",
-    "rating": 1400,
-    "whiteRating": 2200,
-    "blackRating": 600,
-    "ratingBand": "sf_unequal",
-    "timeControl": "local_engine",
-    "category": "sparring_2200v600",
+    "id": "cc_187133389280",
+    "source": "chesscom",
+    "rating": 2966,
+    "whiteRating": 2997,
+    "blackRating": 2935,
+    "ratingBand": "high",
+    "timeControl": "blitz",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 57,
-    "durationSec": 294.12,
+    "plies": 109,
+    "durationSec": 372.43,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.25,
+    "oracleCaps": 96.21,
     "newDefectsCount": 1,
     "geminiVerdict": "ESCALATE",
     "groqVerdict": "SKIPPED(priority)",
@@ -42,7 +42,7 @@
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 14,
+    "significant": 15,
     "minor": 0
   },
   "lastPromptSent": {
@@ -75,7 +75,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T18:44:41Z"
+      "lastCheckedUtc": "2026-12-27T18:50:55Z"
     },
     "groq": {
       "configured": true,
@@ -98,12 +98,13 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T18:44:48Z",
-  "lastUpdatedCairo": "2026-12-27 20:44:48 EET",
+  "lastUpdatedUtc": "2026-12-27T18:51:04Z",
+  "lastUpdatedCairo": "2026-12-27 20:51:04 EET",
   "promptSeq": 1,
-  "lastDefectSource": "stockfish",
+  "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "edgeCase",
-    "sf_unequal"
+    "sf_unequal",
+    "high"
   ]
 }
