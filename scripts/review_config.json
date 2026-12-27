@@ -1,6 +1,6 @@
 {
   "schemaVersion": "4.4",
-  "scriptRev": 418,
+  "scriptRev": 419,
   "engine": {
     "pass1Nodes": 750000,
     "pass1MultiPV": 2,
@@ -12,7 +12,7 @@
     "pass2SafetyTimeLimit": 8.5,
     "rootNodesPass2": 800000,
     "rootSafetyTimeLimitPass2": 5.0,
-    "maxCriticalMoves": 26,
+    "maxCriticalMoves": 34,
     "hashMB": 256,
     "threatNodes": 150000,
     "threatSafetyTimeLimit": 1.5,
