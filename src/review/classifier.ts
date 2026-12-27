@@ -487,6 +487,7 @@ export function classifyMoveDeterministically(
       ? Math.max(14.0, thresholds.missMinWinLoss)
       : thresholds.missMinWinLoss;
   const opponentMadeBigError = opponentPrevWinLoss >= 12;
+  const stillComfortablyWinning = winAfter > 65.0 && winLoss < 22.0;
   const blownWinningPosition = winBefore >= 60 && winAfter <= 52 && winLoss >= 13.0;
   const lostMateNotTagged = hadForcedMate && !stillHasForcedMate;
   if (
@@ -494,6 +495,7 @@ export function classifyMoveDeterministically(
     !allowedMateAgainst &&
     (lostMateNotTagged ||
       (opponentMadeBigError &&
+        !stillComfortablyWinning &&
         (winLoss >= effMissMinWinLoss || (cpLoss >= 200 && winLoss >= 13.0))) ||
       blownWinningPosition)
   ) {
@@ -557,7 +559,8 @@ export function classifyMoveDeterministically(
 
   // 8. Mistake (?):
   const downgradedMateToAdvantage = hadForcedMate && !stillHasForcedMate && winAfter > 65;
-  const clearCpMistake = !isTopEngineMove && !isDecidedPos && cpLoss >= 150 && winLoss >= 7.0;
+  const clearCpMistake =
+    !isTopEngineMove && !isDecidedPos && !stillComfortablyWinning && cpLoss >= 150 && winLoss >= 7.0;
   if (winLoss >= thresholds.mistakeMinWinLoss || downgradedMateToAdvantage || clearCpMistake) {
     const reason = downgradedMateToAdvantage
       ? 'خطأ فوّت المات الإجباري واكتفى بأفضلية رقمية أضعف.'
@@ -573,11 +576,15 @@ export function classifyMoveDeterministically(
     };
   }
 
-  // 9. Inaccuracy (?!):
+  // 9. Inaccuracy (?!): require >= 100cp (not 75cp) below 5% winLoss to avoid shallow-search noise (e.g. Kg2 4.36%/77cp)
+  const subWlCpThresh = Math.max(
+    100,
+    (thresholds as { inaccuracyMinCpLoss?: number }).inaccuracyMinCpLoss ?? 100,
+  );
   const clearCpInaccuracy =
     !isTopEngineMove &&
     winLoss >= 4.0 &&
-    ((!isDecidedPos && cpLoss >= 75) || cpLoss >= 200);
+    ((!isDecidedPos && cpLoss >= subWlCpThresh) || cpLoss >= 200);
   if (winLoss >= thresholds.inaccuracyMinWinLoss || clearCpInaccuracy) {
     const reason =
       clearCpInaccuracy && winLoss < thresholds.inaccuracyMinWinLoss
