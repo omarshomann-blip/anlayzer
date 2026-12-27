@@ -16,11 +16,93 @@ import math
 import os
 import re
 import shutil
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 DEFAULT_MATE_CAP_CP = 1000
 DEFAULT_WIN_SCALE = 0.00368208  # Standard Lichess/Chess.com logistic scale
+
+CANONICAL_EXPECTED_CLASSES = frozenset({
+    "best",
+    "excellent",
+    "good",
+    "inaccuracy",
+    "mistake",
+    "blunder",
+    "miss",
+    "forced",
+    "book",
+    "brilliant",
+    "great",
+})
+CANONICAL_EXPECTED_MATE_EVENTS = frozenset({
+    "allowed_mate",
+    "missed_mate",
+    "lost_mate_to_position",
+    "delayed_mate",
+    "slower_mate",
+})
+_CANONICAL_RANGE_RE = re.compile(r"^\[\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\]$")
+_CANONICAL_MATE_TOKEN_RE = re.compile(r"^M-?\d+$", re.IGNORECASE)
+_CANONICAL_NUMERIC_FIELDS = frozenset({"evalDiffCp", "cpLoss", "delta", "cpLossCapped", "evalBefore", "evalAfter"})
+
+
+def is_canonical_expected(value: Any, field: Optional[str] = None) -> bool:
+    """Return True strictly when `expected` uses a canonical class, mate event, M# token, or capped range."""
+    if value is None:
+        return False
+    raw = str(value).strip()
+    if not raw:
+        return False
+    low = raw.lower()
+    if low in CANONICAL_EXPECTED_CLASSES or low in CANONICAL_EXPECTED_MATE_EVENTS:
+        return True
+    if _CANONICAL_MATE_TOKEN_RE.match(raw):
+        return True
+    if _CANONICAL_RANGE_RE.match(raw):
+        return True
+    if field in _CANONICAL_NUMERIC_FIELDS:
+        try:
+            f = float(raw)
+            return math.isfinite(f) and abs(f) <= 4000.0
+        except ValueError:
+            return False
+    if raw == "valid_pgn" and field == "pgn":
+        return True
+    return False
+
+
+def sanitize_expected_value(
+    value: Any,
+    field: Optional[str] = None,
+    mate_cap: int = DEFAULT_MATE_CAP_CP,
+) -> Optional[str]:
+    """Return normalized canonical expected string or None if free-text/invented."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if low in CANONICAL_EXPECTED_CLASSES or low in CANONICAL_EXPECTED_MATE_EVENTS:
+        return low
+    if _CANONICAL_MATE_TOKEN_RE.match(raw):
+        return f"M{raw[1:]}"
+    if _CANONICAL_RANGE_RE.match(raw):
+        return re.sub(r"\s+", "", raw)
+    if field in _CANONICAL_NUMERIC_FIELDS:
+        if low.startswith("bounded"):
+            return f"[-{mate_cap * 2},{mate_cap * 2}]"
+        try:
+            f = float(raw)
+            if math.isfinite(f) and abs(f) <= float(mate_cap) * 4.0:
+                return str(round(f, 2))
+        except ValueError:
+            return None
+    if raw == "valid_pgn" and field == "pgn":
+        return "valid_pgn"
+    return None
 
 _ARABIC_BLUNDER_WORDS = ("فادح", "كارث", "انهيار", "أضاع المباراة", "أفقد الفوز", "خطأ فادح")
 _ARABIC_MATE_RE = re.compile(r"(?:مات\s*في|كش\s*مات\s*في|M)\s*(\d+)", re.IGNORECASE)
@@ -243,10 +325,13 @@ def audit_arabic_text_and_numbers(
                     "evidence": {
                         "gameId": game_id,
                         "ply": ply,
+                        "san": mv.get("san"),
                         "fen": fen,
                         "field": fld,
                         "actual": v,
-                        "expected": f"bounded within [-{mate_cap * 2}, {mate_cap * 2}] with Win% separated",
+                        "expected": f"[-{mate_cap * 2},{mate_cap * 2}]",
+                        "ruleCode": mv.get("ruleCode") or mv.get("classificationRuleCode"),
+                        "analyzerReasonAr": mv.get("analyzerReasonAr") or explanation or None,
                     },
                     "rootCauseHypothesis": f"حقل {fld} يحتوي قفزة رقمية غير مفصولة عن المات (مثل Δ كبير جداً).",
                 })
@@ -267,10 +352,13 @@ def audit_arabic_text_and_numbers(
                         "evidence": {
                             "gameId": game_id,
                             "ply": ply,
+                            "san": mv.get("san"),
                             "fen": fen,
                             "field": "classificationReasonAr",
                             "actual": match.group(0),
-                            "expected": "قيمة تقييم بالبيادق مقصوصة أو نسبة فوز Win%",
+                            "expected": f"[-{mate_cap * 2},{mate_cap * 2}]",
+                            "ruleCode": mv.get("ruleCode") or mv.get("classificationRuleCode"),
+                            "analyzerReasonAr": explanation[:240],
                         },
                         "rootCauseHypothesis": "تسريب فرق تقييم كش مات خام داخل النص العربي بدلاً من نسبة الفوز.",
                     })
@@ -284,6 +372,7 @@ def audit_arabic_text_and_numbers(
                 and mv.get("mateEvent") is None
                 and cls not in ("blunder", "miss")
             ):
+                canonical_exp = cls if cls in CANONICAL_EXPECTED_CLASSES else "good"
                 defects.append({
                     "fingerprint": "arabic_blunder_word_on_safe_move",
                     "severity": "significant",
@@ -292,10 +381,15 @@ def audit_arabic_text_and_numbers(
                     "evidence": {
                         "gameId": game_id,
                         "ply": ply,
+                        "san": mv.get("san"),
                         "fen": fen,
                         "field": "classificationReasonAr",
                         "actual": {"classification": cls, "winLoss": wl_raw, "textSnippet": explanation[:120]},
-                        "expected": "شرح عربي متطابق مع انخفاض Win% الفعلي",
+                        "expected": canonical_exp,
+                        "analyzerWinLoss": wl_raw,
+                        "analyzerCpLoss": cp_raw,
+                        "ruleCode": mv.get("ruleCode") or mv.get("classificationRuleCode"),
+                        "analyzerReasonAr": explanation[:240],
                     },
                     "rootCauseHypothesis": "الشرح العربي يصف نقلة آمنة بأنها خطأ فادح رغم ضآلة خسارة نسبة الفوز.",
                 })
@@ -315,10 +409,14 @@ def audit_arabic_text_and_numbers(
                             "evidence": {
                                 "gameId": game_id,
                                 "ply": ply,
+                                "san": mv.get("san"),
                                 "fen": fen,
                                 "field": "classificationReasonAr",
                                 "actual": f"M{mentioned_n}",
                                 "expected": f"M{actual_n}",
+                                "analyzerMateIn": mv.get("mateIn") if mv.get("mateIn") is not None else mv.get("mateMoves"),
+                                "ruleCode": mv.get("ruleCode") or mv.get("classificationRuleCode"),
+                                "analyzerReasonAr": explanation[:240],
                             },
                             "rootCauseHypothesis": "عدد نقلات الكش مات المذكور في النص العربي لا يطابق قيمة bestMate.",
                         })
@@ -342,10 +440,15 @@ def audit_arabic_text_and_numbers(
                 "evidence": {
                     "gameId": game_id,
                     "ply": ply,
+                    "san": mv.get("san"),
                     "fen": fen,
                     "field": "classification",
                     "actual": {"classification": cls, "winLoss": wl_raw, "evalDiffCp": cp_raw},
-                    "expected": "best/excellent when loss is 0 and no mate event",
+                    "expected": "best",
+                    "analyzerWinLoss": wl_raw,
+                    "analyzerCpLoss": cp_raw,
+                    "ruleCode": mv.get("ruleCode") or mv.get("classificationRuleCode"),
+                    "analyzerReasonAr": explanation[:240] if explanation else None,
                 },
                 "rootCauseHypothesis": "تصنيف نقلة بخسارة 0 وبدون تهديد مات على أنها خطأ/خطأ فادح.",
             })
@@ -489,7 +592,8 @@ def compare_analyzer_with_oracle(
                 "analyzerCpLoss": mv.get("cpLoss"),
                 "analyzerMateEvent": mv.get("mateEvent"),
                 "analyzerMateIn": a_mate_in,
-                "analyzerReasonAr": mv.get("classificationReasonAr"),
+                "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
+                "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
             }
             defects.append({
                 "fingerprint": fp,
@@ -519,6 +623,9 @@ def compare_analyzer_with_oracle(
                     "oracleDepth": o_depth,
                     "oracleMateIn": o_mate_in,
                     "analyzerDepth": a_depth,
+                    "analyzerMateIn": a_mate_in,
+                    "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
+                    "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
                 },
                 "rootCauseHypothesis": f"المحلل لم يرصد السماح بكش مات قسري للنقلة {san or om.get('san')} عند ply {ply} رصده Oracle العميق.",
             })
@@ -577,7 +684,7 @@ def verify_game_with_oracle(
             "severity": "blocker",
             "category": "pgn_invalid",
             "affectedFiles": ["lab/core/game_factory.py"],
-            "evidence": {"gameId": game_id, "field": "pgn", "actual": "unparseable", "expected": "valid PGN"},
+            "evidence": {"gameId": game_id, "field": "pgn", "actual": "unparseable", "expected": "valid_pgn"},
             "rootCauseHypothesis": "تعذر تحليل PGN بواسطة python-chess.",
         })
         return {"oracleRan": False, "oracleSkipReason": "pgn_parse_failed", "moves": [], "metrics": {}}, defects
@@ -589,6 +696,13 @@ def verify_game_with_oracle(
     sweep_mpv = int(oracle_cfg.get("sweepMultiPv") or 3)
     deep_depth = int(oracle_cfg.get("deepDepth") or 20)
     deep_mpv = int(oracle_cfg.get("deepMultiPv") or 4)
+    runner_cfg = config.get("runner") or {}
+    oracle_timeout_sec = max(
+        30,
+        int(oracle_cfg.get("oracleTimeoutSec") or runner_cfg.get("perGameTimeoutSec") or 180),
+    )
+    deadline_monotonic = time.monotonic() + float(oracle_timeout_sec)
+    oracle_timed_out = False
 
     analyzer_by_ply = {
         int(m["ply"]): m for m in (analyzer_result or {}).get("moves", []) if m.get("ply") is not None
@@ -605,10 +719,13 @@ def verify_game_with_oracle(
         sweep_limit = chess.engine.Limit(depth=sweep_depth)
         deep_limit = chess.engine.Limit(depth=deep_depth)
 
-        # Pass 1: Fast sweep
+        # Pass 1: Fast sweep (with wall-time deadline)
         sweep_infos: List[List[Dict[str, Any]]] = []
         fens_before: List[str] = []
         for ply_idx, mv in enumerate(mainline):
+            if time.monotonic() >= deadline_monotonic:
+                oracle_timed_out = True
+                break
             fens_before.append(board.fen())
             if board.is_game_over(claim_draw=True):
                 sweep_infos.append([])
@@ -618,7 +735,7 @@ def verify_game_with_oracle(
             board.push(mv)
         final_info = (
             engine.analyse(board, sweep_limit, multipv=1)
-            if not board.is_game_over(claim_draw=True)
+            if (not oracle_timed_out and not board.is_game_over(claim_draw=True))
             else []
         )
         final_list = final_info if isinstance(final_info, list) else [final_info]
@@ -722,7 +839,7 @@ def verify_game_with_oracle(
             oracle_depth_used = sweep_depth
             eff_b_cp, eff_b_mate = b_cp, b_mate
             eff_a_cp, eff_a_mate = a_cp, a_mate
-            if is_critical and not board.is_game_over(claim_draw=True):
+            if is_critical and not board.is_game_over(claim_draw=True) and time.monotonic() < deadline_monotonic:
                 prev_board = chess.Board(fen_b)
                 d_info = engine.analyse(
                     prev_board,
@@ -814,6 +931,7 @@ def verify_game_with_oracle(
 
     return {
         "oracleRan": True,
+        "oracleTimedOut": oracle_timed_out,
         "threads": auto_threads,
         "hashMb": hash_mb,
         "sweepDepth": sweep_depth,
