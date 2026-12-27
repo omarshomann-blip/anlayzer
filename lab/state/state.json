@@ -10,39 +10,39 @@
   "lockedAtUtc": null,
   "updateCycle": 4,
   "gamesSinceLastPrompt": {
-    "total": 1,
+    "total": 2,
     "chesscom": 0,
-    "lichess": 0,
+    "lichess": 1,
     "stockfish": 0,
     "edgeCase": 1
   },
-  "totalGamesAllTime": 10,
+  "totalGamesAllTime": 11,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_stalemate",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
-    "timeControl": "synthetic",
-    "category": "stalemate",
-    "halfmoveClock": 0,
-    "plies": 1,
-    "durationSec": 9.3,
+    "id": "li_9d891c6aa0c2",
+    "source": "lichess",
+    "rating": 3244,
+    "whiteRating": 3278,
+    "blackRating": 3210,
+    "ratingBand": "high",
+    "timeControl": "bullet",
+    "category": "online_real",
+    "halfmoveClock": null,
+    "plies": 132,
+    "durationSec": 219.52,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 100.0,
-    "newDefectsCount": 1,
+    "oracleCaps": 90.27,
+    "newDefectsCount": 2,
     "geminiVerdict": "ESCALATE",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 13,
+    "significant": 15,
     "minor": 0
   },
   "lastPromptSent": {
@@ -66,8 +66,6 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -75,7 +73,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T18:22:57Z"
+      "lastCheckedUtc": "2026-12-27T18:26:41Z"
     },
     "groq": {
       "configured": true,
@@ -98,11 +96,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T18:23:05Z",
-  "lastUpdatedCairo": "2026-12-27 20:23:05 EET",
+  "lastUpdatedUtc": "2026-12-27T18:26:49Z",
+  "lastUpdatedCairo": "2026-12-27 20:26:49 EET",
   "promptSeq": 1,
-  "lastDefectSource": "edgeCase",
+  "lastDefectSource": "lichess",
   "recentDefectBands": [
-    "edgeCase"
+    "edgeCase",
+    "high"
   ]
 }

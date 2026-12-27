@@ -12,7 +12,8 @@
     "8fd765c215dcfbae605e4f05",
     "8e014a8d69a71be7ee0e0d3d",
     "6ad4ece504aefb905d879730",
-    "308c8f50b304066939282081"
+    "308c8f50b304066939282081",
+    "9d891c6aa0c2da7e3975c396"
   ],
   "gameIds": [
     "cc_184903829194",
@@ -25,6 +26,7 @@
     "sf_1000v1800_8fd765c215",
     "li_8e014a8d69a7",
     "cc_188296699275",
-    "edge_stalemate"
+    "edge_stalemate",
+    "li_9d891c6aa0c2"
   ]
 }
