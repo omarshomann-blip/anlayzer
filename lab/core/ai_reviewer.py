@@ -27,6 +27,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
+from .oracle_verifier import is_canonical_expected
 from .storage import CONSTITUTION_PATH, redact_secrets, utc_now_iso
 
 _EXCLUDED_GEMINI_MODEL_PARTS = (
@@ -42,7 +43,40 @@ _EXCLUDED_OPENROUTER_MODEL_PARTS = (
     "embed", "whisper", "tts", "image", "dall-e", "sora", "veo",
     "moderation", "guard", "audio", "speech", "flux",
 )
-_VALID_SEVERITIES = ("blocker", "significant", "minor")
+_ALLOWED_AI_SEVERITIES = ("minor",)
+_FORBIDDEN_AI_CATEGORIES = frozenset({
+    "classification_mismatch",
+    "tactical_mate_error",
+    "logic_error",
+    "pgn_invalid",
+})
+_ALLOWED_AI_TEXT_FIELDS = frozenset({
+    "reasonAr",
+    "explanationAr",
+    "classificationReasonAr",
+    "analyzerReasonAr",
+})
+_ALLOWED_AI_NUMERIC_KEYS = frozenset({
+    "numericValue",
+    "winLoss",
+    "analyzerWinLoss",
+    "oracleWinLoss",
+    "cpLoss",
+    "analyzerCpLoss",
+    "evalDiffCp",
+    "cpLossCapped",
+    "oracleCpLossCapped",
+    "evalBefore",
+    "evalAfter",
+    "analyzerEvalBefore",
+    "analyzerEvalAfter",
+    "oracleEvalBefore",
+    "oracleEvalAfter",
+    "bestMate",
+    "mateIn",
+    "analyzerMateIn",
+    "oracleMateIn",
+})
 _LOCAL_QUOTA_LABEL = "(تتبع محلي — لا يعرض API رصيداً مباشراً)"
 
 _MODEL_CACHE: Dict[str, Tuple[float, Any]] = {}
@@ -209,7 +243,12 @@ def validate_ai_defects(
     game_id: str,
     valid_plies: set[int],
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Strict schema & evidence-first validator. Rejects hallucinated or ungrounded claims."""
+    """Strict read-only semantic validator.
+
+    AI NEVER creates `blocker`, `significant`, `classification_mismatch`, `tactical_mate_error`,
+    or `logic_error` defects. Only `minor` textual contradictions in `reasonAr` tied to a real
+    numeric JSON field (with canonical `expected` if provided) are accepted.
+    """
     if not isinstance(raw_defects, list):
         return [], 0
     accepted: List[Dict[str, Any]] = []
@@ -220,14 +259,50 @@ def validate_ai_defects(
             continue
         sev = str(item.get("severity") or "").strip().lower()
         fp = str(item.get("fingerprint") or "").strip()
-        cat = str(item.get("category") or "ai_review").strip()
+        cat = str(item.get("category") or "arabic_semantic_note").strip()
         ev = item.get("evidence")
         hyp = str(item.get("rootCauseHypothesis") or "").strip()
-        if sev not in _VALID_SEVERITIES or not fp or not hyp or not isinstance(ev, dict):
+
+        # Hard constitution gate: AI may ONLY emit minor semantic text notes
+        if (
+            sev not in _ALLOWED_AI_SEVERITIES
+            or cat.lower() in _FORBIDDEN_AI_CATEGORIES
+            or fp.lower().startswith("oracle_")
+            or fp.upper().startswith("ERR_")
+            or not fp
+            or not hyp
+            or not isinstance(ev, dict)
+        ):
             rejected += 1
             continue
-        has_field_actual = bool(ev.get("field")) and ("actual" in ev)
-        has_fen = bool(str(ev.get("fen") or "").strip())
+
+        field_name = str(ev.get("field") or "").strip()
+        if field_name not in _ALLOWED_AI_TEXT_FIELDS:
+            rejected += 1
+            continue
+        if "actual" not in ev or ev.get("actual") in (None, ""):
+            rejected += 1
+            continue
+
+        # Must be tied to a real numeric JSON field present in evidence
+        has_numeric_ref = any(
+            (ev.get(nk) is not None and isinstance(ev.get(nk), (int, float)) and not isinstance(ev.get(nk), bool))
+            for nk in _ALLOWED_AI_NUMERIC_KEYS
+        ) or (
+            bool(str(ev.get("numericField") or "").strip())
+            and isinstance(ev.get("numericValue"), (int, float))
+            and not isinstance(ev.get("numericValue"), bool)
+        )
+        if not has_numeric_ref:
+            rejected += 1
+            continue
+
+        # Canonical expected lock (no free-text invented values)
+        if "expected" in ev and ev.get("expected") not in (None, ""):
+            if not is_canonical_expected(ev.get("expected"), field=str(ev.get("numericField") or field_name)):
+                rejected += 1
+                continue
+
         ply_val = ev.get("ply")
         has_valid_ply = False
         if isinstance(ply_val, int):
@@ -236,24 +311,25 @@ def validate_ai_defects(
             has_valid_ply = (not valid_plies) or (int(ply_val) in valid_plies)
             if has_valid_ply:
                 ev["ply"] = int(ply_val)
-
-        if not (has_valid_ply or has_fen or has_field_actual):
-            rejected += 1
-            continue
         if ply_val is not None and not has_valid_ply:
             rejected += 1
             continue
+        if not (has_valid_ply or bool(str(ev.get("fen") or "").strip())):
+            rejected += 1
+            continue
 
-        ev["gameId"] = game_id
+        ev_clean = dict(ev)
+        ev_clean["gameId"] = game_id
         affected = item.get("affectedFiles")
         if not isinstance(affected, list) or not affected:
             affected = ["scripts/analyze_pgn.py"]
         accepted.append({
             "fingerprint": fp[:120],
-            "severity": sev,
+            "severity": "minor",
             "category": cat[:64],
+            "source": "ai_semantic_audit",
             "affectedFiles": [str(p)[:120] for p in affected[:6]],
-            "evidence": ev,
+            "evidence": ev_clean,
             "rootCauseHypothesis": redact_secrets(hyp)[:400],
         })
     return accepted, rejected
@@ -355,9 +431,269 @@ def is_truncated_advisory_text(text: str) -> Tuple[bool, str]:
     return False, ""
 
 
+def _collect_evidence_facts(
+    defects: Optional[List[Dict[str, Any]]],
+    raw_packet: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Extract literal raw facts (depths, winLoss, cpLoss, evals, SANs, PV, mate) for fact-checking."""
+    depths: set[int] = set()
+    win_losses: List[float] = []
+    cp_losses: List[float] = []
+    evals: List[float] = []
+    sans: set[str] = set()
+    has_mate = False
+    has_pv = False
+    has_caps_defect = False
+    has_best_move_penalized_by_analyzer = False
+
+    def _add_num(target: List[float], val: Any, as_pct: bool = False) -> None:
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            f = float(val)
+            target.append(f * 100.0 if (as_pct and 0.0 <= abs(f) <= 1.0) else f)
+
+    def _ingest_dict(ev: Dict[str, Any], is_oracle_obj: bool = False) -> None:
+        nonlocal has_mate, has_pv
+        for dk in ("depth", "analyzerDepth", "analyzerDepthAfter", "oracleDepth", "depthBefore", "depthAfter"):
+            dv = ev.get(dk)
+            if isinstance(dv, int) and not isinstance(dv, bool):
+                depths.add(dv)
+            elif isinstance(dv, float) and dv.is_integer():
+                depths.add(int(dv))
+        _add_num(win_losses, ev.get("analyzerWinLoss"), as_pct=False)
+        _add_num(win_losses, ev.get("winLoss"), as_pct=is_oracle_obj)
+        _add_num(win_losses, ev.get("oracleWinLoss"), as_pct=True)
+        for ck in ("cpLoss", "analyzerCpLoss", "evalDiffCp", "cpLossCapped", "oracleCpLossCapped"):
+            _add_num(cp_losses, ev.get(ck), as_pct=False)
+        for ek in ("evalBefore", "evalAfter", "analyzerEvalBefore", "analyzerEvalAfter", "oracleEvalBefore", "oracleEvalAfter", "cpBeforeCapped", "cpAfterCapped"):
+            _add_num(evals, ev.get(ek), as_pct=False)
+        for sk in ("san", "oracleBestSan", "analyzerBestSan", "bestMoveSan", "bestSan"):
+            sv = ev.get(sk)
+            if isinstance(sv, str) and sv.strip():
+                sans.add(sv.strip())
+        for pvk in ("oraclePv", "pvSan"):
+            pv = ev.get(pvk)
+            if isinstance(pv, list) and pv:
+                has_pv = True
+                for m in pv:
+                    if isinstance(m, str) and m.strip():
+                        sans.add(m.strip())
+        for mk in ("mateEvent", "oracleMateEvent", "analyzerMateEvent", "mateIn", "oracleMateIn", "analyzerMateIn", "bestMate", "mateMoves"):
+            mv = ev.get(mk)
+            if mv not in (None, "", 0, "null", "None"):
+                has_mate = True
+
+    for d in defects or []:
+        if not isinstance(d, dict):
+            continue
+        fp = str(d.get("fingerprint") or "").lower()
+        cat = str(d.get("category") or "").lower()
+        if any(tok in fp or tok in cat for tok in ("caps", "accuracy", "acpl")):
+            has_caps_defect = True
+        ev = d.get("evidence") or {}
+        if isinstance(ev, dict):
+            _ingest_dict(ev, is_oracle_obj=False)
+            san = str(ev.get("san") or "").strip()
+            best_san = str(ev.get("oracleBestSan") or "").strip()
+            owl = ev.get("oracleWinLoss")
+            if (
+                san
+                and best_san
+                and san == best_san
+                and (owl == 0.0 or owl == 0)
+                and str(ev.get("expected") or "").lower() == "best"
+                and str(ev.get("actual") or "").lower() in ("inaccuracy", "mistake", "blunder", "miss")
+            ):
+                has_best_move_penalized_by_analyzer = True
+
+    if isinstance(raw_packet, dict):
+        for mv in ((raw_packet.get("analyzerSummary") or {}).get("sampleMoves") or []):
+            if isinstance(mv, dict):
+                _ingest_dict(mv, is_oracle_obj=False)
+        for om in ((raw_packet.get("oracle") or {}).get("sampleMoves") or []):
+            if isinstance(om, dict):
+                _ingest_dict(om, is_oracle_obj=True)
+
+    return {
+        "depths": depths,
+        "winLosses": win_losses,
+        "cpLosses": cp_losses,
+        "evals": evals,
+        "sans": sans,
+        "hasMate": has_mate,
+        "hasPv": has_pv,
+        "hasCapsDefect": has_caps_defect,
+        "hasBestMovePenalizedByAnalyzer": has_best_move_penalized_by_analyzer,
+    }
+
+
+def _has_inverted_depth_claim(sentence: str) -> bool:
+    """Detect inverted depth logic (e.g., claiming depth 17 is insufficient/shallower vs depth 14)."""
+    low = sentence.lower()
+    neg_words = ("غير كاف", "أقل", "أضعف", "أقصر", "insufficient", "shallower", "weaker", "too shallow", "lower depth")
+    if not any(w in low for w in neg_words):
+        return False
+    # Check patterns like "عمق 17 غير كاف مقارنة بـ 14" or "depth 17 insufficient vs 14"
+    nums = [int(x) for x in re.findall(r"(?:depth|عمق|العمق)\s*[=:]?\s*(\d{1,2})", low)]
+    if len(nums) >= 2:
+        first_d = nums[0]
+        other_d = nums[1]
+        if first_d > other_d:
+            return True
+    m_pair = re.search(
+        r"(?:depth|عمق|العمق)\s*[=:]?\s*(\d{1,2})[^.\n]{0,60}(?:غير كاف|أقل|أضعف|insufficient|shallower|weaker)[^.\n]{0,40}(?:من|مقابل|مقارنة|vs|than|to)\D{0,15}(\d{1,2})",
+        low,
+    )
+    if m_pair and int(m_pair.group(1)) > int(m_pair.group(2)):
+        return True
+    return False
+
+
+def fact_check_advisory_sentences(
+    text: str,
+    defects: Optional[List[Dict[str, Any]]] = None,
+    raw_packet: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, List[str]]:
+    """Split advisory prose into sentences and strip any claim contradicted by or missing from raw JSON."""
+    facts = _collect_evidence_facts(defects, raw_packet)
+    dropped: List[str] = []
+    kept_lines: List[str] = []
+    raw_lines = (text or "").strip().splitlines()
+
+    def _matches_any(val: float, pool: List[float], tol: float) -> bool:
+        return any(abs(val - p) <= tol for p in pool)
+
+    for line in raw_lines:
+        stripped = line.strip()
+        if not stripped:
+            kept_lines.append("")
+            continue
+        # Preserve pure markdown headings only until final cleanup
+        if stripped.startswith("#"):
+            kept_lines.append(line)
+            continue
+
+        # Split line into sentences on Arabic/English full stops while keeping bullet prefix
+        bullet_prefix = ""
+        body = stripped
+        m_bul = re.match(r"^([-*•]|\d+[.)])\s+", stripped)
+        if m_bul:
+            bullet_prefix = m_bul.group(0)
+            body = stripped[len(bullet_prefix):].strip()
+
+        parts = [s.strip() for s in re.split(r"(?<=[.؟!])\s+", body) if s.strip()]
+        kept_parts: List[str] = []
+        for sent in parts:
+            low = sent.lower()
+            reason: Optional[str] = None
+
+            # 1. Forced mate claim when no mate exists in JSON
+            if not facts["hasMate"]:
+                mate_claimed = bool(
+                    re.search(
+                        r"(مات\s+قسري|كش\s+مات\s+قسري|مات\s+في\s*\d+|forced\s+mate|\bM[1-9]\d*\b|allowed_mate|missed_mate|lost_mate_to_position)",
+                        sent,
+                        flags=re.IGNORECASE,
+                    )
+                )
+                if mate_claimed and not any(neg in low for neg in ("لا يوجد", "بدون", "null", "غير متوفر", "no mate", "none")):
+                    reason = "unsupported_forced_mate_claim"
+
+            # 2. PV match claim when oraclePv/pvSan is empty or missing
+            if not reason and not facts["hasPv"]:
+                pv_claimed = bool(
+                    re.search(r"(مطابق[ة]?\s+ل(?:لـ?\s*)?pv|وفق\s+pv|تتطابق\s+مع\s+تفريع|matches?\s+(?:the\s+)?pv|oraclepv\s*=\s*\[[^\]]+\])", sent, flags=re.IGNORECASE)
+                )
+                if pv_claimed and not any(neg in low for neg in ("غير متوفر", "فارغ", "null", "بدون", "missing", "empty")):
+                    reason = "unsupported_pv_match_claim"
+
+            # 3. Inverted depth comparison (e.g., depth 17 insufficient vs depth 14)
+            if not reason and _has_inverted_depth_claim(sent):
+                reason = "inverted_depth_comparison"
+
+            # 4. CAPS blamed on oracle_verifier.py or non-CAPS defects
+            if not reason and "caps" in low:
+                if "oracle_verifier" in low and ("معادلات" in sent or "حساب" in sent or "review" in low or "مراجعة" in sent):
+                    reason = "caps_blamed_on_oracle_verifier"
+                elif not facts["hasCapsDefect"] and ("يُصلح" in sent or "خطأ في caps" in low or "معادلة caps" in low or "تعديل caps" in low or "caps bug" in low):
+                    reason = "unsupported_caps_blame"
+
+            # 5. Blaming oracle_verifier for best move penalized by analyzer
+            if not reason and facts["hasBestMovePenalizedByAnalyzer"]:
+                if (
+                    "ليس إلى `scripts/analyze_pgn.py`" in sent
+                    or "ليس إلى scripts/analyze_pgn.py" in sent
+                    or ("oracle_verifier.py" in low and "وليس" in sent and "analyze_pgn.py" in low)
+                ):
+                    reason = "blames_oracle_for_best_move_penalty"
+
+            # 6. Numeric claim verification: depth=N
+            if not reason and facts["depths"]:
+                for m_d in re.finditer(r"(?:depth|عمق)\s*[=:]\s*(\d{1,2})\b", low):
+                    d_val = int(m_d.group(1))
+                    if d_val not in facts["depths"]:
+                        reason = f"depth_mismatch({d_val})"
+                        break
+
+            # 7. Numeric claim verification: winLoss=X%
+            if not reason and facts["winLosses"]:
+                for m_wl in re.finditer(r"winloss\s*[=:]\s*(\d+(?:\.\d+)?)\s*(%?)", low):
+                    w_val = float(m_wl.group(1))
+                    has_pct = m_wl.group(2) == "%"
+                    chk_val = w_val if (has_pct or w_val > 1.0) else w_val * 100.0
+                    if not _matches_any(chk_val, facts["winLosses"], tol=0.25):
+                        reason = f"winloss_mismatch({m_wl.group(1)}{m_wl.group(2)})"
+                        break
+
+            # 8. Numeric claim verification: cpLoss=N
+            if not reason and facts["cpLosses"]:
+                for m_cp in re.finditer(r"cploss(?:capped)?\s*[=:]\s*(\d+(?:\.\d+)?)", low):
+                    cp_val = float(m_cp.group(1))
+                    if not _matches_any(cp_val, facts["cpLosses"], tol=1.5):
+                        reason = f"cploss_mismatch({m_cp.group(1)})"
+                        break
+
+            # 9. Explicit SAN check: `النقلة X`
+            if not reason and facts["sans"]:
+                for m_san in re.finditer(r"النقلة\s+`?([KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?[+#]?|O-O-O|O-O)`?", sent):
+                    cand_san = m_san.group(1)
+                    if cand_san not in facts["sans"]:
+                        reason = f"san_mismatch({cand_san})"
+                        break
+
+            if reason:
+                dropped.append(f"{reason}: {sent[:80]}")
+            else:
+                kept_parts.append(sent)
+
+        if kept_parts:
+            kept_lines.append(f"{bullet_prefix}{' '.join(kept_parts)}")
+
+    # Strip orphaned headings and excess blank lines
+    cleaned: List[str] = []
+    for i, ln in enumerate(kept_lines):
+        if ln.strip().startswith("#"):
+            has_body_after = any(x.strip() and not x.strip().startswith("#") for x in kept_lines[i + 1:])
+            if has_body_after:
+                # Check until next heading
+                next_has_body = False
+                for nxt in kept_lines[i + 1:]:
+                    if nxt.strip().startswith("#"):
+                        break
+                    if nxt.strip():
+                        next_has_body = True
+                        break
+                if next_has_body:
+                    cleaned.append(ln)
+            continue
+        cleaned.append(ln)
+    final_text = re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned)).strip()
+    return final_text, dropped
+
+
 def validate_advisory_text(
     text: str,
     defects: Optional[List[Dict[str, Any]]] = None,
+    raw_packet: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bool, str]:
     """Validate advisory prose against truncation and known factual contradictions."""
     truncated, trunc_reason = is_truncated_advisory_text(text)
@@ -371,32 +707,12 @@ def validate_advisory_text(
         if "معادلات" in text or "حساب" in text or "review" in low or "مراجعة" in text:
             return False, "contradiction:caps_blamed_on_oracle_verifier"
 
-    # Reject blaming oracle_verifier.py for penalizing a move where san == oracleBestSan and oracleWinLoss == 0.0
-    if defects:
-        for d in defects:
-            ev = d.get("evidence") or {}
-            san = str(ev.get("san") or "").strip()
-            best_san = str(ev.get("oracleBestSan") or "").strip()
-            actual = str(ev.get("actual") or "").lower()
-            expected = str(ev.get("expected") or "").lower()
-            try:
-                owl = float(ev["oracleWinLoss"]) if ev.get("oracleWinLoss") is not None else None
-            except (TypeError, ValueError):
-                owl = None
-            if (
-                san
-                and best_san
-                and san == best_san
-                and owl == 0.0
-                and expected == "best"
-                and actual in ("inaccuracy", "mistake", "blunder", "miss")
-            ):
-                if (
-                    "ليس إلى `scripts/analyze_pgn.py`" in text
-                    or "ليس إلى scripts/analyze_pgn.py" in text
-                    or "جميعها" in text and "oracle_verifier.py" in text and "وليس" in text and "analyze_pgn.py" in text
-                ):
-                    return False, f"contradiction:blames_oracle_for_best_move_penalty({san})"
+    if defects or raw_packet:
+        filtered, dropped = fact_check_advisory_sentences(text, defects=defects, raw_packet=raw_packet)
+        if not filtered:
+            return False, f"fact_check_stripped_all({len(dropped)})"
+        if any(r.startswith("blames_oracle_for_best_move_penalty") for r in dropped):
+            return False, "contradiction:blames_oracle_for_best_move_penalty"
     return True, ""
 
 
@@ -416,6 +732,7 @@ def _call_gemini(
     cooldowns: Dict[str, float],
     max_output_tokens: int = 1200,
     timeout_override_sec: Optional[int] = None,
+    deadline_monotonic: Optional[float] = None,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     ai_cfg = config.get("ai") or {}
     timeout = int(timeout_override_sec or min(18, int(ai_cfg.get("httpTimeoutSec") or 18)))
@@ -443,6 +760,9 @@ def _call_gemini(
     max_models_per_key = max(4, int(ai_cfg.get("geminiMaxModelsPerKey") or 6))
 
     for idx, key in enumerate(keys, start=1):
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            health["unavailableReason"] = "deadline_exceeded"
+            break
         kid = f"gemini:k{idx}"
         label_id = f"k{idx}"
         if cooldowns.get(kid, 0.0) > now:
@@ -488,6 +808,9 @@ def _call_gemini(
             saw_404 = False
             tried_any_in_ver = False
             for model in models[:max_models_per_key]:
+                if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                    last_err = "deadline_exceeded"
+                    break
                 mcd_key = f"model:gemini:{api_ver}:{model}"
                 if cooldowns.get(mcd_key, 0.0) > now or _MODEL_COOLDOWNS.get(mcd_key, 0.0) > now:
                     continue
@@ -498,6 +821,13 @@ def _call_gemini(
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"temperature": 0.1, "maxOutputTokens": max_output_tokens},
                 }
+                req_timeout = timeout
+                if deadline_monotonic is not None:
+                    rem = deadline_monotonic - time.monotonic()
+                    if rem <= 1.0:
+                        last_err = "deadline_exceeded"
+                        break
+                    req_timeout = max(2, min(timeout, int(rem)))
                 status, data, err, _ = _http_json(
                     url,
                     {
@@ -506,7 +836,7 @@ def _call_gemini(
                         "User-Agent": "ChessLab/6.0",
                     },
                     payload=body,
-                    timeout_sec=timeout,
+                    timeout_sec=req_timeout,
                 )
                 last_status = status
                 last_err = err or disc_err
@@ -516,8 +846,8 @@ def _call_gemini(
                     candidates = data.get("candidates") or []
                     cand0 = candidates[0] if candidates else {}
                     finish_reason = str(cand0.get("finishReason") or "")
-                    if finish_reason.upper() == "MAX_TOKENS":
-                        last_err = f"{model}: finishReason=MAX_TOKENS (truncated)"
+                    if finish_reason.upper() in ("MAX_TOKENS", "LENGTH", "INCOMPLETE"):
+                        last_err = f"{model}: finishReason={finish_reason} (truncated)"
                         cooldowns[mcd_key] = now + 60
                         continue
                     parts = ((cand0.get("content") or {}).get("parts")) or []
@@ -726,6 +1056,8 @@ def _call_groq(
     config: Dict[str, Any],
     cooldowns: Optional[Dict[str, float]] = None,
     max_tokens: int = 700,
+    timeout_override_sec: Optional[int] = None,
+    deadline_monotonic: Optional[float] = None,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -743,7 +1075,7 @@ def _call_groq(
     cd = cooldowns if cooldowns is not None else {}
     now = time.time()
     ai_cfg = config.get("ai") or {}
-    timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
+    timeout = int(timeout_override_sec or ai_cfg.get("httpTimeoutSec") or 25)
     cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
     ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
     ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
@@ -771,11 +1103,21 @@ def _call_groq(
     last_headers: Dict[str, str] = {}
     last_model = models[0]
     for model in models:
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            last_err_text = "deadline_exceeded"
+            break
         last_model = model
         attempts = [(base_prompt, max_tokens)]
         if len(base_prompt) > compact_retry_chars:
             attempts.append((_shrink_prompt(base_prompt, compact_retry_chars), min(450, max_tokens)))
         for attempt_idx, (candidate_prompt, mtok) in enumerate(attempts):
+            req_timeout = timeout
+            if deadline_monotonic is not None:
+                rem = deadline_monotonic - time.monotonic()
+                if rem <= 1.0:
+                    last_err_text = "deadline_exceeded"
+                    break
+                req_timeout = max(2, min(timeout, int(rem)))
             status, data, err_text, hdrs = _http_json(
                 "https://api.groq.com/openai/v1/chat/completions",
                 {
@@ -789,7 +1131,7 @@ def _call_groq(
                     "temperature": 0.1,
                     "max_tokens": mtok,
                 },
-                timeout_sec=timeout,
+                timeout_sec=req_timeout,
             )
             last_status = status
             last_err_text = err_text
@@ -963,6 +1305,8 @@ def _call_openrouter(
     config: Dict[str, Any],
     cooldowns: Optional[Dict[str, float]] = None,
     max_tokens: int = 900,
+    timeout_override_sec: Optional[int] = None,
+    deadline_monotonic: Optional[float] = None,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     keys = load_openrouter_keys()
     if not keys:
@@ -981,7 +1325,7 @@ def _call_openrouter(
     cd = cooldowns if cooldowns is not None else {}
     now = time.time()
     ai_cfg = config.get("ai") or {}
-    timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
+    timeout = int(timeout_override_sec or ai_cfg.get("httpTimeoutSec") or 25)
     cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
     ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
     fallback = list(
@@ -1020,6 +1364,16 @@ def _call_openrouter(
             continue
 
         for model in models:
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                last_err_text = "deadline_exceeded"
+                break
+            req_timeout = timeout
+            if deadline_monotonic is not None:
+                rem = deadline_monotonic - time.monotonic()
+                if rem <= 1.0:
+                    last_err_text = "deadline_exceeded"
+                    break
+                req_timeout = max(2, min(timeout, int(rem)))
             last_model = model
             status, data, err_text, _ = _http_json(
                 "https://openrouter.ai/api/v1/chat/completions",
@@ -1034,7 +1388,7 @@ def _call_openrouter(
                     "temperature": 0.1,
                     "max_tokens": max_tokens,
                 },
-                timeout_sec=timeout,
+                timeout_sec=req_timeout,
             )
             last_status = status
             last_err_text = err_text
@@ -1099,14 +1453,18 @@ def call_advisory_ai(
     cooldowns: Optional[Dict[str, float]] = None,
     max_output_tokens: int = 900,
     validator: Optional[Any] = None,
+    deadline_sec: int = 45,
+    timeout_override_sec: Optional[int] = 10,
 ) -> Tuple[Optional[str], str, Dict[str, Any]]:
     """Unified advisory router following strict priority: Gemini (all keys) -> Groq -> OpenRouter.
 
+    Enforces a hard global wall-time budget (`deadline_sec`) so advisory calls never delay run exit.
     When `validator` is provided (callable(text) -> (ok, reason)), truncated or contradictory
     responses are rejected and the router automatically falls back to the next provider.
     """
     cd = cooldowns if cooldowns is not None else {}
     rejected_reasons: Dict[str, str] = {}
+    deadline_monotonic = time.monotonic() + max(5, int(deadline_sec))
 
     def _accept(text: Optional[str], prov: str) -> bool:
         if not text:
@@ -1119,19 +1477,43 @@ def call_advisory_ai(
             return False
         return True
 
-    g_text, g_health = _call_gemini(prompt, config, cd, max_output_tokens=max_output_tokens)
+    g_text, g_health = _call_gemini(
+        prompt,
+        config,
+        cd,
+        max_output_tokens=max_output_tokens,
+        timeout_override_sec=timeout_override_sec,
+        deadline_monotonic=deadline_monotonic,
+    )
     if _accept(g_text, "gemini"):
         return g_text, "gemini", g_health
 
-    # Respect low Groq remaining-tokens hint by shrinking prompt if needed
-    gr_prompt = _shrink_prompt(prompt, 1200) if cd.get("groq:low_tokens", 0.0) > time.time() else prompt
-    gr_text, gr_health = _call_groq(gr_prompt, config, cooldowns=cd, max_tokens=min(900, max_output_tokens))
-    if _accept(gr_text, "groq"):
-        return gr_text, "groq", gr_health
+    gr_health: Dict[str, Any] = {"unavailableReason": "deadline_exceeded"}
+    if time.monotonic() < deadline_monotonic:
+        gr_prompt = _shrink_prompt(prompt, 1200) if cd.get("groq:low_tokens", 0.0) > time.time() else prompt
+        gr_text, gr_health = _call_groq(
+            gr_prompt,
+            config,
+            cooldowns=cd,
+            max_tokens=min(900, max_output_tokens),
+            timeout_override_sec=timeout_override_sec,
+            deadline_monotonic=deadline_monotonic,
+        )
+        if _accept(gr_text, "groq"):
+            return gr_text, "groq", gr_health
 
-    or_text, or_health = _call_openrouter(prompt, config, cooldowns=cd, max_tokens=max_output_tokens)
-    if _accept(or_text, "openrouter"):
-        return or_text, "openrouter", or_health
+    or_health: Dict[str, Any] = {"unavailableReason": "deadline_exceeded"}
+    if time.monotonic() < deadline_monotonic:
+        or_text, or_health = _call_openrouter(
+            prompt,
+            config,
+            cooldowns=cd,
+            max_tokens=max_output_tokens,
+            timeout_override_sec=timeout_override_sec,
+            deadline_monotonic=deadline_monotonic,
+        )
+        if _accept(or_text, "openrouter"):
+            return or_text, "openrouter", or_health
 
     return None, "none", {
         "gemini": rejected_reasons.get("gemini") or g_health.get("unavailableReason"),
@@ -1493,19 +1875,26 @@ def run_triple_review(
         int(m["ply"]) for m in (oracle_result.get("moves") or []) if isinstance(m.get("ply"), int)
     }
 
-    # 1. Gemini FIRST (all keys rotated with independent cooldowns) — full match + Arabic semantic audit
+    # 1. Gemini FIRST (all keys rotated with independent cooldowns) — exclusive read-only semantic audit
+    review_deadline = time.monotonic() + max(25, int((config.get("ai") or {}).get("reviewDeadlineSec") or 75))
     gemini_prompt = (
         f"{constitution}\n\n"
-        "أنت مراجع ومدقق دلالي عربي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل كود). "
-        "راجع البيانات الخام وتحقق من أي تناقض بين الشرح العربي وأرقام winLoss وcpLoss وتفريع PV والمات. "
+        "أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل كود أو تصعيد أو إنشاء عيوب blocker/significant/classification_mismatch/tactical_mate_error/logic_error).\n"
+        "دورك الحصري: كشف أي تناقض نصي واضح في `reasonAr` مرتبط بحقل رقمي حقيقي داخل JSON المرفق، مع إرجاع ملاحظات `minor` فقط وبقيمة `expected` معيارية (أو قائمة فارغة `[]`).\n"
         "أعد JSON فقط بدون أي نص خارج JSON بالصيغة:\n"
-        '{"verdict":"PASS|ESCALATE","summary":"ملخص عربي موجز","arabicAuditNotes":"ملاحظات التدقيق الدلالي العربي",'
-        '"defects":[{"fingerprint":"","severity":"blocker|significant|minor","category":"",'
-        '"affectedFiles":["scripts/analyze_pgn.py"],"evidence":{"ply":1,"fen":"","field":"","actual":"","expected":""},'
+        '{"verdict":"PASS|WARN","summary":"ملخص عربي موجز","arabicAuditNotes":"ملاحظات التدقيق الدلالي العربي",'
+        '"defects":[{"fingerprint":"arabic_note:...","severity":"minor","category":"arabic_semantic_note",'
+        '"affectedFiles":["scripts/analyze_pgn.py"],"evidence":{"ply":1,"fen":"","field":"classificationReasonAr","actual":"","numericField":"winLoss","numericValue":0.0,"expected":"best"},'
         '"rootCauseHypothesis":""}]}\n'
         f"DATA:\n{packet_str}"
     )
-    gemini_raw, gemini_health = _call_gemini(gemini_prompt, config, cd)
+    gemini_raw, gemini_health = _call_gemini(
+        gemini_prompt,
+        config,
+        cd,
+        timeout_override_sec=12,
+        deadline_monotonic=review_deadline,
+    )
     gemini_obj = _extract_json_block(gemini_raw or "") or {}
 
     # 2. Groq FALLBACK (only called when Gemini fails/exhausted)
@@ -1518,21 +1907,32 @@ def run_triple_review(
     or_obj: Dict[str, Any] = {}
 
     ops_prompt = (
-        "أنت مراجع تشغيلي ومدقق دلالي عربي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل). "
-        "راجع البيانات الخام وتحقق من أي تناقض بين الشرح العربي وأرقام winLoss وcpLoss وتفريع PV والمات. "
+        "أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل أو تصعيد).\n"
+        "دورك الحصري: التحقق من أي تناقض نصي في `reasonAr` مرتبط بحقل رقمي حقيقي داخل JSON. يُمنع إنشاء blocker/significant/classification_mismatch/tactical_mate_error/logic_error أو نص حر في `expected`.\n"
         "أعد JSON فقط بالصيغة: "
         '{"verdict":"OK|WARN","summary":"جملة عربية واحدة","defects":[]}.\n'
-        "يُمنع اختراع أي رقم أو ادعاء بلا evidence تحتوي field وactual.\n"
         f"DATA:\n{ops_packet_str}"
     )
 
-    if not gemini_raw:
-        groq_raw, groq_health = _call_groq(ops_prompt, config, cooldowns=cd)
+    if not gemini_raw and time.monotonic() < review_deadline:
+        groq_raw, groq_health = _call_groq(
+            ops_prompt,
+            config,
+            cooldowns=cd,
+            timeout_override_sec=12,
+            deadline_monotonic=review_deadline,
+        )
         groq_obj = _extract_json_block(groq_raw or "") or {}
 
         # 3. OpenRouter FINAL FALLBACK (only when BOTH Gemini & Groq fail/exhausted)
-        if not groq_raw:
-            openrouter_raw, or_health = _call_openrouter(ops_prompt, config, cooldowns=cd)
+        if not groq_raw and time.monotonic() < review_deadline:
+            openrouter_raw, or_health = _call_openrouter(
+                ops_prompt,
+                config,
+                cooldowns=cd,
+                timeout_override_sec=12,
+                deadline_monotonic=review_deadline,
+            )
             or_obj = _extract_json_block(openrouter_raw or "") or {}
 
     ai_defects: List[Dict[str, Any]] = []
