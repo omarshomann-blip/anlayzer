@@ -33,8 +33,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
         "termination": "repetition",
     },
     {
-        "category": "stalemate",
-        "title": "خنق الملك (Stalemate)",
+        "category": "mate_in_1_queen",
+        "title": "كش مات في نقلة بالوزير (Qg7#)",
         "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
         "moves_san": ["Qg7#"],
         "result": "1-0",
@@ -522,6 +522,52 @@ def _pick_lichess_game(
     return fallback_game
 
 
+def validate_edge_case_category(case: Dict[str, Any], board_after: Any) -> Tuple[bool, str]:
+    """Validate via python-chess that an EdgeCase position genuinely matches its declared category."""
+    cat = str(case.get("category") or "").strip().lower()
+    if not cat:
+        return False, "missing_category"
+
+    is_checkmate = bool(board_after.is_checkmate())
+    is_stalemate = bool(board_after.is_stalemate())
+    is_check = bool(board_after.is_check())
+    legal_count = int(board_after.legal_moves.count())
+
+    if "stalemate" in cat:
+        if is_checkmate:
+            return False, f"category '{cat}' ends in checkmate (mate-in-1 must never be labeled stalemate)"
+        if not is_stalemate or is_check or legal_count != 0:
+            return False, (
+                f"category '{cat}' is not a legal stalemate "
+                f"(is_stalemate={is_stalemate}, is_check={is_check}, legal_moves={legal_count})"
+            )
+        return True, ""
+
+    if cat in ("mate_in_1_queen", "mate_in_1_fools", "mate_in_4_scholars", "back_rank_mate") or (
+        str(case.get("termination") or "").lower() == "checkmate"
+    ):
+        if not is_checkmate:
+            return False, f"category '{cat}' claims checkmate but final board is not checkmate"
+        return True, ""
+
+    if cat == "threefold_repetition":
+        if not (board_after.is_repetition(3) or board_after.can_claim_threefold_repetition()):
+            return False, "category 'threefold_repetition' does not reach threefold repetition"
+        return True, ""
+
+    if cat == "fifty_move_rule":
+        if int(getattr(board_after, "halfmove_clock", 0)) < 100 and not board_after.can_claim_fifty_moves():
+            return False, f"category 'fifty_move_rule' halfmove_clock={board_after.halfmove_clock} < 100"
+        return True, ""
+
+    if "insufficient_material" in cat:
+        if not board_after.is_insufficient_material():
+            return False, f"category '{cat}' still has sufficient mating material"
+        return True, ""
+
+    return True, ""
+
+
 def _pick_edge_case_game(
     seen: Dict[str, Any],
     rng: random.Random,
@@ -548,7 +594,7 @@ def _pick_edge_case_game(
         chosen = (case, gid, pgn, phash)
 
     case, gid, pgn, phash = chosen
-    # Validate legality with python-chess when available
+    # Validate legality AND category semantics with python-chess when available
     try:
         import chess  # type: ignore
         import chess.pgn  # type: ignore
@@ -561,6 +607,9 @@ def _pick_edge_case_game(
             if mv not in board.legal_moves:
                 raise ValueError(f"Illegal move {mv.uci()} in {case['category']}")
             board.push(mv)
+        cat_ok, cat_err = validate_edge_case_category(case, board)
+        if not cat_ok:
+            raise ValueError(f"Invalid EdgeCase semantics in {case['category']}: {cat_err}")
     except ImportError:
         pass
 
