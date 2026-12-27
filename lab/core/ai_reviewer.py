@@ -1,18 +1,24 @@
-"""Zero-edit triple AI reviewer (Gemini 6-key rotation + Groq <-> OpenRouter cross-check).
+"""Zero-edit triple AI reviewer & advisory router.
 
 ChessLab v6.0 (rev 600):
 - ZERO self-modification authority: AI NEVER edits files, tunes params, opens PRs, or merges.
-- Reads ALL 6 Gemini keys from `GEMINI_API_KEYS` (comma/newline/JSON array) + `GEMINI_API_KEY`
-  + `GEMINI_API_KEY_1..6`, rotates cleanly with 429 cooldown, discovers live working text models.
-- Reads `GROQ_API_KEY` (Cloudflare-safe User-Agent) & `OPENROUTER_API_KEY` (free fallback rotation).
-- Groq & OpenRouter perform operational review + mutual cross-check.
-- Gemini reviews the full match vs deterministic `oracle_verifier` and arbitrates any disagreement.
+- Unified priority across ALL tasks:
+  1. Gemini FIRST (all unique keys from GEMINI_API_KEYS + GEMINI_API_KEY + GEMINI_API_KEY_1..9,
+     comma/newline/JSON array supported, trimmed, per-key cooldown on 429/transient errors,
+     x-goog-api-key header + v1beta/v1 endpoint fallback, per-key live model discovery cached).
+  2. Groq FALLBACK ONLY when all Gemini keys fail or are exhausted (live /openai/v1/models
+     discovery cached, automatic fallback across ranked models on 404, redacted error snippets).
+  3. OpenRouter FINAL FALLBACK (multi-key support via OPENROUTER_API_KEYS + OPENROUTER_API_KEY,
+     auto-restricts to :free / zero-cost models when measured balance <= 0, cached model discovery).
+- Exports `call_advisory_ai` for prompt_builder advisory roles (`oracle_trial`, `root_cause_plan`).
+- Performs Arabic semantic consistency checks (`arabic_semantic_audit`) without inventing numbers.
 - Strict evidence-first validator rejects any defect claim without ply/fen/field+actual evidence.
-- Zero secret leakage anywhere.
+- Zero secret leakage anywhere (including AIza... and AQ.... keys).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -23,33 +29,49 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .storage import CONSTITUTION_PATH, redact_secrets, utc_now_iso
 
-_EXCLUDED_GEMINI_MODEL_PARTS = ("image", "tts", "embedding", "whisper", "imagen", "veo", "aqa")
+_EXCLUDED_GEMINI_MODEL_PARTS = ("image", "tts", "embedding", "whisper", "imagen", "veo", "aqa", "robotics", "computer-use")
+_EXCLUDED_GROQ_MODEL_PARTS = ("whisper", "tts", "guard", "playai", "prompt-guard", "distil-whisper", "orpheus")
 _VALID_SEVERITIES = ("blocker", "significant", "minor")
 
+_MODEL_CACHE: Dict[str, Tuple[float, Any]] = {}
 
-def load_gemini_keys() -> List[str]:
-    """Load all unique Gemini API keys from GEMINI_API_KEYS, GEMINI_API_KEY, and GEMINI_API_KEY_1..6."""
+
+def _cache_get(key: str, now: float) -> Optional[Any]:
+    entry = _MODEL_CACHE.get(key)
+    if entry and entry[0] > now:
+        return entry[1]
+    return None
+
+
+def _cache_set(key: str, value: Any, ttl_sec: int, now: float) -> None:
+    _MODEL_CACHE[key] = (now + max(60, int(ttl_sec)), value)
+
+
+def _key_fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _parse_multi_keys(env_names: Tuple[str, ...], numbered_prefix: Optional[str] = None, max_num: int = 12) -> List[str]:
     raw_items: List[str] = []
-    multi = os.environ.get("GEMINI_API_KEYS", "").strip()
-    if multi:
-        if multi.startswith("["):
+    for name in env_names:
+        val = os.environ.get(name, "").strip()
+        if not val:
+            continue
+        if val.startswith("["):
             try:
-                parsed = json.loads(multi)
+                parsed = json.loads(val)
                 if isinstance(parsed, list):
                     raw_items.extend(str(x) for x in parsed)
+                    continue
             except Exception:
-                raw_items.extend(re.split(r"[\s,;]+", multi))
-        else:
-            raw_items.extend(re.split(r"[\s,;]+", multi))
+                pass
+        raw_items.extend(re.split(r"[\r\n,;]+", val))
 
-    single = os.environ.get("GEMINI_API_KEY", "").strip()
-    if single:
-        raw_items.append(single)
-
-    for idx in range(1, 10):
-        k = os.environ.get(f"GEMINI_API_KEY_{idx}", "").strip()
-        if k:
-            raw_items.append(k)
+    if numbered_prefix:
+        for idx in range(1, max_num + 1):
+            k = os.environ.get(f"{numbered_prefix}{idx}", "").strip()
+            if k:
+                raw_items.append(k)
 
     seen = set()
     keys: List[str] = []
@@ -59,6 +81,57 @@ def load_gemini_keys() -> List[str]:
             seen.add(clean)
             keys.append(clean)
     return keys
+
+
+def load_gemini_keys() -> List[str]:
+    """Load all unique Gemini API keys (supports 7+ keys via GEMINI_API_KEYS, GEMINI_API_KEY, GEMINI_API_KEY_1..12)."""
+    return _parse_multi_keys(("GEMINI_API_KEYS", "GEMINI_API_KEY"), numbered_prefix="GEMINI_API_KEY_", max_num=12)
+
+
+def load_openrouter_keys() -> List[str]:
+    """Load all unique OpenRouter API keys (OPENROUTER_API_KEYS + OPENROUTER_API_KEY)."""
+    return _parse_multi_keys(("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"), max_num=0)
+
+
+def _extract_api_error_snippet(raw_body: str) -> str:
+    text = (raw_body or "").strip()
+    if not text:
+        return ""
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            err = parsed.get("error")
+            if isinstance(err, dict):
+                msg = str(err.get("message") or err.get("status") or err.get("code") or "")
+                if msg:
+                    return redact_secrets(msg)[:180]
+            elif isinstance(err, str):
+                return redact_secrets(err)[:180]
+            if parsed.get("message"):
+                return redact_secrets(str(parsed["message"]))[:180]
+    except Exception:
+        pass
+    return redact_secrets(re.sub(r"\s+", " ", text))[:180]
+
+
+def format_status_label_ar(status: Optional[int], reason: str = "", in_cooldown: bool = False) -> str:
+    """Clear Arabic label distinguishing key error classes."""
+    if in_cooldown:
+        return "تخطٍ بسبب التهدئة"
+    low = (reason or "").lower()
+    if "timeout" in low or "timed out" in low:
+        return "مهلة منتهية"
+    if status == 401:
+        return "401 مفتاح غير صالح"
+    if status == 403:
+        return "403 صلاحية مرفوضة"
+    if status == 404:
+        return "404 نموذج أو مسار غير متاح"
+    if status == 429:
+        return "429 تجاوز الحصة"
+    if status is None:
+        return "خطأ شبكة"
+    return f"HTTP {status}"
 
 
 def _http_json(
@@ -83,9 +156,9 @@ def _http_json(
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
         resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
-        return exc.code, None, redact_secrets(body[:160]), resp_headers
+        return exc.code, None, _extract_api_error_snippet(body), resp_headers
     except Exception as exc:
-        return None, None, redact_secrets(str(exc)[:160]), {}
+        return None, None, redact_secrets(str(exc)[:180]), {}
 
 
 def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
@@ -165,11 +238,28 @@ def validate_ai_defects(
     return accepted, rejected
 
 
-def _discover_gemini_models(api_key: str, fallback: List[str], timeout_sec: int) -> List[str]:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-    status, data, _, _ = _http_json(url, {"User-Agent": "ChessLab/6.0"}, timeout_sec=min(12, timeout_sec))
+def _discover_gemini_models(
+    api_key: str,
+    fallback: List[str],
+    timeout_sec: int,
+    api_version: str = "v1beta",
+    ttl_sec: int = 1800,
+) -> Tuple[List[str], Optional[int], str]:
+    now = time.time()
+    cache_key = f"gemini_models:{api_version}:{_key_fingerprint(api_key)}"
+    cached = _cache_get(cache_key, now)
+    if cached is not None:
+        return list(cached), 200, ""
+
+    url = f"https://generativelanguage.googleapis.com/{api_version}/models"
+    status, data, err, _ = _http_json(
+        url,
+        {"x-goog-api-key": api_key, "User-Agent": "ChessLab/6.0"},
+        timeout_sec=min(12, timeout_sec),
+    )
     if status != 200 or not isinstance(data, dict):
-        return list(fallback)
+        return list(fallback), status, err
+
     usable: List[str] = []
     for row in data.get("models") or []:
         if not isinstance(row, dict):
@@ -184,26 +274,35 @@ def _discover_gemini_models(api_key: str, fallback: List[str], timeout_sec: int)
         if any(bad in low for bad in _EXCLUDED_GEMINI_MODEL_PARTS):
             continue
         usable.append(name)
-    # Rank preferred models first
+
     ranked: List[str] = []
     for pref in fallback:
         if pref in usable and pref not in ranked:
             ranked.append(pref)
-    for m in usable:
-        if m not in ranked:
-            ranked.append(m)
-    return ranked[:6] if ranked else list(fallback)
+    # Prefer flash variants before pro for quota & latency
+    flash_rest = sorted(m for m in usable if "flash" in m.lower() and m not in ranked)
+    other_rest = sorted(m for m in usable if m not in ranked and m not in flash_rest)
+    ranked.extend(flash_rest)
+    ranked.extend(other_rest)
+    result = ranked[:8] if ranked else list(fallback)
+    _cache_set(cache_key, result, ttl_sec, now)
+    return result, 200, ""
 
 
 def _call_gemini(
     prompt: str,
     config: Dict[str, Any],
     cooldowns: Dict[str, float],
+    max_output_tokens: int = 1200,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     ai_cfg = config.get("ai") or {}
     timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
-    fallback = list(ai_cfg.get("geminiModelsFallback") or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"])
+    fallback = list(
+        ai_cfg.get("geminiModelsFallback")
+        or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
+    )
     cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
+    ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
     keys = load_gemini_keys()
 
     health: Dict[str, Any] = {
@@ -214,64 +313,113 @@ def _call_gemini(
         "lastCheckedUtc": utc_now_iso(),
     }
     if not keys:
+        health["unavailableReason"] = "no_key"
         return None, health
 
     now = time.time()
-    discovered_models: Optional[List[str]] = None
     best_text: Optional[str] = None
 
     for idx, key in enumerate(keys, start=1):
-        kid = f"k{idx}"
+        kid = f"gemini:k{idx}"
+        label_id = f"k{idx}"
         if cooldowns.get(kid, 0.0) > now:
-            health["keys"].append({"id": kid, "httpStatus": 429, "status": "cooldown"})
+            health["keys"].append({
+                "id": label_id,
+                "httpStatus": 429,
+                "status": "cooldown",
+                "labelAr": format_status_label_ar(429, in_cooldown=True),
+            })
             continue
-        if discovered_models is None:
-            discovered_models = _discover_gemini_models(key, fallback, timeout)
 
+        key_format = "AQ" if key.startswith("AQ.") else ("AIza" if key.startswith("AIza") else "other")
         key_ok = False
         last_status: Optional[int] = None
         last_err = ""
         used_model = None
-        for model in discovered_models:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-            body = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
-            }
-            status, data, err, _ = _http_json(
-                url,
-                {"Content-Type": "application/json", "User-Agent": "ChessLab/6.0"},
-                payload=body,
-                timeout_sec=timeout,
-            )
-            last_status = status
-            last_err = err
-            if status == 200 and isinstance(data, dict):
-                candidates = data.get("candidates") or []
-                parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
-                text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
-                if text:
-                    key_ok = True
-                    used_model = model
-                    if best_text is None:
-                        best_text = text
-                    break
-            if status == 429:
+        used_ver = None
+
+        # Try v1beta first, then v1 if endpoint/model returns 404
+        for api_ver in ("v1beta", "v1"):
+            models, disc_status, disc_err = _discover_gemini_models(key, fallback, timeout, api_version=api_ver, ttl_sec=ttl_sec)
+            if disc_status in (401, 403):
+                last_status = disc_status
+                last_err = disc_err
+                break
+            if disc_status == 429:
+                last_status = 429
+                last_err = disc_err
                 cooldowns[kid] = now + cooldown_sec
                 break
-            if status == 404:
+            if disc_status is None and not models:
+                last_status = None
+                last_err = disc_err
                 continue
-            break
+
+            hit_non_404_fatal = False
+            for model in models:
+                url = f"https://generativelanguage.googleapis.com/{api_ver}/models/{model}:generateContent"
+                body = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.1, "maxOutputTokens": max_output_tokens},
+                }
+                status, data, err, _ = _http_json(
+                    url,
+                    {
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": key,
+                        "User-Agent": "ChessLab/6.0",
+                    },
+                    payload=body,
+                    timeout_sec=timeout,
+                )
+                last_status = status
+                last_err = err or disc_err
+                if status == 200 and isinstance(data, dict):
+                    candidates = data.get("candidates") or []
+                    parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
+                    text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+                    if text:
+                        key_ok = True
+                        used_model = model
+                        used_ver = api_ver
+                        if best_text is None:
+                            best_text = text
+                        break
+                if status == 429:
+                    cooldowns[kid] = now + cooldown_sec
+                    hit_non_404_fatal = True
+                    break
+                if status == 404:
+                    continue
+                if status in (500, 502, 503, 504):
+                    cooldowns[kid] = now + min(180, cooldown_sec)
+                    hit_non_404_fatal = True
+                    break
+                # 401/403 or other non-404 error: stop trying more models on this key
+                hit_non_404_fatal = True
+                break
+
+            if key_ok or hit_non_404_fatal:
+                break
 
         if key_ok:
             health["okCount"] += 1
-            health["keys"].append({"id": kid, "httpStatus": 200, "model": used_model, "status": "ok"})
+            health["keys"].append({
+                "id": label_id,
+                "keyFormat": key_format,
+                "httpStatus": 200,
+                "model": used_model,
+                "apiVersion": used_ver,
+                "status": "ok",
+            })
             break
         health["keys"].append({
-            "id": kid,
+            "id": label_id,
+            "keyFormat": key_format,
             "httpStatus": last_status,
             "status": "error",
-            "reason": last_err[:100],
+            "labelAr": format_status_label_ar(last_status, last_err),
+            "reason": redact_secrets(last_err)[:140],
         })
 
     if best_text is None:
@@ -308,6 +456,8 @@ def classify_unavailable_reason(health: Dict[str, Any], is_gemini: bool = False)
 
     if not bool(health.get("configured")):
         return "no_key"
+    if health.get("status") == "cooldown":
+        return "cooldown_429"
     st = health.get("httpStatus")
     err_low = str(health.get("errorSnippet") or "").lower()
     if st in (401, 403, 404, 413, 429):
@@ -349,7 +499,59 @@ def _shrink_prompt(prompt: str, max_chars: int) -> str:
     return prompt[: max(240, max_chars - 16)] + "...(truncated)"
 
 
-def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
+def _discover_groq_models(
+    api_key: str,
+    fallback: List[str],
+    ua: str,
+    timeout_sec: int,
+    ttl_sec: int = 1800,
+) -> List[str]:
+    now = time.time()
+    cache_key = f"groq_models:{_key_fingerprint(api_key)}"
+    cached = _cache_get(cache_key, now)
+    if cached is not None:
+        return list(cached)
+
+    status, data, _, _ = _http_json(
+        "https://api.groq.com/openai/v1/models",
+        {"Authorization": f"Bearer {api_key}", "User-Agent": ua},
+        timeout_sec=min(12, timeout_sec),
+    )
+    if status != 200 or not isinstance(data, dict):
+        return list(fallback)
+
+    usable: List[str] = []
+    for row in data.get("data") or []:
+        if not isinstance(row, dict):
+            continue
+        if row.get("active") is False:
+            continue
+        mid = str(row.get("id") or "").strip()
+        if not mid:
+            continue
+        low = mid.lower()
+        if any(bad in low for bad in _EXCLUDED_GROQ_MODEL_PARTS):
+            continue
+        usable.append(mid)
+
+    ranked: List[str] = []
+    for pref in fallback:
+        if pref in usable and pref not in ranked:
+            ranked.append(pref)
+    for m in usable:
+        if m not in ranked:
+            ranked.append(m)
+    result = ranked[:6] if ranked else list(fallback)
+    _cache_set(cache_key, result, ttl_sec, now)
+    return result
+
+
+def _call_groq(
+    prompt: str,
+    config: Dict[str, Any],
+    cooldowns: Optional[Dict[str, float]] = None,
+    max_tokens: int = 700,
+) -> Tuple[Optional[str], Dict[str, Any]]:
     api_key = os.environ.get("GROQ_API_KEY", "").strip()
     if not api_key:
         return None, {
@@ -359,12 +561,32 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
             "remainingRequests": None,
             "remainingTokens": None,
             "quotaSource": "لم يُضبط المفتاح",
+            "unavailableReason": "no_key",
             "lastCheckedUtc": utc_now_iso(),
         }
+
+    cd = cooldowns if cooldowns is not None else {}
+    now = time.time()
     ai_cfg = config.get("ai") or {}
     timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
+    cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
+    ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
     ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
-    models = list(ai_cfg.get("groqModelsFallback") or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
+    fallback = list(ai_cfg.get("groqModelsFallback") or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
+
+    if cd.get("groq:k1", 0.0) > now:
+        return None, {
+            "configured": True,
+            "httpStatus": 429,
+            "status": "cooldown",
+            "model": None,
+            "unavailableReason": "cooldown_429",
+            "labelAr": format_status_label_ar(429, in_cooldown=True),
+            "quotaSource": "تتبع محلي",
+            "lastCheckedUtc": utc_now_iso(),
+        }
+
+    models = _discover_groq_models(api_key, fallback, ua, timeout, ttl_sec=ttl_sec)
     max_prompt_chars = int(ai_cfg.get("groqMaxPromptChars") or 2400)
     compact_retry_chars = int(ai_cfg.get("groqCompactRetryChars") or 1200)
 
@@ -375,10 +597,10 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
     last_model = models[0]
     for model in models:
         last_model = model
-        attempts = [(base_prompt, 700)]
+        attempts = [(base_prompt, max_tokens)]
         if len(base_prompt) > compact_retry_chars:
-            attempts.append((_shrink_prompt(base_prompt, compact_retry_chars), 450))
-        for attempt_idx, (candidate_prompt, max_tok) in enumerate(attempts):
+            attempts.append((_shrink_prompt(base_prompt, compact_retry_chars), min(450, max_tokens)))
+        for attempt_idx, (candidate_prompt, mtok) in enumerate(attempts):
             status, data, err_text, hdrs = _http_json(
                 "https://api.groq.com/openai/v1/chat/completions",
                 {
@@ -390,7 +612,7 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
                     "model": model,
                     "messages": [{"role": "user", "content": candidate_prompt}],
                     "temperature": 0.1,
-                    "max_tokens": max_tok,
+                    "max_tokens": mtok,
                 },
                 timeout_sec=timeout,
             )
@@ -414,7 +636,10 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
                     }
             if _is_request_too_large(status, err_text) and attempt_idx + 1 < len(attempts):
                 continue
-            if status in (404, 413, 429):
+            if status == 404:
+                break
+            if status == 429:
+                cd["groq:k1"] = now + cooldown_sec
                 break
             err_health = {
                 "configured": True,
@@ -423,7 +648,8 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
                 "remainingRequests": last_headers.get("x-ratelimit-remaining-requests"),
                 "remainingTokens": last_headers.get("x-ratelimit-remaining-tokens"),
                 "quotaSource": "ترويسات API المباشرة" if last_headers.get("x-ratelimit-remaining-requests") else "تتبع محلي",
-                "errorSnippet": redact_secrets(last_err_text)[:100],
+                "errorSnippet": redact_secrets(last_err_text)[:140],
+                "labelAr": format_status_label_ar(last_status, last_err_text),
                 "lastCheckedUtc": utc_now_iso(),
             }
             err_health["unavailableReason"] = classify_unavailable_reason(err_health, is_gemini=False)
@@ -436,79 +662,248 @@ def _call_groq(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict
         "remainingRequests": last_headers.get("x-ratelimit-remaining-requests"),
         "remainingTokens": last_headers.get("x-ratelimit-remaining-tokens"),
         "quotaSource": "ترويسات API المباشرة" if last_headers.get("x-ratelimit-remaining-requests") else "تتبع محلي",
-        "errorSnippet": redact_secrets(last_err_text)[:100],
+        "errorSnippet": redact_secrets(last_err_text)[:140],
+        "labelAr": format_status_label_ar(last_status, last_err_text),
         "lastCheckedUtc": utc_now_iso(),
     }
     fail_health["unavailableReason"] = classify_unavailable_reason(fail_health, is_gemini=False)
     return None, fail_health
 
 
-def _call_openrouter(prompt: str, config: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
+def _is_openrouter_free_model(model_row: Dict[str, Any]) -> bool:
+    mid = str(model_row.get("id") or "")
+    if mid.endswith(":free"):
+        return True
+    pricing = model_row.get("pricing") or {}
+    if isinstance(pricing, dict):
+        try:
+            p_in = float(pricing.get("prompt") or -1)
+            p_out = float(pricing.get("completion") or -1)
+            if p_in == 0.0 and p_out == 0.0:
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _discover_openrouter_models(
+    api_key: str,
+    fallback: List[str],
+    free_only: bool,
+    timeout_sec: int,
+    ttl_sec: int = 1800,
+) -> List[str]:
+    now = time.time()
+    cache_key = f"or_models:{'free' if free_only else 'any'}"
+    cached = _cache_get(cache_key, now)
+    if cached is not None:
+        return list(cached)
+
+    safe_fallback = [m for m in fallback if m.endswith(":free")] if free_only else list(fallback)
+    status, data, _, _ = _http_json(
+        "https://openrouter.ai/api/v1/models",
+        {"Authorization": f"Bearer {api_key}", "User-Agent": "ChessLab/6.0"},
+        timeout_sec=min(12, timeout_sec),
+    )
+    if status != 200 or not isinstance(data, dict):
+        return safe_fallback or [m for m in fallback if m.endswith(":free")]
+
+    usable: List[str] = []
+    for row in data.get("data") or []:
+        if not isinstance(row, dict):
+            continue
+        if free_only and not _is_openrouter_free_model(row):
+            continue
+        mid = str(row.get("id") or "").strip()
+        if mid:
+            usable.append(mid)
+
+    ranked: List[str] = []
+    for pref in safe_fallback:
+        if pref in usable and pref not in ranked:
+            ranked.append(pref)
+    for m in usable:
+        if m not in ranked:
+            ranked.append(m)
+    result = ranked[:8] if ranked else safe_fallback
+    _cache_set(cache_key, result, ttl_sec, now)
+    return result
+
+
+def _measure_openrouter_credits(api_key: str, timeout_sec: int) -> Optional[float]:
+    now = time.time()
+    cache_key = f"or_credits:{_key_fingerprint(api_key)}"
+    cached = _cache_get(cache_key, now)
+    if cached is not None:
+        return float(cached)
+    status, data, _, _ = _http_json(
+        "https://openrouter.ai/api/v1/credits",
+        {"Authorization": f"Bearer {api_key}", "User-Agent": "ChessLab/6.0"},
+        timeout_sec=min(10, timeout_sec),
+    )
+    if status != 200 or not isinstance(data, dict):
+        return None
+    d = data.get("data") or {}
+    total = d.get("total_credits")
+    used = d.get("total_usage")
+    if isinstance(total, (int, float)) and isinstance(used, (int, float)):
+        rem = round(float(total) - float(used), 4)
+        _cache_set(cache_key, rem, 900, now)
+        return rem
+    return None
+
+
+def _call_openrouter(
+    prompt: str,
+    config: Dict[str, Any],
+    cooldowns: Optional[Dict[str, float]] = None,
+    max_tokens: int = 900,
+) -> Tuple[Optional[str], Dict[str, Any]]:
+    keys = load_openrouter_keys()
+    if not keys:
         return None, {
             "configured": False,
+            "configuredCount": 0,
             "httpStatus": None,
             "model": None,
             "creditsRemaining": None,
+            "freeOnlyEnforced": False,
             "quotaSource": "لم يُضبط المفتاح",
+            "unavailableReason": "no_key",
             "lastCheckedUtc": utc_now_iso(),
         }
+
+    cd = cooldowns if cooldowns is not None else {}
+    now = time.time()
     ai_cfg = config.get("ai") or {}
     timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
-    models = list(
+    cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
+    ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
+    fallback = list(
         ai_cfg.get("openrouterModelsFallback")
         or ["meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-8b:free", "google/gemma-3-27b-it:free"]
     )
-    last_status = None
+
+    last_status: Optional[int] = None
     last_err_text = ""
-    last_model = models[0]
-    for model in models:
-        last_model = model
-        status, data, err_text, _ = _http_json(
-            "https://openrouter.ai/api/v1/chat/completions",
-            {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "User-Agent": "ChessLab/6.0",
-            },
-            payload={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "max_tokens": 900,
-            },
-            timeout_sec=timeout,
-        )
-        last_status = status
-        last_err_text = err_text
-        if status == 200 and isinstance(data, dict):
-            choices = data.get("choices") or []
-            msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
-            if msg:
-                return str(msg).strip(), {
-                    "configured": True,
-                    "httpStatus": 200,
-                    "model": model,
-                    "creditsRemaining": None,
-                    "quotaSource": "تتبع محلي (يُقاس الرصيد في فحص المفاتيح)",
-                    "lastCheckedUtc": utc_now_iso(),
-                }
-        if status in (404, 429):
+    last_model: Optional[str] = None
+    last_credits: Optional[float] = None
+    last_free_only = False
+    key_reports: List[Dict[str, Any]] = []
+
+    for idx, api_key in enumerate(keys, start=1):
+        kid = f"or:k{idx}"
+        label_id = f"k{idx}"
+        if cd.get(kid, 0.0) > now:
+            key_reports.append({
+                "id": label_id,
+                "httpStatus": 429,
+                "status": "cooldown",
+                "labelAr": format_status_label_ar(429, in_cooldown=True),
+            })
             continue
-        break
+
+        rem_credits = _measure_openrouter_credits(api_key, timeout)
+        free_only = bool(rem_credits is not None and rem_credits <= 0.0)
+        last_credits = rem_credits
+        last_free_only = free_only
+        models = _discover_openrouter_models(api_key, fallback, free_only=free_only, timeout_sec=timeout, ttl_sec=ttl_sec)
+        if not models:
+            last_status = 404
+            last_err_text = "لا توجد نماذج مجانية متاحة لهذا المفتاح"
+            key_reports.append({"id": label_id, "httpStatus": 404, "status": "error", "reason": last_err_text})
+            continue
+
+        for model in models:
+            last_model = model
+            status, data, err_text, _ = _http_json(
+                "https://openrouter.ai/api/v1/chat/completions",
+                {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "ChessLab/6.0",
+                },
+                payload={
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                    "max_tokens": max_tokens,
+                },
+                timeout_sec=timeout,
+            )
+            last_status = status
+            last_err_text = err_text
+            if status == 200 and isinstance(data, dict):
+                choices = data.get("choices") or []
+                msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
+                if msg:
+                    return str(msg).strip(), {
+                        "configured": True,
+                        "configuredCount": len(keys),
+                        "httpStatus": 200,
+                        "model": model,
+                        "keyUsed": label_id,
+                        "creditsRemaining": rem_credits,
+                        "freeOnlyEnforced": free_only,
+                        "quotaSource": "الرصيد المقيس من API" if rem_credits is not None else "تتبع محلي (يُقاس الرصيد في فحص المفاتيح)",
+                        "lastCheckedUtc": utc_now_iso(),
+                    }
+            if status == 404:
+                continue
+            if status == 429:
+                cd[kid] = now + cooldown_sec
+                break
+            if status in (401, 402, 403):
+                break
+        key_reports.append({
+            "id": label_id,
+            "httpStatus": last_status,
+            "status": "error",
+            "creditsRemaining": rem_credits,
+            "freeOnlyEnforced": free_only,
+            "labelAr": format_status_label_ar(last_status, last_err_text),
+            "reason": redact_secrets(last_err_text)[:140],
+        })
 
     fail_health = {
         "configured": True,
+        "configuredCount": len(keys),
+        "keys": key_reports,
         "httpStatus": last_status,
         "model": last_model,
-        "creditsRemaining": None,
-        "quotaSource": "تتبع محلي",
-        "errorSnippet": redact_secrets(last_err_text)[:100],
+        "creditsRemaining": last_credits,
+        "freeOnlyEnforced": last_free_only,
+        "quotaSource": "الرصيد المقيس من API" if last_credits is not None else "تتبع محلي",
+        "errorSnippet": redact_secrets(last_err_text)[:140],
+        "labelAr": format_status_label_ar(last_status, last_err_text),
         "lastCheckedUtc": utc_now_iso(),
     }
     fail_health["unavailableReason"] = classify_unavailable_reason(fail_health, is_gemini=False)
     return None, fail_health
+
+
+def call_advisory_ai(
+    prompt: str,
+    config: Dict[str, Any],
+    cooldowns: Optional[Dict[str, float]] = None,
+    max_output_tokens: int = 900,
+) -> Tuple[Optional[str], str, Dict[str, Any]]:
+    """Unified advisory router following strict priority: Gemini (all keys) -> Groq -> OpenRouter."""
+    cd = cooldowns if cooldowns is not None else {}
+    g_text, g_health = _call_gemini(prompt, config, cd, max_output_tokens=max_output_tokens)
+    if g_text:
+        return g_text, "gemini", g_health
+    gr_text, gr_health = _call_groq(prompt, config, cooldowns=cd, max_tokens=min(700, max_output_tokens))
+    if gr_text:
+        return gr_text, "groq", gr_health
+    or_text, or_health = _call_openrouter(prompt, config, cooldowns=cd, max_tokens=max_output_tokens)
+    if or_text:
+        return or_text, "openrouter", or_health
+    return None, "none", {
+        "gemini": g_health.get("unavailableReason"),
+        "groq": gr_health.get("unavailableReason"),
+        "openrouter": or_health.get("unavailableReason"),
+    }
 
 
 def _build_compact_evidence_packet(
@@ -539,8 +934,11 @@ def _build_compact_evidence_packet(
             "id": game_meta.get("id"),
             "source": game_meta.get("source"),
             "rating": game_meta.get("rating"),
+            "whiteRating": game_meta.get("whiteRating"),
+            "blackRating": game_meta.get("blackRating"),
             "timeControl": game_meta.get("timeControl"),
             "category": game_meta.get("category"),
+            "halfmoveClock": game_meta.get("halfmoveClock"),
         },
         "analyzerSummary": {
             "plies": (analyzer_result or {}).get("plies"),
@@ -570,7 +968,7 @@ def run_triple_review(
     config: Dict[str, Any],
     cooldowns: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
-    """Run zero-edit triple review: Groq & OpenRouter cross-check + Gemini arbiter."""
+    """Run zero-edit review with unified priority: Gemini (all keys) -> Groq -> OpenRouter."""
     cd = cooldowns if cooldowns is not None else {}
     constitution = ""
     if CONSTITUTION_PATH.is_file():
@@ -587,7 +985,7 @@ def run_triple_review(
         games_since_prompt,
         max_moves=6,
         max_defects=5,
-        include_reason=False,
+        include_reason=True,
     )
     if len(ops_packet_str) > 2000:
         ops_packet_str = _build_compact_evidence_packet(
@@ -606,55 +1004,47 @@ def run_triple_review(
         int(m["ply"]) for m in (oracle_result.get("moves") or []) if isinstance(m.get("ply"), int)
     }
 
-    # 1. Groq & OpenRouter operational review (capped payload to avoid Groq 413/429 TPM overflow)
-    ops_prompt = (
-        "أنت مراجع تشغيلي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل). "
-        "راجع البيانات الخام فقط وأعد JSON فقط بالصيغة: "
-        '{"verdict":"OK|WARN","summary":"جملة عربية واحدة","defects":[]}.\n'
-        "يُمنع اختراع أي رقم أو ادعاء بلا evidence تحتوي field وactual.\n"
-        f"DATA:\n{ops_packet_str}"
-    )
-    groq_raw, groq_health = _call_groq(ops_prompt, config)
-    openrouter_raw, or_health = _call_openrouter(ops_prompt, config)
-
-    # 2. Mutual cross-check when both responded
-    cross_conflict = False
-    if groq_raw and openrouter_raw:
-        xc_groq_prompt = (
-            "راجع تقرير OpenRouter التالي مقابل البيانات الخام وأعد JSON فقط: "
-            '{"agrees":true|false,"conflictNote":"مختصر"}.\n'
-            f"REPORT:\n{openrouter_raw[:600]}\nDATA:\n{ops_packet_str[:1600]}"
-        )
-        xc_or_prompt = (
-            "راجع تقرير Groq التالي مقابل البيانات الخام وأعد JSON فقط: "
-            '{"agrees":true|false,"conflictNote":"مختصر"}.\n'
-            f"REPORT:\n{groq_raw[:600]}\nDATA:\n{ops_packet_str[:1600]}"
-        )
-        xc_g_raw, _ = _call_groq(xc_groq_prompt, config)
-        xc_o_raw, _ = _call_openrouter(xc_or_prompt, config)
-        xc_g = _extract_json_block(xc_g_raw or "") or {}
-        xc_o = _extract_json_block(xc_o_raw or "") or {}
-        if xc_g.get("agrees") is False or xc_o.get("agrees") is False:
-            cross_conflict = True
-
-    groq_obj = _extract_json_block(groq_raw or "") or {}
-    or_obj = _extract_json_block(openrouter_raw or "") or {}
-
-    # 3. Gemini full review & arbitration
+    # 1. Gemini FIRST (all keys rotated with independent cooldowns) — full match + Arabic semantic audit
     gemini_prompt = (
         f"{constitution}\n\n"
+        "أنت مراجع ومدقق دلالي عربي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل كود). "
+        "راجع البيانات الخام وتحقق من أي تناقض بين الشرح العربي وأرقام winLoss وcpLoss وتفريع PV والمات. "
         "أعد JSON فقط بدون أي نص خارج JSON بالصيغة:\n"
-        '{"verdict":"PASS|ESCALATE","summary":"ملخص عربي موجز","resolveConflict":"",'
+        '{"verdict":"PASS|ESCALATE","summary":"ملخص عربي موجز","arabicAuditNotes":"ملاحظات التدقيق الدلالي العربي",'
         '"defects":[{"fingerprint":"","severity":"blocker|significant|minor","category":"",'
         '"affectedFiles":["scripts/analyze_pgn.py"],"evidence":{"ply":1,"fen":"","field":"","actual":"","expected":""},'
         '"rootCauseHypothesis":""}]}\n'
-        f"GROQ_REVIEW: {json.dumps(groq_obj, ensure_ascii=False)[:600]}\n"
-        f"OPENROUTER_REVIEW: {json.dumps(or_obj, ensure_ascii=False)[:600]}\n"
-        f"CROSS_CONFLICT: {cross_conflict}\n"
         f"DATA:\n{packet_str}"
     )
     gemini_raw, gemini_health = _call_gemini(gemini_prompt, config, cd)
     gemini_obj = _extract_json_block(gemini_raw or "") or {}
+
+    # 2. Groq FALLBACK (only called when Gemini fails/exhausted)
+    groq_raw: Optional[str] = None
+    groq_health: Dict[str, Any] = {"configured": bool(os.environ.get("GROQ_API_KEY", "").strip()), "skipped": True, "quotaSource": "احتياطي (لم يُحتج إليه بعد نجاح Gemini)"}
+    groq_obj: Dict[str, Any] = {}
+
+    openrouter_raw: Optional[str] = None
+    or_health: Dict[str, Any] = {"configured": bool(load_openrouter_keys()), "skipped": True, "quotaSource": "احتياطي أخير (لم يُحتج إليه)"}
+    or_obj: Dict[str, Any] = {}
+
+    ops_prompt = (
+        "أنت مراجع تشغيلي ومدقق دلالي عربي لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل). "
+        "راجع البيانات الخام وتحقق من أي تناقض بين الشرح العربي وأرقام winLoss وcpLoss وتفريع PV والمات. "
+        "أعد JSON فقط بالصيغة: "
+        '{"verdict":"OK|WARN","summary":"جملة عربية واحدة","defects":[]}.\n'
+        "يُمنع اختراع أي رقم أو ادعاء بلا evidence تحتوي field وactual.\n"
+        f"DATA:\n{ops_packet_str}"
+    )
+
+    if not gemini_raw:
+        groq_raw, groq_health = _call_groq(ops_prompt, config, cooldowns=cd)
+        groq_obj = _extract_json_block(groq_raw or "") or {}
+
+        # 3. OpenRouter FINAL FALLBACK (only when BOTH Gemini & Groq fail/exhausted)
+        if not groq_raw:
+            openrouter_raw, or_health = _call_openrouter(ops_prompt, config, cooldowns=cd)
+            or_obj = _extract_json_block(openrouter_raw or "") or {}
 
     ai_defects: List[Dict[str, Any]] = []
     rejected_count = 0
@@ -664,6 +1054,8 @@ def run_triple_review(
         rejected_count += rej
 
     def _verdict_label(parsed_obj: Dict[str, Any], raw_text: Optional[str], health_obj: Dict[str, Any], ok_fallback: str, is_gem: bool = False) -> str:
+        if health_obj.get("skipped"):
+            return "SKIPPED(priority)"
         if parsed_obj.get("verdict"):
             return str(parsed_obj.get("verdict"))
         if raw_text:
@@ -675,8 +1067,9 @@ def run_triple_review(
         "geminiVerdict": _verdict_label(gemini_obj, gemini_raw, gemini_health, "PASS", is_gem=True),
         "groqVerdict": _verdict_label(groq_obj, groq_raw, groq_health, "OK", is_gem=False),
         "openrouterVerdict": _verdict_label(or_obj, openrouter_raw, or_health, "OK", is_gem=False),
-        "crossConflict": cross_conflict,
-        "geminiSummary": redact_secrets(str(gemini_obj.get("summary") or ""))[:300],
+        "crossConflict": False,
+        "geminiSummary": redact_secrets(str(gemini_obj.get("summary") or groq_obj.get("summary") or or_obj.get("summary") or ""))[:300],
+        "arabicAuditNotes": redact_secrets(str(gemini_obj.get("arabicAuditNotes") or ""))[:400],
         "aiDefects": ai_defects,
         "rejectedUnverifiedClaims": rejected_count,
         "apiHealthPatch": {
