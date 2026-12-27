@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 418
+SCRIPT_REV = 419
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -82,7 +82,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "pass2SafetyTimeLimit": 8.5,
         "rootNodesPass2": 800000,
         "rootSafetyTimeLimitPass2": 5.0,
-        "maxCriticalMoves": 26,
+        "maxCriticalMoves": 34,
         "hashMB": 256,
         "threatNodes": 150000,
         "threatSafetyTimeLimit": 1.5,
@@ -3003,16 +3003,31 @@ def compute_move_win_and_cp_loss_v4(
     norm_played_uci = str(played_uci or "").strip().lower()
     best_uci = eval_before.get("bestMove") or eval_before.get("bestMoveUci")
     norm_best_uci = str(best_uci or "").strip().lower()
-    is_exact_best_match = bool(norm_best_uci and norm_played_uci and norm_played_uci == norm_best_uci)
+    best_san_opt = str(eval_before.get("bestMoveSan") or "").strip()
+    is_exact_best_match = bool(
+        (norm_best_uci and norm_played_uci and norm_played_uci == norm_best_uci)
+        or (best_san_opt and played_san and best_san_opt == played_san.strip())
+    )
     # Defect (a) fix: horizonProtected ONLY applies to real horizon-affected non-book, non-forced moves
-    # (large depth asymmetry >= 4 or Pass-1 timeout), NEVER to book moves, forced moves, or routine best_move.
+    # (large depth asymmetry >= 4, Pass-1 timeout, or fallback_next_pos depth mismatch >= 2), NEVER to book/forced/best_move.
     _eb_d = eval_before.get("depth") if is_sane_engine_depth(eval_before.get("depth")) else None
     _ea_d = eval_after.get("depth") if is_sane_engine_depth(eval_after.get("depth")) else None
     _is_book_flag = bool(eval_before.get("isBook"))
     _is_forced_flag = int(eval_before.get("legalMovesCount") or 0) == 1
     _horizon_gap = bool(_eb_d is not None and _ea_d is not None and abs(int(_eb_d) - int(_ea_d)) >= 4)
+    _fallback_depth_gap = bool(
+        played_method == "fallback_next_pos"
+        and _eb_d is not None
+        and _ea_d is not None
+        and abs(int(_eb_d) - int(_ea_d)) >= 2
+    )
     _horizon_timeout = bool(eval_before.get("pass1TimedOut") or eval_after.get("pass1TimedOut"))
-    horizon_protected = bool((not _is_book_flag) and (not _is_forced_flag) and (not is_exact_best_match) and (_horizon_gap or _horizon_timeout))
+    horizon_protected = bool(
+        (not _is_book_flag)
+        and (not _is_forced_flag)
+        and (not is_exact_best_match)
+        and (_horizon_gap or _fallback_depth_gap or _horizon_timeout)
+    )
 
     # Clamped CP loss strictly in [-1000, +1000] to avoid mate pollution
     best_cp_w_raw = eval_before.get("bestScoreCpWhite")
@@ -3505,11 +3520,14 @@ def classify_move_v4_with_rule(
             return "best", "نقلة متعادلة تماماً مع تقييم أفضل نقلة (0cp / 0.0%w).", False, "best_equal_eval"
         return "best", "مطابقة تماماً لأفضل نقلة يوصي بها المحرك.", False, "best_engine"
 
-    # 11. v4.4 miss_vs_blunder (tightened so moderate inaccuracies ~10-13% without mate loss stay inaccuracy)
+    # 11. v4.4 miss_vs_blunder (tightened so moderate inaccuracies ~10-13% and still-winning drops >65% stay inaccuracy/mistake)
     opp_made_big_error = (prev_opp_win_loss >= miss_opp_min_wl) or (prev_opp_cp_loss >= miss_opp_min_cp)
     eff_miss_min_wl = max(14.0, miss_min_wl) if preset_id == "standard" else miss_min_wl
-    is_unpunished_opp_error = opp_made_big_error and (
-        win_loss >= eff_miss_min_wl or (cp_loss >= 200 and win_loss >= 13.0)
+    still_comfortably_winning = (eff_win_after > 65.0) and (win_loss < 22.0)
+    is_unpunished_opp_error = (
+        opp_made_big_error
+        and (not still_comfortably_winning)
+        and (win_loss >= eff_miss_min_wl or (cp_loss >= 200 and win_loss >= 13.0))
     )
     is_blown_win = (
         win_before >= miss_blown_win_before
@@ -3562,7 +3580,9 @@ def classify_move_v4_with_rule(
 
     inaccuracy_min_wl = float(p.get("inaccuracyMinWinLoss", 5.0))
     inaccuracy_min_cp = int(p.get("inaccuracyMinCpLoss", 75))
-    clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= inaccuracy_min_cp) or cp_loss >= 200)
+    # Require >= 100cp (not 75cp) when winLoss < inaccuracy_min_wl (5.0%) to avoid shallow-search noise (e.g. Kg2 4.36%/77cp)
+    sub_wl_cp_thresh = max(100, inaccuracy_min_cp)
+    clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= sub_wl_cp_thresh) or cp_loss >= 200)
     if win_loss >= inaccuracy_min_wl or clear_cp_inaccuracy:
         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
 
@@ -5564,11 +5584,13 @@ def run_analysis(
                 or tb_risk
                 or volatile_hit
             ):
+                borderline_boost = 45.0 if (2.8 <= wl_res["winLoss"] < 5.5 and wl_res["cpLoss"] >= 35) else 0.0
                 priority = (
                     (1200.0 if mate_trans else 0.0)
                     + (500.0 if sac else 0.0)
                     + (250.0 if tb_risk else 0.0)
                     + (150.0 if volatile_hit else 0.0)
+                    + borderline_boost
                     + wl_res["winLoss"] * 15.0
                     + min(1000, wl_res["cpLoss"]) * 0.12
                 )
@@ -6110,8 +6132,11 @@ def run_analysis(
                 "playedCpMover": wl_res["playedCpMover"],
                 "cpBeforeWhite": before_pos.get("cpWhite"),
                 "cpAfterWhite": after_pos.get("cpWhite"),
+                "evalBefore": before_pos.get("cpWhite"),
+                "evalAfter": after_pos.get("cpWhite"),
                 "mateBeforeWhite": before_pos.get("mateWhite"),
                 "mateAfterWhite": after_pos.get("mateWhite"),
+                "mateMoves": wl_res.get("mateMoves"),
                 "bestScoreCpWhite": wl_res["bestScoreCpWhite"],
                 "playedMoveScoreCpWhite": wl_res["playedMoveScoreCpWhite"],
                 "playedMoveEvalMethod": before_pos.get("playedMoveEvalMethod"),
@@ -6120,6 +6145,7 @@ def run_analysis(
                 "usedRootMoveTree": bool(wl_res["usedRootMoveTree"]),
                 "horizonProtected": bool(wl_res["horizonProtected"]),
                 "isTerminalAfter": bool(after_pos.get("isTerminal")),
+                "depth": before_pos.get("depth"),
                 "depthBefore": before_pos.get("depth"),
                 "depthAfter": after_pos.get("depth"),
                 "pass1Depth": before_pos.get("pass1Depth"),
