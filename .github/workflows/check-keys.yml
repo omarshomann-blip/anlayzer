@@ -1,0 +1,46 @@
+name: ChessLab Fast API Key Check
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: chesslab-check-keys
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check_keys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository (minimal)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run shared AI key diagnostic and send Telegram report
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 || '' }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 || '' }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 || '' }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 || '' }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 || '' }}
+          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 || '' }}
+          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 || '' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
+          OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONUNBUFFERED: '1'
+        run: python3 -m lab.core.check_keys
