@@ -10,39 +10,39 @@
   "lockedAtUtc": null,
   "updateCycle": 4,
   "gamesSinceLastPrompt": {
-    "total": 2,
+    "total": 3,
     "chesscom": 0,
     "lichess": 1,
-    "stockfish": 0,
+    "stockfish": 1,
     "edgeCase": 1
   },
   "totalGamesAllTime": 12,
   "currentGame": null,
   "lastGame": {
-    "id": "li_3be00dc1f587",
-    "source": "lichess",
-    "rating": 2170,
-    "whiteRating": 2101,
-    "blackRating": 2240,
-    "ratingBand": "high",
-    "timeControl": "classical",
-    "category": "online_real",
+    "id": "sf_2200v600_2ae2fec4fc",
+    "source": "stockfish",
+    "rating": 1400,
+    "whiteRating": 2200,
+    "blackRating": 600,
+    "ratingBand": "sf_unequal",
+    "timeControl": "local_engine",
+    "category": "sparring_2200v600",
     "halfmoveClock": null,
-    "plies": 65,
-    "durationSec": 331.78,
+    "plies": 57,
+    "durationSec": 294.12,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 95.67,
-    "newDefectsCount": 0,
-    "geminiVerdict": "PASS",
+    "oracleCaps": 90.25,
+    "newDefectsCount": 1,
+    "geminiVerdict": "ESCALATE",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 13,
+    "significant": 14,
     "minor": 0
   },
   "lastPromptSent": {
@@ -75,7 +75,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T18:39:40Z"
+      "lastCheckedUtc": "2026-12-27T18:44:41Z"
     },
     "groq": {
       "configured": true,
@@ -98,11 +98,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T18:39:46Z",
-  "lastUpdatedCairo": "2026-12-27 20:39:46 EET",
-  "promptSeq": 2,
-  "lastDefectSource": "edgeCase",
+  "lastUpdatedUtc": "2026-12-27T18:44:48Z",
+  "lastUpdatedCairo": "2026-12-27 20:44:48 EET",
+  "promptSeq": 1,
+  "lastDefectSource": "stockfish",
   "recentDefectBands": [
-    "edgeCase"
+    "edgeCase",
+    "sf_unequal"
   ]
 }
