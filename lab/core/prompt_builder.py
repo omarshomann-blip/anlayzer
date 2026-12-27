@@ -30,7 +30,13 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .ai_reviewer import call_advisory_ai, is_truncated_advisory_text, validate_advisory_text
+from .ai_reviewer import (
+    call_advisory_ai,
+    fact_check_advisory_sentences,
+    is_truncated_advisory_text,
+    validate_advisory_text,
+)
+from .oracle_verifier import is_canonical_expected
 from .storage import (
     CONSTITUTION_PATH,
     LATEST_PROMPT_PATH,
@@ -43,6 +49,56 @@ from .storage import (
 )
 
 MISSING_LABEL = "غير متوفر في اللقطة"
+
+_CORE_CLASSIFICATION_ANALYZER_NUMS = ("analyzerWinLoss", "winLoss")
+_CORE_CLASSIFICATION_ANALYZER_CP = ("analyzerCpLoss", "cpLoss", "cpLossCapped")
+_CORE_CLASSIFICATION_ORACLE_NUMS = ("oracleWinLoss",)
+_CORE_CLASSIFICATION_ORACLE_CP = ("oracleCpLossCapped",)
+
+
+def is_legacy_or_incomplete_defect(defect: Dict[str, Any]) -> Tuple[bool, List[str]]:
+    """Classify legacy/incomplete/non-canonical defects at read/render time WITHOUT deleting `defects.json`."""
+    reasons: List[str] = []
+    if not isinstance(defect, dict):
+        return True, ["invalid_defect_object"]
+    ev = defect.get("evidence") if isinstance(defect.get("evidence"), dict) else {}
+    cat = str(defect.get("category") or "").strip().lower()
+    fp = str(defect.get("fingerprint") or "").strip()
+    field = str(ev.get("field") or "").strip() or None
+    expected = ev.get("expected")
+
+    if fp.upper().startswith("ERR_") or cat == "logic_error":
+        reasons.append("non_deterministic_ai_legacy_defect")
+
+    if expected is not None and str(expected).strip() != "":
+        if not is_canonical_expected(expected, field=field):
+            reasons.append("non_canonical_expected")
+
+    if cat == "classification_mismatch":
+        san = str(ev.get("san") or "").strip()
+        if not san:
+            reasons.append("missing_san")
+        has_a_wl = _first_non_none(ev.get("analyzerWinLoss"), ev.get("winLoss")) is not None
+        has_a_cp = _first_non_none(ev.get("analyzerCpLoss"), ev.get("cpLoss"), ev.get("cpLossCapped")) is not None
+        has_o_wl = ev.get("oracleWinLoss") is not None
+        has_o_cp = ev.get("oracleCpLossCapped") is not None
+        has_a_depth = _first_non_none(ev.get("analyzerDepth"), ev.get("depth"), ev.get("depthBefore")) is not None
+        has_o_depth = ev.get("oracleDepth") is not None
+        if not (has_a_wl and has_a_cp and has_o_wl and has_o_cp and has_a_depth and has_o_depth):
+            reasons.append("missing_core_comparison_numbers")
+
+    return (len(reasons) > 0), reasons
+
+
+def _hash_game_ids(defect: Dict[str, Any], analyzer_hash: Optional[str]) -> List[str]:
+    """Return distinct game IDs observed strictly under `analyzer_hash` (safe fallback when absent)."""
+    if not analyzer_hash:
+        return [str(g) for g in (defect.get("distinctGameIds") or []) if g]
+    hmap = defect.get("hashGameIds")
+    if isinstance(hmap, dict):
+        return [str(g) for g in (hmap.get(analyzer_hash) or []) if g]
+    # Legacy defects created before per-hash tracking do NOT count toward the current analyzerHash's 5-game bar
+    return []
 
 _CODE_SEARCH_TARGETS: Dict[str, List[Tuple[str, str]]] = {
     "oracle_verifier": [
@@ -167,14 +223,54 @@ def format_game_rating_summary(game_meta: Optional[Dict[str, Any]], ev: Optional
     return " | ".join(parts)
 
 
+def _pick_python_governing_branch(
+    func_node: ast.AST,
+    target_rule_code: Optional[str],
+    actual_cls: Optional[str],
+    expected_cls: Optional[str],
+) -> Optional[ast.If]:
+    """Find the narrowest `if` AST node matching ruleCode or returning actual/expected class."""
+    tokens = [t.strip().lower() for t in (target_rule_code, actual_cls, expected_cls) if t and str(t).strip()]
+    if not tokens:
+        return None
+    best_node: Optional[ast.If] = None
+    best_score = 0
+    best_span = 10**9
+    for node in ast.walk(func_node):
+        if not isinstance(node, ast.If):
+            continue
+        start_l = node.lineno
+        end_l = getattr(node, "end_lineno", start_l)
+        span = end_l - start_l + 1
+        if span > 65:
+            continue
+        seg = ast.unparse(node) if hasattr(ast, "unparse") else ""
+        low = seg.lower()
+        score = 0
+        if target_rule_code and str(target_rule_code).lower() in low:
+            score += 10
+        if actual_cls and (f'"{actual_cls.lower()}"' in low or f"'{actual_cls.lower()}'" in low):
+            score += 3
+        if expected_cls and (f'"{expected_cls.lower()}"' in low or f"'{expected_cls.lower()}'" in low):
+            score += 2
+        if score > best_score or (score == best_score and score > 0 and span < best_span):
+            best_score = score
+            best_span = span
+            best_node = node
+    return best_node if best_score > 0 else None
+
+
 def _extract_python_ast_snippet(
     rel_path: str,
     lines: List[str],
     source: str,
     symbol_hint: str,
-    max_lines: int = 95,
+    max_lines: int = 80,
+    target_rule_code: Optional[str] = None,
+    actual_cls: Optional[str] = None,
+    expected_cls: Optional[str] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
-    """Extract real Python function body via AST (never slices unrelated docstrings or parameter stubs)."""
+    """Extract real Python governing conditional branch or concise function body via AST."""
     hint_clean = (symbol_hint or "").strip()
     func_name = ""
     m = re.match(r"^(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)", hint_clean)
@@ -193,7 +289,6 @@ def _extract_python_ast_snippet(
                 target_node = node
                 break
     if target_node is None and hint_clean:
-        # Locate enclosing function containing the literal hint line
         hit_lineno = -1
         for i, line in enumerate(lines, start=1):
             if hint_clean in line:
@@ -213,8 +308,19 @@ def _extract_python_ast_snippet(
 
     s_line = target_node.lineno  # 1-indexed
     e_line = getattr(target_node, "end_lineno", s_line)
-    # If the function is long, show signature + concise decision body (skip pure docstring-only view)
+
+    # Prefer the governing conditional branch inside long functions (never dump 200+ middle lines)
     if (e_line - s_line + 1) > max_lines:
+        branch = _pick_python_governing_branch(target_node, target_rule_code, actual_cls, expected_cls)
+        if branch is not None:
+            b_start = max(s_line, branch.lineno - 2)
+            b_end = min(e_line, getattr(branch, "end_lineno", branch.lineno) + 2)
+            rows: List[str] = [f"{s_line}: {lines[s_line - 1]}"]
+            if b_start > s_line + 1:
+                rows.append(f"... (الفرع الحاكم داخل `{getattr(target_node, 'name', func_name)}` فقط: أسطر {b_start}–{b_end}) ...")
+            rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(b_start, b_end + 1))
+            return rel_path, b_start, b_end, "\n".join(rows)
+
         body = getattr(target_node, "body", [])
         body_start = body[0].lineno if body else s_line
         if (
@@ -225,9 +331,8 @@ def _extract_python_ast_snippet(
             and len(body) > 1
         ):
             body_start = body[1].lineno
-        # Always include signature + key tail decision block when function exceeds max_lines
-        head_end = min(e_line, body_start + 16)
-        tail_len = max(25, max_lines - (head_end - s_line + 1) - 1)
+        head_end = min(e_line, body_start + 14)
+        tail_len = max(20, max_lines - (head_end - s_line + 1) - 1)
         tail_start = max(head_end + 1, e_line - tail_len + 1)
         selected_nums: List[Tuple[Optional[int], str]] = [
             (ln, lines[ln - 1]) for ln in range(s_line, head_end + 1)
@@ -245,13 +350,79 @@ def _extract_python_ast_snippet(
     return rel_path, s_line, e_line, numbered
 
 
+def _find_ts_enclosing_branch(
+    lines: List[str],
+    func_start: int,
+    func_end: int,
+    target_rule_code: Optional[str],
+    actual_cls: Optional[str],
+    expected_cls: Optional[str],
+) -> Optional[Tuple[int, int]]:
+    """Find the narrowest brace-matched `if (...) { ... }` block matching ruleCode or actual/expected class."""
+    candidates: List[Tuple[str, int]] = []
+    if target_rule_code:
+        candidates.append((str(target_rule_code).lower(), 10))
+    if actual_cls:
+        candidates.append((f'"{actual_cls.lower()}"', 3))
+        candidates.append((f"'{actual_cls.lower()}'", 3))
+    if expected_cls:
+        candidates.append((f'"{expected_cls.lower()}"', 2))
+        candidates.append((f"'{expected_cls.lower()}'", 2))
+    if not candidates:
+        return None
+
+    best_hit: Optional[int] = None
+    best_score = 0
+    for i in range(func_start, func_end + 1):
+        low = lines[i].lower()
+        score = sum(w for tok, w in candidates if tok in low)
+        if score > best_score:
+            best_score = score
+            best_hit = i
+    if best_hit is None:
+        return None
+
+    # Walk backwards to nearest enclosing `if (` or `else if (`
+    branch_start = best_hit
+    for j in range(best_hit, max(func_start, best_hit - 18) - 1, -1):
+        st = lines[j].strip()
+        if st.startswith(("if (", "if(", "} else if", "else if", "else {")):
+            branch_start = j
+            break
+
+    brace_depth = 0
+    seen_open = False
+    branch_end = min(func_end, best_hit + 10)
+    for j in range(branch_start, func_end + 1):
+        code_part = lines[j].split("//", 1)[0]
+        for ch in code_part:
+            if ch == "{":
+                brace_depth += 1
+                seen_open = True
+            elif ch == "}" and seen_open:
+                brace_depth -= 1
+                if brace_depth == 0:
+                    branch_end = j
+                    break
+        if seen_open and brace_depth == 0:
+            break
+    if (branch_end - branch_start + 1) > 45:
+        b_s = max(func_start, best_hit - 6)
+        b_e = min(func_end, best_hit + 10)
+        return b_s, b_e
+    return branch_start, branch_end
+
+
 def _extract_ts_brace_snippet(
     rel_path: str,
     lines: List[str],
     symbol_hint: str,
-    max_lines: int = 85,
+    max_lines: int = 80,
+    target_rule_code: Optional[str] = None,
+    actual_cls: Optional[str] = None,
+    expected_cls: Optional[str] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
-    """Extract real TypeScript function/block body by matching braces cleanly."""
+    """Extract real TypeScript governing conditional branch or brace-balanced function body."""
     hint = (symbol_hint or "").strip()
     hit_idx = -1
     if hint:
@@ -262,12 +433,10 @@ def _extract_ts_brace_snippet(
     if hit_idx < 0:
         return None
 
-    # Find opening brace of the function body
     brace_depth = 0
     seen_open = False
     end_idx = min(len(lines) - 1, hit_idx + max_lines - 1)
     for i in range(hit_idx, len(lines)):
-        # Strip line comments naively for brace counting
         code_part = lines[i].split("//", 1)[0]
         for ch in code_part:
             if ch == "{":
@@ -284,11 +453,19 @@ def _extract_ts_brace_snippet(
     s_line = hit_idx + 1
     e_line = end_idx + 1
     if (e_line - s_line + 1) > max_lines:
-        # Include signature + decision tail (avoid parameter-only stub)
-        head_end = min(e_line, s_line + 18)
-        tail_len = max(25, max_lines - (head_end - s_line + 1) - 1)
+        branch = _find_ts_enclosing_branch(lines, hit_idx, end_idx, target_rule_code, actual_cls, expected_cls)
+        if branch is not None:
+            b_s, b_e = branch[0] + 1, branch[1] + 1
+            rows: List[str] = [f"{s_line}: {lines[s_line - 1]}"]
+            if b_s > s_line + 1:
+                rows.append(f"... (الفرع الحاكم داخل `{hint}` فقط: أسطر {b_s}–{b_e}) ...")
+            rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(b_s, b_e + 1))
+            return rel_path, b_s, b_e, "\n".join(rows)
+
+        head_end = min(e_line, s_line + 16)
+        tail_len = max(20, max_lines - (head_end - s_line + 1) - 1)
         tail_start = max(head_end + 1, e_line - tail_len + 1)
-        rows: List[str] = [f"{ln}: {lines[ln - 1]}" for ln in range(s_line, head_end + 1)]
+        rows = [f"{ln}: {lines[ln - 1]}" for ln in range(s_line, head_end + 1)]
         if tail_start > head_end + 1:
             rows.append(f"... ({tail_start - head_end - 1} أسطر وسيطة محذوفة للاختصار) ...")
         rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(tail_start, e_line + 1))
@@ -304,8 +481,11 @@ def _extract_code_snippet(
     repo_root: Path = REPO_ROOT,
     radius_before: int = 4,
     radius_after: int = 18,
+    target_rule_code: Optional[str] = None,
+    actual_cls: Optional[str] = None,
+    expected_cls: Optional[str] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
-    """Safely extract real function body snippet with line numbers from the local repository."""
+    """Safely extract real governing branch or function body snippet with line numbers."""
     if not rel_path or rel_path.startswith("/") or ".." in rel_path:
         return None
     full_path = (repo_root / rel_path).resolve()
@@ -325,11 +505,26 @@ def _extract_code_snippet(
         return None
 
     if rel_path.endswith(".py"):
-        ast_snip = _extract_python_ast_snippet(rel_path, lines, source, symbol_hint)
+        ast_snip = _extract_python_ast_snippet(
+            rel_path,
+            lines,
+            source,
+            symbol_hint,
+            target_rule_code=target_rule_code,
+            actual_cls=actual_cls,
+            expected_cls=expected_cls,
+        )
         if ast_snip is not None:
             return ast_snip
     elif rel_path.endswith((".ts", ".tsx", ".js")):
-        ts_snip = _extract_ts_brace_snippet(rel_path, lines, symbol_hint)
+        ts_snip = _extract_ts_brace_snippet(
+            rel_path,
+            lines,
+            symbol_hint,
+            target_rule_code=target_rule_code,
+            actual_cls=actual_cls,
+            expected_cls=expected_cls,
+        )
         if ts_snip is not None:
             return ts_snip
 
@@ -379,10 +574,16 @@ def _classify_root_cause_family(defect: Dict[str, Any]) -> str:
         ev.get("oracleWinLoss") == 0.0 and ev.get("oracleCpLossCapped") == 0.0 and actual in ("blunder", "mistake", "inaccuracy")
     ):
         return "تضخم الخسارة الصفرية (zero-loss vs best)"
-    if "accuracy" in fp or "caps" in fp or "acpl" in fp:
-        return "معادلات الدقة وCAPS والترتيب النسبي"
-    if div_type == "eval_depth_gap" or "eval_gap" in fp:
+    if div_type == "eval_depth_gap" or fp.startswith("oracle_eval_gap:"):
         return "تباين عمق البحث والتقييم بين المحلل والمرجع (eval/depth gap)"
+    if fp.startswith("oracle_cls_gap:"):
+        if "miss_vs_" in fp or "_vs_miss" in fp or actual == "miss" or expected == "miss":
+            return "عتبات تصنيف الفرص الضائعة (miss vs inaccuracy/mistake)"
+        if "vs_best" in fp:
+            return "تباين تصنيف النقلة المثلى/الممتازة بين المحلل والمرجع"
+        return "تباين عتبات تصنيف النقلات بين المحلل والمرجع (oracle_cls_gap)"
+    if ("accuracy" in fp or "caps" in fp or "acpl" in fp or cat in ("accuracy", "caps", "acpl")):
+        return "معادلات الدقة وCAPS والترتيب النسبي"
     if "miss_vs_" in fp or "_vs_miss" in fp or actual == "miss" or expected == "miss":
         return "عتبات تصنيف الفرص الضائعة (miss vs inaccuracy/mistake)"
     if "vs_best" in fp:
@@ -458,42 +659,55 @@ def _build_synced_hypothesis(defect: Dict[str, Any]) -> str:
 
 
 def _pick_snippets_for_defects(selected_defects: List[Dict[str, Any]], repo_root: Path = REPO_ROOT) -> List[Tuple[str, int, int, str]]:
-    wanted_keys: List[str] = []
+    wanted_items: List[Tuple[str, Optional[str], Optional[str], Optional[str]]] = []
     for d in selected_defects:
         fp = str(d.get("fingerprint") or "").lower()
+        cat = str(d.get("category") or "").lower()
         ev = d.get("evidence") or {}
         san = str(ev.get("san") or "").strip()
         best_san = str(ev.get("oracleBestSan") or "").strip()
         div_type = str(ev.get("divergenceType") or "").lower()
+        rc = _first_non_none(ev.get("ruleCode"), ev.get("classificationRuleCode"))
+        act = _first_non_none(ev.get("actual"), ev.get("classification"))
+        exp = ev.get("expected")
         if div_type == "best_move_penalized" or "best_move_penalized" in fp:
-            wanted_keys.append("best_penalized")
-        elif san and best_san and san == best_san and str(ev.get("expected") or "").lower() in ("blunder", "mistake", "inaccuracy"):
-            wanted_keys.append("oracle_verifier")
+            key = "best_penalized"
+        elif san and best_san and san == best_san and str(exp or "").lower() in ("blunder", "mistake", "inaccuracy"):
+            key = "oracle_verifier"
         elif "fifty_move" in str(ev.get("gameId") or "").lower() or "edge_fifty_move" in fp:
-            wanted_keys.append("fifty_move")
+            key = "fifty_move"
         elif "mate" in fp:
-            wanted_keys.append("mate")
-        elif "accuracy" in fp or "caps" in fp:
-            wanted_keys.append("accuracy")
-        elif div_type == "eval_depth_gap" or "eval_gap" in fp:
-            wanted_keys.append("eval_depth_gap")
+            key = "mate"
+        elif div_type == "eval_depth_gap" or fp.startswith("oracle_eval_gap:"):
+            key = "eval_depth_gap"
+        elif fp.startswith("oracle_cls_gap:"):
+            key = "miss_threshold" if ("miss" in fp) else "default"
+        elif ("accuracy" in fp or "caps" in fp or "acpl" in fp or cat in ("accuracy", "caps", "acpl")):
+            key = "accuracy"
         elif "miss_vs_" in fp or "_vs_miss" in fp:
-            wanted_keys.append("miss_threshold")
+            key = "miss_threshold"
         elif "vs_best" in fp:
-            wanted_keys.append("zero_loss")
+            key = "zero_loss"
         else:
-            wanted_keys.append("default")
+            key = "default"
+        wanted_items.append((key, str(rc) if rc else None, str(act) if act else None, str(exp) if exp else None))
 
-    dedup_keys = list(dict.fromkeys(wanted_keys))[:4]
     out: List[Tuple[str, int, int, str]] = []
     seen_targets = set()
-    for key in dedup_keys:
+    for key, rc, act, exp in wanted_items[:6]:
         for rel_path, hint in _CODE_SEARCH_TARGETS.get(key, []):
-            tk = (rel_path, hint)
-            if tk in seen_targets:
+            tk = (rel_path, hint, rc, act, exp)
+            if tk in seen_targets or (rel_path, hint) in {(x[0], x[1]) for x in out}:
                 continue
             seen_targets.add(tk)
-            snip = _extract_code_snippet(rel_path, hint, repo_root=repo_root)
+            snip = _extract_code_snippet(
+                rel_path,
+                hint,
+                repo_root=repo_root,
+                target_rule_code=rc,
+                actual_cls=act,
+                expected_cls=exp,
+            )
             if snip:
                 out.append(snip)
             if len(out) >= 4:
@@ -551,13 +765,24 @@ def _generate_advisory_ai_block(
         cooldowns=cooldowns,
         max_output_tokens=1100,
         validator=lambda candidate: validate_advisory_text(candidate, selected_defects),
+        deadline_sec=int((config.get("ai") or {}).get("advisoryDeadlineSec") or 45),
+        timeout_override_sec=10,
     )
     if text:
         clean = re.sub(r"```+", "'''", text.strip())[:2800]
         ok, bad_reason = validate_advisory_text(clean, selected_defects)
         if not ok:
             return None, "deterministic_fallback", f"{provider}:{bad_reason}"
-        return clean, provider, None
+        fact_checked, dropped = fact_check_advisory_sentences(clean, defects=selected_defects)
+        if not fact_checked.strip():
+            return None, "deterministic_fallback", f"{provider}:fact_check_stripped_all({len(dropped)})"
+        if dropped:
+            return (
+                fact_checked,
+                f"{provider}+fact_checked",
+                f"stripped={len(dropped)}",
+            )
+        return fact_checked, provider, None
     skip_detail = ""
     if isinstance(meta, dict):
         rej = meta.get("rejectedReasons") or {}
@@ -607,11 +832,12 @@ def merge_defects(
     new_defects: List[Dict[str, Any]],
     game_id: str,
     game_meta: Optional[Dict[str, Any]] = None,
+    analyzer_hash: Optional[str] = None,
 ) -> int:
     """Merge newly detected defects into `defects.json` by unified root-cause fingerprint.
 
-    Keeps `rootCauseHypothesis` synchronized with the latest attached evidence,
-    preserves `firstEvidence` separately, and retains up to 5 diverse-band examples.
+    Tracks `hashGameIds: {analyzerHash: [...]}` so 5-game repeat escalation counts ONLY new
+    games analyzed under the current `analyzerHash`. Preserves `firstEvidence` separately.
     """
     now = utc_now_iso()
     rows: List[Dict[str, Any]] = list(defects_store.get("openDefects") or [])
@@ -644,6 +870,14 @@ def merge_defects(
             if game_id and game_id not in dids:
                 dids.append(game_id)
             rec["distinctGameIds"] = dids
+            if analyzer_hash:
+                hmap = dict(rec.get("hashGameIds") or {}) if isinstance(rec.get("hashGameIds"), dict) else {}
+                h_ids = list(hmap.get(analyzer_hash) or [])
+                if game_id and game_id not in h_ids:
+                    h_ids.append(game_id)
+                hmap[analyzer_hash] = h_ids
+                rec["hashGameIds"] = hmap
+                rec["lastAnalyzerHash"] = analyzer_hash
             rank = {"minor": 1, "significant": 2, "blocker": 3}
             if rank.get(sev, 1) > rank.get(str(rec.get("severity") or "minor"), 1):
                 rec["severity"] = sev
@@ -669,12 +903,17 @@ def merge_defects(
                 ev_list.append(raw_ev)
                 rec["evidenceList"] = _pick_diverse_examples(ev_list, max_examples=5)
         else:
+            hmap_init: Dict[str, List[str]] = {}
+            if analyzer_hash and game_id:
+                hmap_init[analyzer_hash] = [game_id]
             rec = {
                 "id": _defect_id_from_fp(fp),
                 "fingerprint": fp,
                 "severity": sev,
                 "category": str(d.get("category") or "general"),
                 "distinctGameIds": [game_id] if game_id else [],
+                "hashGameIds": hmap_init,
+                "lastAnalyzerHash": analyzer_hash,
                 "occurrenceCount": 1,
                 "affectedFiles": list(d.get("affectedFiles") or ["scripts/analyze_pgn.py"]),
                 "firstEvidence": raw_ev or None,
@@ -697,44 +936,127 @@ def evaluate_escalation(
     defects_store: Dict[str, Any],
     config: Dict[str, Any],
     force_prompt: bool = False,
+    analyzer_hash: Optional[str] = None,
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
-    """Check whether escalation rules trigger prompt generation now (uncapped defect batching)."""
+    """Check whether escalation rules trigger prompt generation now.
+
+    - ALWAYS includes every open `blocker` (even `sent_in_prompt`) at the top of emitted prompts.
+    - Counts `significant >= 5` ONLY on new games analyzed under the current `analyzer_hash`.
+    - Never allows incomplete `classification_mismatch` (missing `san`/numbers) to trigger escalation.
+    """
     esc = config.get("escalation") or {}
     blocker_req = int(esc.get("blockerImmediateCount") or 1)
     sig_games_req = int(esc.get("significantRepeatGames") or 5)
     minor_batch_req = int(esc.get("minorBatchThreshold") or 6)
 
-    eligible = [
+    all_open = [
         d for d in (defects_store.get("openDefects") or [])
-        if d.get("status") in ("open", "reopened")
+        if d.get("status") != "verified_fixed"
     ]
-    if force_prompt:
-        return True, "طلب يدوي مباشر من المستخدم (اصنع برومبت الآن)", eligible
+    open_blockers = [d for d in all_open if d.get("severity") == "blocker"]
 
-    blockers = [d for d in eligible if d.get("severity") == "blocker"]
-    if len(blockers) >= blocker_req:
-        # Include immediate blocker(s) plus any other open eligible defects without artificial cap
-        ordered = blockers + [d for d in eligible if d not in blockers]
-        return True, f"تصعيد فوري لوجود {len(blockers)} عيب blocker", ordered
+    # Complete, non-legacy open/reopened defects eligible to trigger new escalations
+    complete_eligible: List[Dict[str, Any]] = []
+    for d in all_open:
+        if d.get("status") not in ("open", "reopened"):
+            continue
+        is_legacy, legacy_reasons = is_legacy_or_incomplete_defect(d)
+        if is_legacy and (
+            d.get("category") == "classification_mismatch"
+            or "non_canonical_expected" in legacy_reasons
+            or "non_deterministic_ai_legacy_defect" in legacy_reasons
+        ):
+            continue
+        complete_eligible.append(d)
+
+    if force_prompt:
+        ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
+        return True, "طلب يدوي مباشر من المستخدم (اصنع برومبت الآن)", ordered
+
+    # Immediate escalation ONLY for complete/deterministic open/reopened blockers
+    trigger_blockers = [
+        d for d in open_blockers
+        if d.get("status") in ("open", "reopened") and not is_legacy_or_incomplete_defect(d)[0]
+    ]
+    if len(trigger_blockers) >= blocker_req:
+        ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
+        return True, f"تصعيد فوري لوجود {len(trigger_blockers)} عيب blocker", ordered
 
     repeated_sigs = [
-        d for d in eligible
-        if d.get("severity") == "significant" and len(d.get("distinctGameIds") or []) >= sig_games_req
+        d for d in complete_eligible
+        if d.get("severity") == "significant" and len(_hash_game_ids(d, analyzer_hash)) >= sig_games_req
     ]
     if repeated_sigs:
-        # Uncapped batching: attach ALL open/reopened significant + minor defects in one prompt
-        ordered = repeated_sigs + [d for d in eligible if d not in repeated_sigs]
+        # Always keep every open blocker (including sent_in_prompt/legacy) pinned at the top
+        ordered = open_blockers + [d for d in repeated_sigs if d not in open_blockers]
+        ordered += [d for d in complete_eligible if d not in ordered]
         return (
             True,
-            f"تصعيد لتكرار {len(repeated_sigs)} عيب significant في {sig_games_req} مباريات مختلفة أو أكثر",
+            f"تصعيد لتكرار {len(repeated_sigs)} عيب significant في {sig_games_req} مباريات جديدة على analyzerHash الحالي",
             ordered,
         )
 
-    non_blockers = [d for d in eligible if d.get("severity") in ("significant", "minor")]
+    non_blockers = [d for d in complete_eligible if d.get("severity") in ("significant", "minor")]
     if len(non_blockers) >= minor_batch_req:
-        return True, f"اكتمال دفعة {len(non_blockers)} عيوب مميزة مفتوحة", non_blockers
+        ordered = open_blockers + [d for d in non_blockers if d not in open_blockers]
+        return True, f"اكتمال دفعة {len(non_blockers)} عيوب مميزة مفتوحة", ordered
 
     return False, "", []
+
+
+def summarize_defect_accounting(
+    defects_store: Optional[Dict[str, Any]],
+    selected_defects: List[Dict[str, Any]],
+    analyzer_hash: Optional[str] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Reconcile exact open counts against included and deferred defects (matching defects.json & state.json)."""
+    sig_req = int(((config or {}).get("escalation") or {}).get("significantRepeatGames") or 5)
+    source_rows = list((defects_store or {}).get("openDefects") or [])
+    if not source_rows and selected_defects:
+        source_rows = list(selected_defects)
+
+    all_open = [d for d in source_rows if d.get("status") != "verified_fixed"]
+    totals = {"blocker": 0, "significant": 0, "minor": 0}
+    included_counts = {"blocker": 0, "significant": 0, "minor": 0}
+    selected_ids = {str(d.get("id") or "") for d in selected_defects}
+    deferred: List[Dict[str, Any]] = []
+
+    for d in all_open:
+        sev = str(d.get("severity") or "minor")
+        if sev not in totals:
+            sev = "minor"
+        totals[sev] += 1
+        did = str(d.get("id") or "")
+        if did in selected_ids:
+            included_counts[sev] += 1
+            continue
+        is_legacy, legacy_reasons = is_legacy_or_incomplete_defect(d)
+        if is_legacy:
+            reason = f"legacy_incomplete ({', '.join(legacy_reasons)})"
+        elif d.get("status") == "sent_in_prompt":
+            reason = "sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)"
+        elif sev == "significant":
+            cnt = len(_hash_game_ids(d, analyzer_hash))
+            reason = f"waiting_repeat_games ({cnt}/{sig_req} على analyzerHash الحالي)"
+        else:
+            reason = "waiting_minor_batch"
+        deferred.append({
+            "id": did,
+            "severity": sev,
+            "fingerprint": str(d.get("fingerprint") or ""),
+            "status": str(d.get("status") or "open"),
+            "reason": reason,
+        })
+
+    return {
+        "totalOpen": totals,
+        "totalOpenAll": sum(totals.values()),
+        "included": included_counts,
+        "includedAll": sum(included_counts.values()),
+        "deferredCount": len(deferred),
+        "deferred": deferred,
+    }
 
 
 def validate_prompt_completeness(
@@ -751,7 +1073,6 @@ def validate_prompt_completeness(
     if text.endswith(("<", "|<", "**")):
         issues.append("truncated_tail")
 
-    # Verify advisory block itself (if present) isn't truncated
     adv_match = re.search(r"## مراجعة استشارية \(قراءة وتشخيص فقط[^\n]*\n([\s\S]*?)(?=\n## )", text)
     if adv_match:
         adv_body = adv_match.group(1).strip()
@@ -764,14 +1085,19 @@ def validate_prompt_completeness(
         ev = d.get("evidence") or {}
         if did and did not in text:
             issues.append(f"missing_defect_id:{did}")
+
+        # Block escalating non-legacy classification_mismatch missing san or core numbers
+        if str(d.get("category") or "").lower() == "classification_mismatch":
+            is_leg, leg_reasons = is_legacy_or_incomplete_defect(d)
+            if is_leg and not (d.get("severity") == "blocker" and "legacy_incomplete" in text):
+                issues.append(f"incomplete_classification_mismatch:{did}({','.join(leg_reasons)})")
+
         a_wl = _first_non_none(ev.get("analyzerWinLoss"), ev.get("winLoss"))
         if a_wl is not None:
-            # Ensure analyzer winLoss appears formatted with '%' rather than missing label in table
             if f"| winLoss | `{MISSING_LABEL}`" in text and did in text:
                 section_m = re.search(rf"`{re.escape(did)}`[\s\S]{{0,1800}}?```json", text)
                 if section_m and f"| winLoss | `{MISSING_LABEL}`" in section_m.group(0):
                     issues.append(f"missing_analyzer_winloss_in_table:{did}")
-        # Verify ply/san inside hypothesis line matches attached evidence
         ply = ev.get("ply")
         san = str(ev.get("san") or "").strip()
         if did and ply is not None and san:
@@ -799,15 +1125,22 @@ def build_prompt_markdown(
     cooldowns: Optional[Dict[str, float]] = None,
     enable_ai_advisory: bool = False,
     repo_root: Path = REPO_ROOT,
+    defects_store: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Build the complete, self-contained fix prompt for Google AI Studio."""
     constitution = ""
     if CONSTITUTION_PATH.is_file():
         constitution = CONSTITUTION_PATH.read_text(encoding="utf-8").strip()
 
+    # Always pin every open blocker at the top in rendering order
+    ordered_defects = [d for d in selected_defects if d.get("severity") == "blocker"] + [
+        d for d in selected_defects if d.get("severity") != "blocker"
+    ]
+    accounting = summarize_defect_accounting(defects_store, ordered_defects, analyzer_hash, config)
+
     families: Dict[str, List[Dict[str, Any]]] = {}
     all_warnings: List[str] = []
-    for d in selected_defects:
+    for d in ordered_defects:
         fam = _classify_root_cause_family(d)
         families.setdefault(fam, []).append(d)
         for w in _detect_oracle_gate_warnings(d):
@@ -816,11 +1149,13 @@ def build_prompt_markdown(
     ai_text: Optional[str] = None
     ai_provider = "deterministic_only"
     ai_skip_reason: Optional[str] = None
-    if enable_ai_advisory and config and selected_defects:
+    if enable_ai_advisory and config and ordered_defects:
         ai_text, ai_provider, ai_skip_reason = _generate_advisory_ai_block(
-            selected_defects, config, cooldowns, families, all_warnings
+            ordered_defects, config, cooldowns, families, all_warnings
         )
 
+    tot = accounting["totalOpen"]
+    inc = accounting["included"]
     lines: List[str] = [
         f"# برومبت إصلاح جذري — ChessLab v6.0 (`{prompt_id}.md`)",
         "",
@@ -838,6 +1173,16 @@ def build_prompt_markdown(
         ),
         f"- **ملخص آخر مباراة مرصودة:** {format_game_rating_summary(last_game_meta)}",
         "",
+        "## محاسبة العيوب المفتوحة (مطابقة لـ `defects.json` و`state.json`)",
+        f"- **إجمالي العيوب المفتوحة:** `{accounting['totalOpenAll']}` (`blocker={tot['blocker']}`, `significant={tot['significant']}`, `minor={tot['minor']}`)",
+        f"- **المدرجة في هذا البرومبت:** `{accounting['includedAll']}` (`blocker={inc['blocker']}`, `significant={inc['significant']}`, `minor={inc['minor']}`)",
+        f"- **المؤجلة / المستبعدة مع السبب:** `{accounting['deferredCount']}`",
+    ]
+    for df in accounting["deferred"]:
+        lines.append(f"  - `{df['id']}` [{df['severity'].upper()}] (`{df['fingerprint']}`): {df['reason']}")
+
+    lines.extend([
+        "",
         "## إلزاميات الإصلاح الدائمة",
         "1. أصلح السبب الجذري **وكافة الحالات المماثلة** داخل الملف المتأثر فقط بالكامل — لا ترقيع فردي.",
         "2. يُمنع لمس أي ملف سليم غير مرتبط بهذه العيوب أو لمس `lab/state/*` أو `lab/data/anchor83.sha256` أو `tuned_params.json`.",
@@ -845,12 +1190,13 @@ def build_prompt_markdown(
         "4. أضف اختبار انحدار حتمي يعيد إنتاج كل عيب ويثبت إصلاحه قبل التسليم.",
         "5. بعد رفع التحديث إلى GitHub، يجب أن يتغير `analyzerHash` الفعلي لملفات المحلل حتى يقبل النظام استئناف الحلقة (تغيير `lab/state/*` وحده لا يكفي).",
         "",
-    ]
+    ])
 
     # Advisory AI section strictly ABOVE the programmatically protected raw evidence block
     if ai_text:
+        note = f" — ملاحظة تدقيق: `{ai_skip_reason}`" if ai_skip_reason else ""
         lines.extend([
-            f"## مراجعة استشارية (قراءة وتشخيص فقط — المصدر: `{ai_provider}`)",
+            f"## مراجعة استشارية (قراءة وتشخيص فقط — المصدر: `{ai_provider}`{note})",
             "",
             ai_text,
             "",
@@ -889,12 +1235,14 @@ def build_prompt_markdown(
                 "",
             ])
 
-    lines.append(f"## الأدلة الخام المحمية برمجياً ({len(selected_defects)})")
-    if not selected_defects:
+    lines.append(f"## الأدلة الخام المحمية برمجياً ({len(ordered_defects)})")
+    if not ordered_defects:
         lines.append("\nلا توجد عيوب مفتوحة مسجلة حالياً — تم توليد هذا التقرير بطلب يدوي لمراجعة الحالة الحالية.")
     else:
-        for idx, d in enumerate(selected_defects, start=1):
+        for idx, d in enumerate(ordered_defects, start=1):
             ev = d.get("evidence") or {}
+            is_leg, leg_reasons = is_legacy_or_incomplete_defect(d)
+            leg_badge = f" — **⚠️ `legacy_incomplete` ({', '.join(leg_reasons)})**" if is_leg else ""
             # Only borrow game metadata from last_game_meta when gameId strictly matches (never fabricate!)
             matched_meta = (
                 last_game_meta
@@ -919,9 +1267,9 @@ def build_prompt_markdown(
 
             lines.extend([
                 "",
-                f"### {idx}. [{d.get('severity', 'minor').upper()}] `{d.get('id')}` — `{d.get('fingerprint')}`",
-                f"- **التصنيف:** `{d.get('category')}` | **عائلة السبب:** {_classify_root_cause_family(d)}",
-                f"- **المباريات المختلفة:** `{', '.join(d.get('distinctGameIds') or [])}` (التكرار: `{d.get('occurrenceCount', 1)}`)",
+                f"### {idx}. [{d.get('severity', 'minor').upper()}] `{d.get('id')}` — `{d.get('fingerprint')}`{leg_badge}",
+                f"- **الحالة:** `{d.get('status', 'open')}` | **التصنيف:** `{d.get('category')}` | **عائلة السبب:** {_classify_root_cause_family(d)}",
+                f"- **المباريات المختلفة:** `{', '.join(d.get('distinctGameIds') or [])}` (التكرار: `{d.get('occurrenceCount', 1)}` | على `analyzerHash` الحالي: `{len(_hash_game_ids(d, analyzer_hash))}`)",
                 f"- **تفاصيل المباراة / التصنيف:** {format_game_rating_summary(matched_meta, ev)}",
                 f"- **الملفات المتأثرة:** `{', '.join(d.get('affectedFiles') or [])}`",
                 f"- **الفرضية الجذرية:** {synced_hyp}",
@@ -1010,6 +1358,7 @@ def emit_prompt_and_lock(
         config=config,
         cooldowns=cooldowns,
         enable_ai_advisory=bool(config),
+        defects_store=defects_store,
     )
 
     # Pre-flight Completeness Gate: retry deterministically (without AI advisory) if AI text broke checks
@@ -1026,6 +1375,7 @@ def emit_prompt_and_lock(
             config=config,
             cooldowns=cooldowns,
             enable_ai_advisory=False,
+            defects_store=defects_store,
         )
         is_complete, completeness_issues = validate_prompt_completeness(md, selected_defects)
 
