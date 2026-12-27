@@ -102,9 +102,10 @@
     "openrouterModelsFallback": [
       "meta-llama/llama-3.3-70b-instruct:free",
       "qwen/qwen3-8b:free",
-      "google/gemma-3-27b-it:free"
+      "google/gemma-3-27b-it:free",
+      "openrouter/free"
     ],
-    "httpTimeoutSec": 25,
+    "httpTimeoutSec": 18,
     "keyCooldownSec": 900,
     "modelCacheTtlSec": 1800,
     "groqUserAgent": "Mozilla/5.0 ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"
