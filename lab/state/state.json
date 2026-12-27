@@ -1,57 +1,58 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "RUNNING",
-  "statusReason": "تم فك القفل تلقائياً بعد دفع تحديث حقيقي (analyzerHash: f615099601ca…)",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت 2.md: اكتمال دفعة 9 عيوب مميزة مفتوحة",
   "commitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
   "analyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
-  "lockedCommitSha": null,
-  "lockedAnalyzerHash": null,
-  "lockedAtUtc": null,
-  "updateCycle": 4,
+  "lockedCommitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
+  "lockedAnalyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
+  "lockedAtUtc": "2026-12-27T19:11:55Z",
+  "updateCycle": 5,
   "gamesSinceLastPrompt": {
-    "total": 6,
-    "chesscom": 1,
-    "lichess": 1,
-    "stockfish": 2,
-    "edgeCase": 2
+    "total": 0,
+    "chesscom": 0,
+    "lichess": 0,
+    "stockfish": 0,
+    "edgeCase": 0
   },
-  "totalGamesAllTime": 15,
+  "totalGamesAllTime": 16,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_en_passant_pin_illegal",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
-    "timeControl": "synthetic",
-    "category": "en_passant_pin_illegal",
-    "halfmoveClock": 0,
-    "plies": 4,
-    "durationSec": 4.29,
+    "id": "sf_2600v2600_71319925bd",
+    "source": "stockfish",
+    "rating": 2600,
+    "whiteRating": 2600,
+    "blackRating": 2600,
+    "ratingBand": "sf_strong",
+    "timeControl": "local_engine",
+    "category": "sparring_2600v2600",
+    "halfmoveClock": null,
+    "plies": 117,
+    "durationSec": 243.47,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 97.63,
+    "oracleCaps": 95.94,
     "newDefectsCount": 2,
-    "geminiVerdict": "WARN",
+    "geminiVerdict": "PASS",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 15,
+    "significant": 17,
     "minor": 2
   },
   "lastPromptSent": {
-    "id": "1",
-    "promptSeq": 1,
-    "filename": "1.md",
-    "sentAtUtc": "2026-12-27T16:17:03Z",
-    "defectsCount": 3,
-    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
+    "id": "2",
+    "promptSeq": 2,
+    "filename": "2.md",
+    "sentAtUtc": "2026-12-27T19:11:55Z",
+    "defectsCount": 10,
+    "reason": "اكتمال دفعة 9 عيوب مميزة مفتوحة",
+    "completenessPassed": true
   },
   "apiHealth": {
     "gemini": {
@@ -66,13 +67,14 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T19:07:39Z"
+      "lastCheckedUtc": "2026-12-27T19:11:50Z"
     },
     "groq": {
       "configured": true,
@@ -95,13 +97,13 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T19:07:40Z",
-  "lastUpdatedCairo": "2026-12-27 21:07:40 EET",
-  "promptSeq": 1,
-  "lastDefectSource": "edgeCase",
+  "lastUpdatedUtc": "2026-12-27T19:12:02Z",
+  "lastUpdatedCairo": "2026-12-27 21:12:02 EET",
+  "promptSeq": 2,
+  "lastDefectSource": "stockfish",
   "recentDefectBands": [
-    "high",
     "sf_mid",
-    "edgeCase"
+    "edgeCase",
+    "sf_strong"
   ]
 }
