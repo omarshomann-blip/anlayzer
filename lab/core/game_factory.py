@@ -314,15 +314,61 @@ def _is_seen(seen: Dict[str, Any], pgn_hash: str, game_id: str) -> bool:
     return pgn_hash in (seen.get("hashes") or []) or game_id in (seen.get("gameIds") or [])
 
 
+ONLINE_RATING_BANDS = ("beginner", "intermediate", "advanced", "high")
+STOCKFISH_RATING_BANDS = ("sf_unequal", "sf_mid", "sf_strong")
+
+
+def classify_rating_band(
+    source: str,
+    rating: Optional[int] = None,
+    white_rating: Optional[int] = None,
+    black_rating: Optional[int] = None,
+    category: Optional[str] = None,
+) -> str:
+    """Classify a game into a standardized rating/level band for mandatory rotation."""
+    src = str(source or "").lower()
+    if src == "edgecase":
+        return "edgeCase"
+    if src == "stockfish":
+        if white_rating is not None and black_rating is not None:
+            if abs(int(white_rating) - int(black_rating)) >= 400:
+                return "sf_unequal"
+            if max(int(white_rating), int(black_rating)) >= 2100:
+                return "sf_strong"
+            return "sf_mid"
+        if rating is not None and int(rating) >= 2100:
+            return "sf_strong"
+        return "sf_mid"
+
+    eff_r = rating
+    if eff_r is None:
+        if white_rating is not None and black_rating is not None:
+            eff_r = (int(white_rating) + int(black_rating)) // 2
+        else:
+            eff_r = white_rating or black_rating
+    if eff_r is None:
+        return "unknown"
+    r_val = int(eff_r)
+    if r_val < 1000:
+        return "beginner"
+    if r_val < 1600:
+        return "intermediate"
+    if r_val < 2100:
+        return "advanced"
+    return "high"
+
+
 def _pick_chesscom_game(
     config: Dict[str, Any],
     seen: Dict[str, Any],
     rng: random.Random,
+    avoid_bands: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     div = config.get("diversity") or {}
     timeout = int(div.get("onlineTimeoutSec") or 12)
     retries = int(div.get("onlineMaxRetries") or 3)
     headers = {"User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"}
+    avoid_set = set(avoid_bands or [])
 
     # Public leaderboards across diverse time controls
     classes = ["live_bullet", "live_blitz", "live_rapid", "daily"]
@@ -347,6 +393,7 @@ def _pick_chesscom_game(
         return None
     rng.shuffle(candidates)
 
+    fallback_game: Optional[Dict[str, Any]] = None
     for username in candidates[:3]:
         arch_raw, _, _ = _http_get_text(
             f"https://api.chess.com/pub/player/{username}/games/archives",
@@ -371,7 +418,7 @@ def _pick_chesscom_game(
         except Exception:
             continue
         rng.shuffle(games)
-        for g in games[:15]:
+        for g in games[:20]:
             pgn = g.get("pgn") or ""
             if len(pgn) < 40:
                 continue
@@ -382,24 +429,31 @@ def _pick_chesscom_game(
             w_r = int(((g.get("white") or {}).get("rating")) or 0)
             b_r = int(((g.get("black") or {}).get("rating")) or 0)
             avg_r = (w_r + b_r) // 2 if w_r and b_r else (w_r or b_r or None)
-            return {
+            band = classify_rating_band("chesscom", avg_r, w_r or None, b_r or None)
+            game_obj = {
                 "id": gid,
                 "source": "chesscom",
                 "rating": avg_r,
                 "whiteRating": w_r or None,
                 "blackRating": b_r or None,
+                "ratingBand": band,
                 "timeControl": str(g.get("time_class") or "unknown"),
                 "category": "online_real",
                 "pgn": pgn,
                 "pgnHash": phash,
             }
-    return None
+            if band not in avoid_set:
+                return game_obj
+            if fallback_game is None:
+                fallback_game = game_obj
+    return fallback_game
 
 
 def _pick_lichess_game(
     config: Dict[str, Any],
     seen: Dict[str, Any],
     rng: random.Random,
+    avoid_bands: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     div = config.get("diversity") or {}
     timeout = int(div.get("onlineTimeoutSec") or 12)
@@ -408,49 +462,64 @@ def _pick_lichess_game(
         "User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)",
         "Accept": "application/x-chess-pgn",
     }
-    # Diverse public Lichess players / pools
-    pool_users = ["DrNykterstein", "penguingim1", "nihalsarin", "Firouzja2003", "RebeccaHarris", "msb2"]
+    avoid_set = set(avoid_bands or [])
+    # Diverse public Lichess players across rating bands (high, advanced, intermediate/club)
+    band_pools: Dict[str, List[str]] = {
+        "high": ["DrNykterstein", "penguingim1", "nihalsarin", "Firouzja2003", "RebeccaHarris"],
+        "advanced": ["msb2", "opperwezen", "Zhigalko_Sergei"],
+    }
+    all_users = band_pools["high"] + band_pools["advanced"]
+    preferred_users = [u for b, us in band_pools.items() if b not in avoid_set for u in us] or all_users
     perf_types = ["bullet", "blitz", "rapid", "classical"]
-    user = rng.choice(pool_users)
-    perf = rng.choice(perf_types)
-    url = f"https://lichess.org/api/games/user/{user}?max=8&perfType={perf}&evals=false&opening=true&pgnInJson=false"
-    raw, _, _ = _http_get_text(url, headers, timeout, retries)
-    if not raw or "[Event " not in raw:
-        return None
+    fallback_game: Optional[Dict[str, Any]] = None
 
-    blocks = [b.strip() for b in raw.split("\n\n\n") if "[Event " in b]
-    rng.shuffle(blocks)
-    for pgn in blocks:
-        phash = compute_pgn_hash(pgn)
-        gid = f"li_{phash[:12]}"
-        if _is_seen(seen, phash, gid):
+    for _attempt in range(2):
+        user = rng.choice(preferred_users if _attempt == 0 else all_users)
+        perf = rng.choice(perf_types)
+        url = f"https://lichess.org/api/games/user/{user}?max=8&perfType={perf}&evals=false&opening=true&pgnInJson=false"
+        raw, _, _ = _http_get_text(url, headers, timeout, retries)
+        if not raw or "[Event " not in raw:
             continue
-        w_rating = None
-        b_rating = None
-        for line in pgn.splitlines():
-            if line.startswith('[WhiteElo "'):
-                try:
-                    w_rating = int(line.split('"')[1])
-                except Exception:
-                    w_rating = None
-            elif line.startswith('[BlackElo "'):
-                try:
-                    b_rating = int(line.split('"')[1])
-                except Exception:
-                    b_rating = None
-        rating = (w_rating + b_rating) // 2 if w_rating and b_rating else (w_rating or b_rating or None)
-        return {
-            "id": gid,
-            "source": "lichess",
-            "rating": rating,
-            "whiteRating": w_rating,
-            "blackRating": b_rating,
-            "timeControl": perf,
-            "category": "online_real",
-            "pgn": pgn + "\n",
-            "pgnHash": phash,
-        }
-    return None
+
+        blocks = [b.strip() for b in raw.split("\n\n\n") if "[Event " in b]
+        rng.shuffle(blocks)
+        for pgn in blocks:
+            phash = compute_pgn_hash(pgn)
+            gid = f"li_{phash[:12]}"
+            if _is_seen(seen, phash, gid):
+                continue
+            w_rating = None
+            b_rating = None
+            for line in pgn.splitlines():
+                if line.startswith('[WhiteElo "'):
+                    try:
+                        w_rating = int(line.split('"')[1])
+                    except Exception:
+                        w_rating = None
+                elif line.startswith('[BlackElo "'):
+                    try:
+                        b_rating = int(line.split('"')[1])
+                    except Exception:
+                        b_rating = None
+            rating = (w_rating + b_rating) // 2 if w_rating and b_rating else (w_rating or b_rating or None)
+            band = classify_rating_band("lichess", rating, w_rating, b_rating)
+            game_obj = {
+                "id": gid,
+                "source": "lichess",
+                "rating": rating,
+                "whiteRating": w_rating,
+                "blackRating": b_rating,
+                "ratingBand": band,
+                "timeControl": perf,
+                "category": "online_real",
+                "pgn": pgn + "\n",
+                "pgnHash": phash,
+            }
+            if band not in avoid_set:
+                return game_obj
+            if fallback_game is None:
+                fallback_game = game_obj
+    return fallback_game
 
 
 def _pick_edge_case_game(
@@ -508,6 +577,7 @@ def _pick_edge_case_game(
         "rating": None,
         "whiteRating": None,
         "blackRating": None,
+        "ratingBand": "edgeCase",
         "halfmoveClock": halfmove_clock,
         "timeControl": "synthetic",
         "category": str(case["category"]),
@@ -519,6 +589,7 @@ def _pick_edge_case_game(
 def _generate_stockfish_game(
     config: Dict[str, Any],
     rng: random.Random,
+    avoid_bands: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Generate a live Stockfish vs Stockfish game with diverse equal/unequal ratings."""
     sf_path = shutil.which("stockfish")
@@ -532,8 +603,13 @@ def _generate_stockfish_game(
         return None
 
     div = config.get("diversity") or {}
-    matchups = div.get("stockfishMatchups") or [[1200, 1200], [1800, 1800], [700, 2200]]
-    w_elo, b_elo = rng.choice(matchups)
+    matchups = list(div.get("stockfishMatchups") or [[1200, 1200], [1800, 1800], [700, 2200]])
+    avoid_set = set(avoid_bands or [])
+    eligible = [
+        m for m in matchups
+        if classify_rating_band("stockfish", white_rating=int(m[0]), black_rating=int(m[1])) not in avoid_set
+    ]
+    w_elo, b_elo = rng.choice(eligible or matchups)
     max_plies = int(div.get("stockfishMaxPlies") or 120)
     move_ms = int(div.get("stockfishMoveTimeMs") or 50)
     limit = chess.engine.Limit(time=max(0.02, move_ms / 1000.0))
@@ -587,6 +663,7 @@ def _generate_stockfish_game(
         "rating": (int(w_elo) + int(b_elo)) // 2,
         "whiteRating": int(w_elo),
         "blackRating": int(b_elo),
+        "ratingBand": classify_rating_band("stockfish", white_rating=int(w_elo), black_rating=int(b_elo)),
         "timeControl": "local_engine",
         "category": f"sparring_{w_elo}v{b_elo}",
         "pgn": pgn_text,
@@ -594,14 +671,25 @@ def _generate_stockfish_game(
     }
 
 
-def choose_next_source(config: Dict[str, Any], total_games_all_time: int) -> str:
+def choose_next_source(
+    config: Dict[str, Any],
+    total_games_all_time: int,
+    avoid_source: Optional[str] = None,
+) -> str:
     order = (config.get("diversity") or {}).get("rotationOrder") or [
         "chesscom",
         "edgeCase",
         "lichess",
         "stockfish",
     ]
-    return str(order[int(total_games_all_time) % len(order)])
+    base_idx = int(total_games_all_time) % len(order)
+    chosen = str(order[base_idx])
+    if avoid_source and chosen == avoid_source and len(set(order)) > 1:
+        for offset in range(1, len(order)):
+            cand = str(order[(base_idx + offset) % len(order)])
+            if cand != avoid_source:
+                return cand
+    return chosen
 
 
 def generate_next_game(
@@ -609,30 +697,46 @@ def generate_next_game(
     seen: Dict[str, Any],
     total_games_all_time: int,
     rng: Optional[random.Random] = None,
-    online_fetchers: Optional[Dict[str, Callable[[Dict[str, Any], Dict[str, Any], random.Random], Optional[Dict[str, Any]]]]] = None,
+    online_fetchers: Optional[Dict[str, Callable[..., Optional[Dict[str, Any]]]]] = None,
+    avoid_source: Optional[str] = None,
+    avoid_bands: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    """Select and return the next diverse legal chess game with instant fallback."""
+    """Select and return the next diverse legal chess game with source + rating-band rotation."""
     r = rng or random.Random()
-    preferred = choose_next_source(config, total_games_all_time)
+    preferred = choose_next_source(config, total_games_all_time, avoid_source=avoid_source)
     fallback_order = [preferred] + [s for s in ("chesscom", "lichess", "stockfish", "edgeCase") if s != preferred]
+    if avoid_source and avoid_source in fallback_order and len(fallback_order) > 1:
+        fallback_order.remove(avoid_source)
+        fallback_order.append(avoid_source)
 
-    fetch_cc = (online_fetchers or {}).get("chesscom", _pick_chesscom_game)
-    fetch_li = (online_fetchers or {}).get("lichess", _pick_lichess_game)
+    fetch_cc = (online_fetchers or {}).get("chesscom")
+    fetch_li = (online_fetchers or {}).get("lichess")
+    avoid_set = set(avoid_bands or [])
+    fallback_seen_band: Optional[Dict[str, Any]] = None
 
     for src in fallback_order:
+        g: Optional[Dict[str, Any]] = None
         if src == "chesscom":
-            g = fetch_cc(config, seen, r)
-            if g:
-                return g
+            g = fetch_cc(config, seen, r) if fetch_cc else _pick_chesscom_game(config, seen, r, avoid_bands=avoid_bands)
         elif src == "lichess":
-            g = fetch_li(config, seen, r)
-            if g:
-                return g
+            g = fetch_li(config, seen, r) if fetch_li else _pick_lichess_game(config, seen, r, avoid_bands=avoid_bands)
         elif src == "stockfish":
-            g = _generate_stockfish_game(config, r)
-            if g:
-                return g
+            g = _generate_stockfish_game(config, r, avoid_bands=avoid_bands)
         elif src == "edgeCase":
-            return _pick_edge_case_game(seen, r)
+            g = _pick_edge_case_game(seen, r)
 
-    return _pick_edge_case_game(seen, r)
+        if g:
+            if not g.get("ratingBand"):
+                g["ratingBand"] = classify_rating_band(
+                    str(g.get("source") or src),
+                    g.get("rating"),
+                    g.get("whiteRating"),
+                    g.get("blackRating"),
+                    g.get("category"),
+                )
+            if g["ratingBand"] not in avoid_set:
+                return g
+            if fallback_seen_band is None:
+                fallback_seen_band = g
+
+    return fallback_seen_band or _pick_edge_case_game(seen, r)
