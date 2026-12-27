@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 419
+SCRIPT_REV = 420
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -6119,7 +6119,9 @@ def run_analysis(
                 "legalMovesCount": int(before_pos.get("legalMovesCount") or boards[i].legal_moves.count()),
                 "classification": cls,
                 "classificationReasonAr": reason_ar,
+                "analyzerReasonAr": reason_ar,
                 "classificationRuleCode": rule_code,
+                "ruleCode": rule_code,
                 "rawEngineProof": raw_engine_proof,
                 "winBefore": wl_res["winBefore"],
                 "winAfter": wl_res["winAfter"],
@@ -6132,11 +6134,12 @@ def run_analysis(
                 "playedCpMover": wl_res["playedCpMover"],
                 "cpBeforeWhite": before_pos.get("cpWhite"),
                 "cpAfterWhite": after_pos.get("cpWhite"),
-                "evalBefore": before_pos.get("cpWhite"),
-                "evalAfter": after_pos.get("cpWhite"),
+                "evalBefore": before_pos.get("cpWhite") if before_pos.get("cpWhite") is not None else wl_res.get("bestScoreCpWhite"),
+                "evalAfter": after_pos.get("cpWhite") if after_pos.get("cpWhite") is not None else wl_res.get("playedMoveScoreCpWhite"),
                 "mateBeforeWhite": before_pos.get("mateWhite"),
                 "mateAfterWhite": after_pos.get("mateWhite"),
                 "mateMoves": wl_res.get("mateMoves"),
+                "mateIn": wl_res.get("mateMoves") if wl_res.get("mateMoves") is not None else before_pos.get("mateWhite"),
                 "bestScoreCpWhite": wl_res["bestScoreCpWhite"],
                 "playedMoveScoreCpWhite": wl_res["playedMoveScoreCpWhite"],
                 "playedMoveEvalMethod": before_pos.get("playedMoveEvalMethod"),
