@@ -75,7 +75,9 @@ jobs:
 
           should_run = True
           if event_name == "push":
-              if status == "WAITING_FOR_UPDATE":
+              if cmd == "pause" or status in ("PAUSED_MANUAL", "ERROR_STOPPED"):
+                  should_run = False
+              elif status == "WAITING_FOR_UPDATE":
                   gate_state = dict(state)
                   if not gate_state.get("lockedAnalyzerHash") and ctrl.get("lockedAnalyzerHash"):
                       gate_state["lockedAnalyzerHash"] = ctrl.get("lockedAnalyzerHash")
@@ -98,8 +100,6 @@ jobs:
                   else:
                       print(f"Push did not change analyzerHash: {reason_ar}")
                       should_run = False
-              elif status in ("PAUSED_MANUAL", "ERROR_STOPPED"):
-                  should_run = False
           elif event_name == "schedule" and cmd == "none" and not force_prompt:
               if status in ("PAUSED_MANUAL", "WAITING_FOR_UPDATE", "ERROR_STOPPED"):
                   should_run = False
@@ -133,8 +133,10 @@ jobs:
           GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 || '' }}
           GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 || '' }}
           GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 || '' }}
+          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 || '' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || '' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY || '' }}
+          OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS || '' }}
           GH_PAT: ${{ secrets.GH_PAT || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
