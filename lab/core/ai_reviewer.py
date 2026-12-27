@@ -29,11 +29,28 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .storage import CONSTITUTION_PATH, redact_secrets, utc_now_iso
 
-_EXCLUDED_GEMINI_MODEL_PARTS = ("image", "tts", "embedding", "whisper", "imagen", "veo", "aqa", "robotics", "computer-use")
-_EXCLUDED_GROQ_MODEL_PARTS = ("whisper", "tts", "guard", "playai", "prompt-guard", "distil-whisper", "orpheus")
+_EXCLUDED_GEMINI_MODEL_PARTS = (
+    "image", "tts", "embedding", "whisper", "imagen", "veo", "aqa",
+    "robotics", "computer-use", "deep-research", "learnlm", "gemma",
+    "thinking", "audio", "live", "native-audio",
+)
+_EXCLUDED_GROQ_MODEL_PARTS = (
+    "whisper", "tts", "guard", "playai", "prompt-guard", "distil-whisper",
+    "orpheus", "embed", "rerank", "moderation", "safeguard", "compound",
+)
+_EXCLUDED_OPENROUTER_MODEL_PARTS = (
+    "embed", "whisper", "tts", "image", "dall-e", "sora", "veo",
+    "moderation", "guard", "audio", "speech", "flux",
+)
 _VALID_SEVERITIES = ("blocker", "significant", "minor")
+_LOCAL_QUOTA_LABEL = "(تتبع محلي — لا يعرض API رصيداً مباشراً)"
 
 _MODEL_CACHE: Dict[str, Tuple[float, Any]] = {}
+
+
+def reset_model_cache() -> None:
+    """Clear in-memory model & credits cache (used at start of fresh check runs/tests)."""
+    _MODEL_CACHE.clear()
 
 
 def _cache_get(key: str, now: float) -> Optional[Any]:
@@ -245,8 +262,9 @@ def _discover_gemini_models(
     api_version: str = "v1beta",
     ttl_sec: int = 1800,
 ) -> Tuple[List[str], Optional[int], str]:
+    """Fetch Gemini generateContent models ONCE per run (shared across all keys in memory)."""
     now = time.time()
-    cache_key = f"gemini_models:{api_version}:{_key_fingerprint(api_key)}"
+    cache_key = f"gemini_models:{api_version}"
     cached = _cache_get(cache_key, now)
     if cached is not None:
         return list(cached), 200, ""
@@ -255,9 +273,12 @@ def _discover_gemini_models(
     status, data, err, _ = _http_json(
         url,
         {"x-goog-api-key": api_key, "User-Agent": "ChessLab/6.0"},
-        timeout_sec=min(12, timeout_sec),
+        timeout_sec=min(8, max(4, timeout_sec)),
     )
     if status != 200 or not isinstance(data, dict):
+        # Cache fallback briefly on non-auth failures so we do not hammer /models per key
+        if status not in (401, 403):
+            _cache_set(cache_key, list(fallback), min(300, ttl_sec), now)
         return list(fallback), status, err
 
     usable: List[str] = []
@@ -279,14 +300,23 @@ def _discover_gemini_models(
     for pref in fallback:
         if pref in usable and pref not in ranked:
             ranked.append(pref)
-    # Prefer flash variants before pro for quota & latency
-    flash_rest = sorted(m for m in usable if "flash" in m.lower() and m not in ranked)
-    other_rest = sorted(m for m in usable if m not in ranked and m not in flash_rest)
-    ranked.extend(flash_rest)
+    flash_stable = sorted(
+        m for m in usable
+        if "flash" in m.lower() and "exp" not in m.lower() and m not in ranked
+    )
+    other_rest = sorted(m for m in usable if m not in ranked and m not in flash_stable)
+    ranked.extend(flash_stable)
     ranked.extend(other_rest)
-    result = ranked[:8] if ranked else list(fallback)
+    result = ranked[:4] if ranked else list(fallback[:4])
     _cache_set(cache_key, result, ttl_sec, now)
     return result, 200, ""
+
+
+def _is_timeout_error(status: Optional[int], err_text: str) -> bool:
+    if status is not None:
+        return False
+    low = (err_text or "").lower()
+    return "timeout" in low or "timed out" in low
 
 
 def _call_gemini(
@@ -294,9 +324,10 @@ def _call_gemini(
     config: Dict[str, Any],
     cooldowns: Dict[str, float],
     max_output_tokens: int = 1200,
+    timeout_override_sec: Optional[int] = None,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     ai_cfg = config.get("ai") or {}
-    timeout = int(ai_cfg.get("httpTimeoutSec") or 25)
+    timeout = int(timeout_override_sec or min(18, int(ai_cfg.get("httpTimeoutSec") or 18)))
     fallback = list(
         ai_cfg.get("geminiModelsFallback")
         or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
@@ -309,7 +340,7 @@ def _call_gemini(
         "configuredCount": len(keys),
         "okCount": 0,
         "keys": [],
-        "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
+        "quotaSource": _LOCAL_QUOTA_LABEL,
         "lastCheckedUtc": utc_now_iso(),
     }
     if not keys:
@@ -338,7 +369,7 @@ def _call_gemini(
         used_model = None
         used_ver = None
 
-        # Try v1beta first, then v1 if endpoint/model returns 404
+        # Try v1beta first, then v1 ONLY on HTTP 404 (never retry timed-out endpoint across 16 models)
         for api_ver in ("v1beta", "v1"):
             models, disc_status, disc_err = _discover_gemini_models(key, fallback, timeout, api_version=api_ver, ttl_sec=ttl_sec)
             if disc_status in (401, 403):
@@ -350,13 +381,14 @@ def _call_gemini(
                 last_err = disc_err
                 cooldowns[kid] = now + cooldown_sec
                 break
-            if disc_status is None and not models:
+            if _is_timeout_error(disc_status, disc_err):
                 last_status = None
-                last_err = disc_err
-                continue
+                last_err = f"{api_ver}/models: {disc_err}"
+                break
 
             hit_non_404_fatal = False
-            for model in models:
+            saw_404 = False
+            for model in models[:3]:
                 url = f"https://generativelanguage.googleapis.com/{api_ver}/models/{model}:generateContent"
                 body = {
                     "contents": [{"parts": [{"text": prompt}]}],
@@ -374,14 +406,14 @@ def _call_gemini(
                 )
                 last_status = status
                 last_err = err or disc_err
+                used_model = model
+                used_ver = api_ver
                 if status == 200 and isinstance(data, dict):
                     candidates = data.get("candidates") or []
                     parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
                     text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
                     if text:
                         key_ok = True
-                        used_model = model
-                        used_ver = api_ver
                         if best_text is None:
                             best_text = text
                         break
@@ -390,16 +422,21 @@ def _call_gemini(
                     hit_non_404_fatal = True
                     break
                 if status == 404:
+                    saw_404 = True
                     continue
+                if _is_timeout_error(status, err):
+                    last_err = f"{model} ({api_ver}): {err}"
+                    cooldowns[kid] = now + min(120, cooldown_sec)
+                    hit_non_404_fatal = True
+                    break
                 if status in (500, 502, 503, 504):
                     cooldowns[kid] = now + min(180, cooldown_sec)
                     hit_non_404_fatal = True
                     break
-                # 401/403 or other non-404 error: stop trying more models on this key
                 hit_non_404_fatal = True
                 break
 
-            if key_ok or hit_non_404_fatal:
+            if key_ok or hit_non_404_fatal or not saw_404:
                 break
 
         if key_ok:
@@ -417,13 +454,18 @@ def _call_gemini(
             "id": label_id,
             "keyFormat": key_format,
             "httpStatus": last_status,
+            "model": used_model,
+            "apiVersion": used_ver,
             "status": "error",
             "labelAr": format_status_label_ar(last_status, last_err),
-            "reason": redact_secrets(last_err)[:140],
+            "reason": redact_secrets(last_err)[:160],
         })
 
     if best_text is None:
         health["unavailableReason"] = classify_unavailable_reason(health, is_gemini=True)
+        first_err = next((str(k.get("reason") or "") for k in health["keys"] if k.get("reason")), "")
+        if first_err:
+            health["errorSnippet"] = redact_secrets(first_err)[:160]
     return best_text, health
 
 
@@ -506,8 +548,9 @@ def _discover_groq_models(
     timeout_sec: int,
     ttl_sec: int = 1800,
 ) -> List[str]:
+    """Fetch Groq active chat models ONCE per run and cache in memory."""
     now = time.time()
-    cache_key = f"groq_models:{_key_fingerprint(api_key)}"
+    cache_key = "groq_models"
     cached = _cache_get(cache_key, now)
     if cached is not None:
         return list(cached)
@@ -515,9 +558,11 @@ def _discover_groq_models(
     status, data, _, _ = _http_json(
         "https://api.groq.com/openai/v1/models",
         {"Authorization": f"Bearer {api_key}", "User-Agent": ua},
-        timeout_sec=min(12, timeout_sec),
+        timeout_sec=min(8, max(4, timeout_sec)),
     )
     if status != 200 or not isinstance(data, dict):
+        if status not in (401, 403):
+            _cache_set(cache_key, list(fallback), min(300, ttl_sec), now)
         return list(fallback)
 
     usable: List[str] = []
@@ -686,6 +731,18 @@ def _is_openrouter_free_model(model_row: Dict[str, Any]) -> bool:
     return False
 
 
+def _is_openrouter_text_model(model_row: Dict[str, Any]) -> bool:
+    mid = str(model_row.get("id") or "").lower()
+    if any(bad in mid for bad in _EXCLUDED_OPENROUTER_MODEL_PARTS):
+        return False
+    arch = model_row.get("architecture")
+    if isinstance(arch, dict):
+        out_mods = arch.get("output_modalities")
+        if isinstance(out_mods, list) and out_mods and "text" not in [str(x).lower() for x in out_mods]:
+            return False
+    return True
+
+
 def _discover_openrouter_models(
     api_key: str,
     fallback: List[str],
@@ -693,24 +750,34 @@ def _discover_openrouter_models(
     timeout_sec: int,
     ttl_sec: int = 1800,
 ) -> List[str]:
+    """Fetch OpenRouter /api/v1/models ONCE per run and derive free/all subsets from the cached catalog."""
     now = time.time()
-    cache_key = f"or_models:{'free' if free_only else 'any'}"
-    cached = _cache_get(cache_key, now)
-    if cached is not None:
-        return list(cached)
+    catalog_key = "or_models_catalog"
+    catalog = _cache_get(catalog_key, now)
+    if catalog is None:
+        status, data, _, _ = _http_json(
+            "https://openrouter.ai/api/v1/models",
+            {"Authorization": f"Bearer {api_key}", "User-Agent": "ChessLab/6.0"},
+            timeout_sec=min(8, max(4, timeout_sec)),
+        )
+        if status == 200 and isinstance(data, dict):
+            catalog = [r for r in (data.get("data") or []) if isinstance(r, dict) and r.get("id")]
+            _cache_set(catalog_key, catalog, ttl_sec, now)
+        else:
+            catalog = []
+            if status not in (401, 403):
+                _cache_set(catalog_key, catalog, min(300, ttl_sec), now)
 
-    safe_fallback = [m for m in fallback if m.endswith(":free")] if free_only else list(fallback)
-    status, data, _, _ = _http_json(
-        "https://openrouter.ai/api/v1/models",
-        {"Authorization": f"Bearer {api_key}", "User-Agent": "ChessLab/6.0"},
-        timeout_sec=min(12, timeout_sec),
-    )
-    if status != 200 or not isinstance(data, dict):
-        return safe_fallback or [m for m in fallback if m.endswith(":free")]
+    safe_fallback = [m for m in fallback if m.endswith(":free") or m == "openrouter/free"] if free_only else list(fallback)
+    if free_only and "openrouter/free" not in safe_fallback:
+        safe_fallback.append("openrouter/free")
+
+    if not catalog:
+        return safe_fallback
 
     usable: List[str] = []
-    for row in data.get("data") or []:
-        if not isinstance(row, dict):
+    for row in catalog:
+        if not _is_openrouter_text_model(row):
             continue
         if free_only and not _is_openrouter_free_model(row):
             continue
@@ -720,14 +787,12 @@ def _discover_openrouter_models(
 
     ranked: List[str] = []
     for pref in safe_fallback:
-        if pref in usable and pref not in ranked:
+        if (pref in usable or pref == "openrouter/free") and pref not in ranked:
             ranked.append(pref)
     for m in usable:
         if m not in ranked:
             ranked.append(m)
-    result = ranked[:8] if ranked else safe_fallback
-    _cache_set(cache_key, result, ttl_sec, now)
-    return result
+    return ranked[:8] if ranked else safe_fallback
 
 
 def _measure_openrouter_credits(api_key: str, timeout_sec: int) -> Optional[float]:
@@ -904,6 +969,232 @@ def call_advisory_ai(
         "groq": gr_health.get("unavailableReason"),
         "openrouter": or_health.get("unavailableReason"),
     }
+
+
+def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str, Any]:
+    """Shared live key diagnostic reusing the exact same client & single-fetch-per-run model cache.
+
+    Tests EVERY Gemini key (k1..kN), Groq key, and EVERY OpenRouter key (k1..kN)
+    with redacted error snippets and honest quota labels.
+    """
+    reset_model_cache()
+    ai_cfg = config.get("ai") or {}
+    ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
+    ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
+    g_fallback = list(
+        ai_cfg.get("geminiModelsFallback")
+        or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
+    )
+    gr_fallback = list(ai_cfg.get("groqModelsFallback") or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
+    or_fallback = list(
+        ai_cfg.get("openrouterModelsFallback")
+        or ["meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-8b:free", "google/gemma-3-27b-it:free"]
+    )
+
+    # 1. Gemini (discover model list ONCE per API version, test EVERY key k1..kN)
+    g_keys = load_gemini_keys()
+    g_results: List[Dict[str, Any]] = []
+    for idx, key in enumerate(g_keys, start=1):
+        key_format = "AQ" if key.startswith("AQ.") else ("AIza" if key.startswith("AIza") else "other")
+        ok = False
+        last_status: Optional[int] = None
+        last_err = ""
+        last_model = ""
+        last_ver = ""
+        for api_ver in ("v1beta", "v1"):
+            models, disc_status, disc_err = _discover_gemini_models(key, g_fallback, timeout_sec, api_version=api_ver, ttl_sec=ttl_sec)
+            last_ver = api_ver
+            if disc_status in (401, 403, 429):
+                last_status = disc_status
+                last_err = disc_err
+                break
+            if _is_timeout_error(disc_status, disc_err):
+                last_status = None
+                last_err = f"{api_ver}/models: {disc_err}"
+                break
+            saw_404 = False
+            fatal = False
+            for model in models[:3]:
+                last_model = model
+                status, data, err, _ = _http_json(
+                    f"https://generativelanguage.googleapis.com/{api_ver}/models/{model}:generateContent",
+                    {
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": key,
+                        "User-Agent": "ChessLab/6.0",
+                    },
+                    payload={
+                        "contents": [{"parts": [{"text": "ok"}]}],
+                        "generationConfig": {"maxOutputTokens": 4, "temperature": 0},
+                    },
+                    timeout_sec=timeout_sec,
+                )
+                last_status = status
+                last_err = err or disc_err
+                if status == 200 and isinstance(data, dict):
+                    ok = True
+                    break
+                if status == 404:
+                    saw_404 = True
+                    continue
+                if _is_timeout_error(status, err):
+                    last_err = f"{model} ({api_ver}): {err}"
+                fatal = True
+                break
+            if ok or fatal or not saw_404:
+                break
+        g_results.append({
+            "id": f"k{idx}",
+            "keyFormat": key_format,
+            "ok": ok,
+            "httpStatus": 200 if ok else last_status,
+            "model": last_model,
+            "apiVersion": last_ver,
+            "labelAr": "200" if ok else format_status_label_ar(last_status, last_err),
+            "errorSnippet": "" if ok else redact_secrets(last_err)[:160],
+        })
+
+    # 2. Groq (discover once per run, reuse _call_groq)
+    gr_text, gr_health = _call_groq("ok", config, cooldowns={}, max_tokens=4)
+    gr_res: Dict[str, Any] = {
+        "configured": bool(gr_health.get("configured")),
+        "ok": gr_text is not None or gr_health.get("httpStatus") == 200,
+        "httpStatus": gr_health.get("httpStatus"),
+        "model": gr_health.get("model"),
+        "remainingRequests": gr_health.get("remainingRequests"),
+        "remainingTokens": gr_health.get("remainingTokens"),
+        "quotaSource": gr_health.get("quotaSource") or _LOCAL_QUOTA_LABEL,
+        "labelAr": "200" if (gr_text is not None or gr_health.get("httpStatus") == 200) else format_status_label_ar(gr_health.get("httpStatus"), str(gr_health.get("errorSnippet") or "")),
+        "errorSnippet": "" if (gr_text is not None or gr_health.get("httpStatus") == 200) else redact_secrets(str(gr_health.get("errorSnippet") or ""))[:160],
+    }
+
+    # 3. OpenRouter (test EVERY key k1..kN using single cached /api/v1/models catalog)
+    or_keys = load_openrouter_keys()
+    or_results: List[Dict[str, Any]] = []
+    for idx, api_key in enumerate(or_keys, start=1):
+        rem_credits = _measure_openrouter_credits(api_key, timeout_sec)
+        free_only = bool(rem_credits is not None and rem_credits <= 0.0)
+        models = _discover_openrouter_models(api_key, or_fallback, free_only=free_only, timeout_sec=timeout_sec, ttl_sec=ttl_sec)
+        ok = False
+        last_status: Optional[int] = None
+        last_err = ""
+        last_model = models[0] if models else ""
+        for model in models[:4]:
+            last_model = model
+            status, _, err, _ = _http_json(
+                "https://openrouter.ai/api/v1/chat/completions",
+                {
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                    "User-Agent": "ChessLab/6.0",
+                },
+                payload={
+                    "model": model,
+                    "messages": [{"role": "user", "content": "ok"}],
+                    "temperature": 0.0,
+                    "max_tokens": 4,
+                },
+                timeout_sec=timeout_sec,
+            )
+            last_status = status
+            last_err = err
+            if status == 200:
+                ok = True
+                break
+            if status == 404:
+                continue
+            break
+        or_results.append({
+            "id": f"k{idx}",
+            "ok": ok,
+            "httpStatus": 200 if ok else last_status,
+            "model": last_model,
+            "creditsRemaining": rem_credits,
+            "freeOnlyEnforced": free_only,
+            "labelAr": "200" if ok else format_status_label_ar(last_status, last_err),
+            "errorSnippet": "" if ok else redact_secrets(last_err)[:160],
+        })
+
+    # Also ensure unused fallback args remain deterministic
+    _ = (ua, gr_fallback)
+
+    return {
+        "checkedAtUtc": utc_now_iso(),
+        "gemini": {"configuredCount": len(g_keys), "keys": g_results, "quotaSource": _LOCAL_QUOTA_LABEL},
+        "groq": gr_res,
+        "openrouter": {"configuredCount": len(or_keys), "keys": or_results},
+    }
+
+
+def format_key_check_report_ar(result: Dict[str, Any], github_quota: Optional[Dict[str, Any]] = None) -> str:
+    """Format a secret-free Arabic diagnostic report for Telegram from check_all_ai_keys()."""
+    lines = [
+        "فحص المفاتيح الفعلي — GitHub Actions (ChessLab v6.0)",
+        f"التوقيت (UTC): {result.get('checkedAtUtc') or utc_now_iso()}",
+        "",
+    ]
+
+    gem = result.get("gemini") or {}
+    g_keys = gem.get("keys") or []
+    if not g_keys:
+        lines.append("• Gemini: مفتاح مفقود (GEMINI_API_KEYS / GEMINI_API_KEY)")
+    else:
+        ok_cnt = sum(1 for k in g_keys if k.get("ok"))
+        lines.append(f"• Gemini ({ok_cnt}/{len(g_keys)} يعمل) {_LOCAL_QUOTA_LABEL}:")
+        for k in g_keys:
+            tag = f"{k.get('id')} ({k.get('keyFormat') or 'key'})"
+            if k.get("ok"):
+                lines.append(f"  - {tag}: ✅ 200 ({k.get('model')}, {k.get('apiVersion')})")
+            else:
+                model_info = f" ({k.get('model')}, {k.get('apiVersion')})" if k.get("model") else ""
+                err_info = f" — {k.get('errorSnippet')}" if k.get("errorSnippet") else ""
+                lines.append(f"  - {tag}: ❌ {k.get('labelAr')}{model_info}{err_info}")
+
+    gr = result.get("groq") or {}
+    if not gr.get("configured"):
+        lines.append("• Groq: مفتاح مفقود (GROQ_API_KEY)")
+    else:
+        rem_req = gr.get("remainingRequests")
+        rem_tok = gr.get("remainingTokens")
+        quota_note = (
+            f"المتبقي (ترويسات API): طلبات={rem_req} | توكن={rem_tok}"
+            if (rem_req or rem_tok)
+            else _LOCAL_QUOTA_LABEL
+        )
+        if gr.get("ok"):
+            lines.append(f"• Groq: ✅ 200 ({gr.get('model')}) — {quota_note}")
+        else:
+            err_info = f" — {gr.get('errorSnippet')}" if gr.get("errorSnippet") else ""
+            lines.append(f"• Groq: ❌ {gr.get('labelAr')} ({gr.get('model')}){err_info} | {quota_note}")
+
+    orr = result.get("openrouter") or {}
+    or_keys = orr.get("keys") or []
+    if not or_keys:
+        lines.append("• OpenRouter: مفتاح مفقود (OPENROUTER_API_KEYS / OPENROUTER_API_KEY)")
+    else:
+        lines.append(f"• OpenRouter ({len(or_keys)} مفتاح):")
+        for k in or_keys:
+            bal = k.get("creditsRemaining")
+            bal_note = f"الرصيد المقيس (API): {bal}" if bal is not None else _LOCAL_QUOTA_LABEL
+            free_warn = " ⚠️ رصيد ≤ 0: مقيّد بنماذج :free المجانية فقط" if k.get("freeOnlyEnforced") else ""
+            if k.get("ok"):
+                lines.append(f"  - {k.get('id')}: ✅ 200 ({k.get('model')}) — {bal_note}{free_warn}")
+            else:
+                err_info = f" — {k.get('errorSnippet')}" if k.get("errorSnippet") else ""
+                lines.append(f"  - {k.get('id')}: ❌ {k.get('labelAr')} ({k.get('model')}){err_info} — {bal_note}{free_warn}")
+
+    if isinstance(github_quota, dict) and github_quota.get("configured"):
+        if github_quota.get("httpStatus") == 200:
+            lines.append(
+                f"• GitHub API: ✅ 200 — المتبقي: {github_quota.get('remaining')} / {github_quota.get('limit')}"
+            )
+        else:
+            err_info = f" — {github_quota.get('errorSnippet')}" if github_quota.get("errorSnippet") else ""
+            lines.append(f"• GitHub API: ❌ HTTP {github_quota.get('httpStatus')}{err_info}")
+    else:
+        lines.append("• GitHub API: مفتاح مفقود (GITHUB_TOKEN)")
+
+    return redact_secrets("\n".join(lines))[:3800]
 
 
 def _build_compact_evidence_packet(
