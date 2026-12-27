@@ -386,6 +386,8 @@ def _pick_chesscom_game(
                 "id": gid,
                 "source": "chesscom",
                 "rating": avg_r,
+                "whiteRating": w_r or None,
+                "blackRating": b_r or None,
                 "timeControl": str(g.get("time_class") or "unknown"),
                 "category": "online_real",
                 "pgn": pgn,
@@ -423,18 +425,26 @@ def _pick_lichess_game(
         gid = f"li_{phash[:12]}"
         if _is_seen(seen, phash, gid):
             continue
-        rating = None
+        w_rating = None
+        b_rating = None
         for line in pgn.splitlines():
             if line.startswith('[WhiteElo "'):
                 try:
-                    rating = int(line.split('"')[1])
+                    w_rating = int(line.split('"')[1])
                 except Exception:
-                    rating = None
-                break
+                    w_rating = None
+            elif line.startswith('[BlackElo "'):
+                try:
+                    b_rating = int(line.split('"')[1])
+                except Exception:
+                    b_rating = None
+        rating = (w_rating + b_rating) // 2 if w_rating and b_rating else (w_rating or b_rating or None)
         return {
             "id": gid,
             "source": "lichess",
             "rating": rating,
+            "whiteRating": w_rating,
+            "blackRating": b_rating,
             "timeControl": perf,
             "category": "online_real",
             "pgn": pgn + "\n",
@@ -485,10 +495,20 @@ def _pick_edge_case_game(
     except ImportError:
         pass
 
+    halfmove_clock = None
+    fen_str = case.get("fen")
+    if isinstance(fen_str, str):
+        fparts = fen_str.strip().split()
+        if len(fparts) >= 5 and fparts[4].isdigit():
+            halfmove_clock = int(fparts[4])
+
     return {
         "id": gid,
         "source": "edgeCase",
         "rating": None,
+        "whiteRating": None,
+        "blackRating": None,
+        "halfmoveClock": halfmove_clock,
         "timeControl": "synthetic",
         "category": str(case["category"]),
         "pgn": pgn,
@@ -565,6 +585,8 @@ def _generate_stockfish_game(
         "id": f"sf_{w_elo}v{b_elo}_{phash[:10]}",
         "source": "stockfish",
         "rating": (int(w_elo) + int(b_elo)) // 2,
+        "whiteRating": int(w_elo),
+        "blackRating": int(b_elo),
         "timeControl": "local_engine",
         "category": f"sparring_{w_elo}v{b_elo}",
         "pgn": pgn_text,
