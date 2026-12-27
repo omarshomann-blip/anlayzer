@@ -1,58 +1,57 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت 2.md: تصعيد لتكرار 1 عيب significant في 5 مباريات مختلفة أو أكثر",
-  "commitSha": "f29991c9b870f8db8ae08623781645076b9fc63d",
-  "analyzerHash": "f615099601ca62ec30fa3bcfa15416a31b6f555df81629502d2b8498b9c4e3fd",
-  "lockedCommitSha": "f29991c9b870f8db8ae08623781645076b9fc63d",
-  "lockedAnalyzerHash": "f615099601ca62ec30fa3bcfa15416a31b6f555df81629502d2b8498b9c4e3fd",
-  "lockedAtUtc": "2026-12-27T18:33:42Z",
-  "updateCycle": 5,
+  "status": "RUNNING",
+  "statusReason": "تم فك القفل تلقائياً بعد دفع تحديث حقيقي (analyzerHash: f615099601ca…)",
+  "commitSha": "d8d00be5677a4ce70e460b009f0454cf57a13ea3",
+  "analyzerHash": "af45b63112345708c782eed648de0fc03b33604a3104e0d3e0eb1c183527e3e3",
+  "lockedCommitSha": null,
+  "lockedAnalyzerHash": null,
+  "lockedAtUtc": null,
+  "updateCycle": 4,
   "gamesSinceLastPrompt": {
-    "total": 0,
+    "total": 2,
     "chesscom": 0,
-    "lichess": 0,
+    "lichess": 1,
     "stockfish": 0,
-    "edgeCase": 0
+    "edgeCase": 1
   },
   "totalGamesAllTime": 12,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_1500v1500_e21d40e6ce",
-    "source": "stockfish",
-    "rating": 1500,
-    "whiteRating": 1500,
-    "blackRating": 1500,
-    "ratingBand": "sf_mid",
-    "timeControl": "local_engine",
-    "category": "sparring_1500v1500",
+    "id": "li_3be00dc1f587",
+    "source": "lichess",
+    "rating": 2170,
+    "whiteRating": 2101,
+    "blackRating": 2240,
+    "ratingBand": "high",
+    "timeControl": "classical",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 87,
-    "durationSec": 403.01,
+    "plies": 65,
+    "durationSec": 331.78,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 82.07,
+    "oracleCaps": 95.67,
     "newDefectsCount": 0,
-    "geminiVerdict": "ESCALATE",
+    "geminiVerdict": "PASS",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 15,
+    "significant": 13,
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "2",
-    "promptSeq": 2,
-    "filename": "2.md",
-    "sentAtUtc": "2026-12-27T18:33:42Z",
-    "defectsCount": 5,
-    "reason": "تصعيد لتكرار 1 عيب significant في 5 مباريات مختلفة أو أكثر",
-    "completenessPassed": true
+    "id": "1",
+    "promptSeq": 1,
+    "filename": "1.md",
+    "sentAtUtc": "2026-12-27T16:17:03Z",
+    "defectsCount": 3,
+    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -76,7 +75,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T18:33:22Z"
+      "lastCheckedUtc": "2026-12-27T18:39:40Z"
     },
     "groq": {
       "configured": true,
@@ -93,19 +92,17 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798399376,
+      "resetUtc": 1798400054,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-27T18:22:41Z"
+      "lastCheckedUtc": "2026-12-27T18:23:05Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T18:33:45Z",
-  "lastUpdatedCairo": "2026-12-27 20:33:45 EET",
+  "lastUpdatedUtc": "2026-12-27T18:39:46Z",
+  "lastUpdatedCairo": "2026-12-27 20:39:46 EET",
   "promptSeq": 2,
-  "lastDefectSource": "stockfish",
+  "lastDefectSource": "edgeCase",
   "recentDefectBands": [
-    "edgeCase",
-    "high",
-    "sf_mid"
+    "edgeCase"
   ]
 }
