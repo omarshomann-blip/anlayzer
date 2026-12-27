@@ -1,41 +1,41 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "RUNNING",
-  "statusReason": "تم فك القفل تلقائياً بعد دفع تحديث حقيقي (analyzerHash: f615099601ca…)",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت 2.md: تصعيد لتكرار 1 عيب significant في 5 مباريات مختلفة أو أكثر",
   "commitSha": "f29991c9b870f8db8ae08623781645076b9fc63d",
   "analyzerHash": "f615099601ca62ec30fa3bcfa15416a31b6f555df81629502d2b8498b9c4e3fd",
-  "lockedCommitSha": null,
-  "lockedAnalyzerHash": null,
-  "lockedAtUtc": null,
-  "updateCycle": 4,
+  "lockedCommitSha": "f29991c9b870f8db8ae08623781645076b9fc63d",
+  "lockedAnalyzerHash": "f615099601ca62ec30fa3bcfa15416a31b6f555df81629502d2b8498b9c4e3fd",
+  "lockedAtUtc": "2026-12-27T18:33:42Z",
+  "updateCycle": 5,
   "gamesSinceLastPrompt": {
-    "total": 2,
+    "total": 0,
     "chesscom": 0,
-    "lichess": 1,
+    "lichess": 0,
     "stockfish": 0,
-    "edgeCase": 1
+    "edgeCase": 0
   },
-  "totalGamesAllTime": 11,
+  "totalGamesAllTime": 12,
   "currentGame": null,
   "lastGame": {
-    "id": "li_9d891c6aa0c2",
-    "source": "lichess",
-    "rating": 3244,
-    "whiteRating": 3278,
-    "blackRating": 3210,
-    "ratingBand": "high",
-    "timeControl": "bullet",
-    "category": "online_real",
+    "id": "sf_1500v1500_e21d40e6ce",
+    "source": "stockfish",
+    "rating": 1500,
+    "whiteRating": 1500,
+    "blackRating": 1500,
+    "ratingBand": "sf_mid",
+    "timeControl": "local_engine",
+    "category": "sparring_1500v1500",
     "halfmoveClock": null,
-    "plies": 132,
-    "durationSec": 219.52,
+    "plies": 87,
+    "durationSec": 403.01,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.27,
-    "newDefectsCount": 2,
+    "oracleCaps": 82.07,
+    "newDefectsCount": 0,
     "geminiVerdict": "ESCALATE",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
@@ -46,12 +46,13 @@
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "1",
-    "promptSeq": 1,
-    "filename": "1.md",
-    "sentAtUtc": "2026-12-27T16:17:03Z",
-    "defectsCount": 3,
-    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
+    "id": "2",
+    "promptSeq": 2,
+    "filename": "2.md",
+    "sentAtUtc": "2026-12-27T18:33:42Z",
+    "defectsCount": 5,
+    "reason": "تصعيد لتكرار 1 عيب significant في 5 مباريات مختلفة أو أكثر",
+    "completenessPassed": true
   },
   "apiHealth": {
     "gemini": {
@@ -66,6 +67,8 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -73,7 +76,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T18:26:41Z"
+      "lastCheckedUtc": "2026-12-27T18:33:22Z"
     },
     "groq": {
       "configured": true,
@@ -96,12 +99,13 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T18:26:49Z",
-  "lastUpdatedCairo": "2026-12-27 20:26:49 EET",
-  "promptSeq": 1,
-  "lastDefectSource": "lichess",
+  "lastUpdatedUtc": "2026-12-27T18:33:45Z",
+  "lastUpdatedCairo": "2026-12-27 20:33:45 EET",
+  "promptSeq": 2,
+  "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "edgeCase",
-    "high"
+    "high",
+    "sf_mid"
   ]
 }
