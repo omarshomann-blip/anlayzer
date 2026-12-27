@@ -376,7 +376,8 @@
       "distinctGameIds": [
         "li_43a46d0a7aa0",
         "sf_500v2200_04b0bc03a4",
-        "sf_1100v1100_d52c58d285"
+        "sf_1100v1100_d52c58d285",
+        "sf_700v700_e52a379e02"
       ],
       "occurrenceCount": 7,
       "affectedFiles": [
@@ -550,7 +551,7 @@
       "rootCauseHypothesis": "اختلاف تصنيف النقلة Bb4 عند ply 72: المحلل أعطى inaccuracy بينما Oracle العميق أعطى excellent (أفضل نقلة: Bd4).",
       "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-26T13:09:28Z",
-      "lastSeenUtc": "2026-12-27T19:01:35Z",
+      "lastSeenUtc": "2026-12-27T19:07:28Z",
       "sentGameCount": 3,
       "firstEvidence": {
         "gameId": "li_43a46d0a7aa0",
