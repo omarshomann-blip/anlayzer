@@ -353,14 +353,50 @@ def audit_arabic_text_and_numbers(
     return defects
 
 
+def _extract_meta_fields(game_meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(game_meta, dict):
+        return {}
+    keys = (
+        "source",
+        "rating",
+        "whiteRating",
+        "blackRating",
+        "timeControl",
+        "category",
+        "halfmoveClock",
+        "ratingBand",
+    )
+    return {k: game_meta.get(k) for k in keys if game_meta.get(k) is not None}
+
+
+def _first_present(obj: Dict[str, Any], *keys: str) -> Any:
+    for k in keys:
+        val = obj.get(k)
+        if val is not None:
+            return val
+    return None
+
+
+def _to_float_or_none(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else None
+    except (TypeError, ValueError):
+        return None
+
+
 def compare_analyzer_with_oracle(
     analyzer_moves: Sequence[Dict[str, Any]],
     oracle_moves: Sequence[Dict[str, Any]],
     game_id: str,
+    game_meta: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Compare real analyzer move classifications/best moves against deterministic Oracle."""
     defects: List[Dict[str, Any]] = []
     oracle_by_ply = {int(m["ply"]): m for m in oracle_moves if m.get("ply") is not None}
+    meta_fields = _extract_meta_fields(game_meta)
 
     for mv in analyzer_moves:
         ply = mv.get("ply")
@@ -369,45 +405,99 @@ def compare_analyzer_with_oracle(
         om = oracle_by_ply[int(ply)]
         a_cls = str(mv.get("classification") or "")
         o_cls = str(om.get("classification") or "")
+        san = str(om.get("san") or mv.get("san") or "").strip()
+        best_san = str(om.get("bestSan") or "").strip()
+        a_best_san = mv.get("bestMoveSan")
+        a_wl = _to_float_or_none(mv.get("winLoss"))
+        o_wl = _to_float_or_none(om.get("winLoss"))
+        a_cp = _to_float_or_none(mv.get("cpLoss"))
+        o_cp = _to_float_or_none(om.get("cpLossCapped"))
+        a_wl_pct = a_wl if a_wl is not None else 0.0
+        o_wl_pct = (o_wl * 100.0) if (o_wl is not None and o_wl <= 1.0) else (o_wl if o_wl is not None else 0.0)
+
+        a_eval_before = _first_present(mv, "evalBefore", "cpBeforeWhite", "bestCpMover", "bestScoreCpWhite")
+        a_eval_after = _first_present(mv, "evalAfter", "cpAfterWhite", "playedCpMover", "playedMoveScoreCpWhite")
+        a_depth = _first_present(mv, "depth", "depthBefore", "pass2Depth", "pass1Depth")
+        a_depth_after = _first_present(mv, "depthAfter")
+        a_mate_in = _first_present(mv, "mateMoves", "mateIn", "mateBeforeWhite")
+        o_eval_before = _first_present(om, "evalBefore", "cpBeforeCapped")
+        o_eval_after = _first_present(om, "evalAfter", "cpAfterCapped")
+        o_depth = _first_present(om, "depth")
+        o_mate_in = _first_present(om, "mateIn")
+
         if _is_severity_gap(a_cls, o_cls) and not om.get("horizonProtected"):
             sev = "significant"
-            if (o_cls in ("blunder", "miss") and a_cls in ("best", "excellent", "brilliant", "great")) or (
-                a_cls in ("blunder", "miss") and o_cls in ("best", "excellent", "brilliant", "great")
-            ):
-                sev = "significant"
+            # Separate fingerprints so fundamentally different root causes never collide
+            if san and best_san and san == best_san and o_cls in ("best", "excellent", "brilliant", "great"):
+                fp = f"oracle_best_move_penalized:{a_cls}_vs_{o_cls}"
+                divergence_type = "best_move_penalized"
+                hyp = (
+                    f"النقلة {san} عند ply {ply} مطابقة لأفضل نقلة محرك (oracleBestSan={best_san}، "
+                    f"oracleWinLoss={round(o_wl_pct, 2)}%) لكن المحلل أعطاها {a_cls} "
+                    f"({round(a_wl_pct, 2)}% / {a_cp if a_cp is not None else 'n/a'}cp، bestMoveSan={a_best_san or 'n/a'})."
+                )
+            elif san and best_san and san == best_san and o_cls in ("blunder", "mistake", "inaccuracy"):
+                fp = f"oracle_best_move_flagged:{a_cls}_vs_{o_cls}"
+                divergence_type = "oracle_best_move_flagged"
+                hyp = (
+                    f"النقلة {san} عند ply {ply} مطابقة لـ oracleBestSan={best_san} لكن المرجع أعطاها {o_cls} "
+                    f"مقابل {a_cls} من المحلل — راجع أولوية is_best في oracle_verifier.py أولاً."
+                )
+            elif abs(a_wl_pct - o_wl_pct) >= 7.0 or (a_cp is not None and o_cp is not None and abs(a_cp - o_cp) >= 90.0):
+                fp = f"oracle_eval_gap:{a_cls}_vs_{o_cls}"
+                divergence_type = "eval_depth_gap"
+                hyp = (
+                    f"تباين تقييم/عمق بين المحلل والمرجع للنقلة {san} عند ply {ply}: "
+                    f"المحلل ({a_cls}, {round(a_wl_pct, 2)}% / {a_cp if a_cp is not None else 'n/a'}cp, depth={a_depth}) "
+                    f"مقابل المرجع ({o_cls}, {round(o_wl_pct, 2)}% / {o_cp if o_cp is not None else 'n/a'}cp, "
+                    f"depth={o_depth}, أفضل نقلة: {best_san})."
+                )
+            else:
+                fp = f"oracle_cls_gap:{a_cls}_vs_{o_cls}"
+                divergence_type = "classification_threshold_gap"
+                hyp = (
+                    f"اختلاف تصنيف النقلة {san} عند ply {ply}: المحلل أعطى {a_cls} "
+                    f"بينما Oracle العميق أعطى {o_cls} (أفضل نقلة: {best_san})."
+                )
+
+            evidence: Dict[str, Any] = {
+                "gameId": game_id,
+                **meta_fields,
+                "ply": int(ply),
+                "fen": om.get("fenBefore"),
+                "san": san or om.get("san"),
+                "field": "classification",
+                "actual": a_cls,
+                "expected": o_cls,
+                "divergenceType": divergence_type,
+                "oracleWinLoss": om.get("winLoss"),
+                "oracleCpLossCapped": om.get("cpLossCapped"),
+                "oracleEvalBefore": o_eval_before,
+                "oracleEvalAfter": o_eval_after,
+                "oracleDepth": o_depth,
+                "oracleMateEvent": om.get("mateEvent"),
+                "oracleMateIn": o_mate_in,
+                "oracleHorizonProtected": bool(om.get("horizonProtected")),
+                "oracleBestSan": om.get("bestSan"),
+                "oraclePv": om.get("pvSan", [])[:5],
+                "analyzerEvalBefore": a_eval_before,
+                "analyzerEvalAfter": a_eval_after,
+                "analyzerDepth": a_depth,
+                "analyzerDepthAfter": a_depth_after,
+                "analyzerBestSan": a_best_san,
+                "analyzerWinLoss": mv.get("winLoss"),
+                "analyzerCpLoss": mv.get("cpLoss"),
+                "analyzerMateEvent": mv.get("mateEvent"),
+                "analyzerMateIn": a_mate_in,
+                "analyzerReasonAr": mv.get("classificationReasonAr"),
+            }
             defects.append({
-                "fingerprint": f"oracle_cls_gap:{a_cls}_vs_{o_cls}",
+                "fingerprint": fp,
                 "severity": sev,
                 "category": "classification_mismatch",
                 "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
-                "evidence": {
-                    "gameId": game_id,
-                    "ply": int(ply),
-                    "fen": om.get("fenBefore"),
-                    "san": om.get("san"),
-                    "field": "classification",
-                    "actual": a_cls,
-                    "expected": o_cls,
-                    "oracleWinLoss": om.get("winLoss"),
-                    "oracleCpLossCapped": om.get("cpLossCapped"),
-                    "oracleMateEvent": om.get("mateEvent"),
-                    "oracleMateIn": om.get("mateIn"),
-                    "oracleHorizonProtected": bool(om.get("horizonProtected")),
-                    "oracleBestSan": om.get("bestSan"),
-                    "oraclePv": om.get("pvSan", [])[:5],
-                    "analyzerEvalBefore": mv.get("evalBefore"),
-                    "analyzerEvalAfter": mv.get("evalAfter"),
-                    "analyzerDepth": mv.get("depth"),
-                    "analyzerWinLoss": mv.get("winLoss"),
-                    "analyzerCpLoss": mv.get("cpLoss"),
-                    "analyzerMateEvent": mv.get("mateEvent"),
-                    "analyzerMateIn": mv.get("mateMoves"),
-                    "analyzerReasonAr": mv.get("classificationReasonAr"),
-                },
-                "rootCauseHypothesis": (
-                    f"اختلاف حاد في تصنيف النقلة {om.get('san')} عند ply {ply}: "
-                    f"المحلل أعطى {a_cls} بينما Oracle العميق أعطى {o_cls} (أفضل نقلة: {om.get('bestSan')})."
-                ),
+                "evidence": evidence,
+                "rootCauseHypothesis": hyp,
             })
 
         # Missed mate vs no mateEvent reported
@@ -419,14 +509,18 @@ def compare_analyzer_with_oracle(
                 "affectedFiles": ["scripts/analyze_pgn.py"],
                 "evidence": {
                     "gameId": game_id,
+                    **meta_fields,
                     "ply": int(ply),
                     "fen": om.get("fenBefore"),
-                    "san": om.get("san"),
+                    "san": san or om.get("san"),
                     "field": "mateEvent",
                     "actual": None,
                     "expected": "allowed_mate",
+                    "oracleDepth": o_depth,
+                    "oracleMateIn": o_mate_in,
+                    "analyzerDepth": a_depth,
                 },
-                "rootCauseHypothesis": "المحلل لم يرصد السماح بكش مات قسري رصده Oracle العميق.",
+                "rootCauseHypothesis": f"المحلل لم يرصد السماح بكش مات قسري للنقلة {san or om.get('san')} عند ply {ply} رصده Oracle العميق.",
             })
 
     return defects
@@ -437,6 +531,7 @@ def verify_game_with_oracle(
     game_id: str,
     analyzer_result: Optional[Dict[str, Any]],
     config: Dict[str, Any],
+    game_meta: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """Run two-pass deterministic Stockfish verification + numeric/Arabic audit.
 
@@ -624,6 +719,9 @@ def verify_game_with_oracle(
             )
 
             horizon_protected = False
+            oracle_depth_used = sweep_depth
+            eff_b_cp, eff_b_mate = b_cp, b_mate
+            eff_a_cp, eff_a_mate = a_cp, a_mate
             if is_critical and not board.is_game_over(claim_draw=True):
                 prev_board = chess.Board(fen_b)
                 d_info = engine.analyse(
@@ -634,6 +732,8 @@ def verify_game_with_oracle(
                 d_lines = d_info if isinstance(d_info, list) else [d_info]
                 if d_lines and d_lines[0].get("score"):
                     db_cp, db_mate = _score_to_cp_mate(d_lines[0]["score"], pov_white=mover_white)
+                    eff_b_cp, eff_b_mate = db_cp, db_mate
+                    oracle_depth_used = int(d_lines[0].get("depth") or deep_depth)
                     if d_lines[0].get("pv"):
                         best_uci = d_lines[0]["pv"][0].uci()
                         best_san = prev_board.san(d_lines[0]["pv"][0])
@@ -651,6 +751,7 @@ def verify_game_with_oracle(
                         if da_top and da_top.get("score")
                         else (a_cp, a_mate)
                     )
+                    eff_a_cp, eff_a_mate = da_cp, da_mate
                     deep_deltas = compute_safe_delta(
                         db_cp, db_mate, da_cp, da_mate, mate_cap=mate_cap, scale=win_scale
                     )
@@ -666,6 +767,14 @@ def verify_game_with_oracle(
                         thresholds=thresholds,
                     )
 
+            # Zero out non-mate residual search noise when played move == #1 engine move
+            if is_best and deltas.get("mateEvent") is None:
+                deltas = {
+                    **deltas,
+                    "winLoss": 0.0,
+                    "cpLossCapped": 0.0,
+                }
+
             oracle_moves.append({
                 "ply": ply,
                 "fenBefore": fen_b,
@@ -679,14 +788,22 @@ def verify_game_with_oracle(
                 "isCritical": is_critical,
                 "isForced": is_forced,
                 "horizonProtected": horizon_protected,
-                "mateIn": a_mate if (a_mate is not None and a_mate != 0) else b_mate,
+                "depth": oracle_depth_used,
+                "evalBefore": round(eff_b_cp, 1) if eff_b_cp is not None else deltas.get("cpBeforeCapped"),
+                "evalAfter": round(eff_a_cp, 1) if eff_a_cp is not None else deltas.get("cpAfterCapped"),
+                "mateIn": eff_a_mate if (eff_a_mate is not None and eff_a_mate != 0) else eff_b_mate,
                 **deltas,
             })
 
         # Also validate game result / winner sanity
         if analyzer_result and oracle_moves:
             defects.extend(
-                compare_analyzer_with_oracle(analyzer_result.get("moves") or [], oracle_moves, game_id)
+                compare_analyzer_with_oracle(
+                    analyzer_result.get("moves") or [],
+                    oracle_moves,
+                    game_id,
+                    game_meta=game_meta,
+                )
             )
     finally:
         if engine is not None:
