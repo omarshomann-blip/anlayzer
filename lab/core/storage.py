@@ -35,11 +35,17 @@ _SECRET_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{12,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),
+    re.compile(r"AQ\.[0-9A-Za-z\-_]{16,}"),
     re.compile(r"gsk_[A-Za-z0-9]{16,}"),
     re.compile(r"sk-or-v1-[A-Za-z0-9]{16,}"),
     re.compile(r"sk-[A-Za-z0-9\-_]{20,}"),
     re.compile(r"\b\d{8,12}:[A-Za-z0-9_\-]{30,}\b"),
 )
+
+
+def get_numbered_prompt_path(prompt_seq: int) -> Path:
+    """Return sequential numeric prompt path (`lab/prompts/1.md`, `2.md`, ...)."""
+    return PROMPTS_DIR / f"{max(1, int(prompt_seq))}.md"
 
 REQUIRED_STATE_KEYS = (
     "schemaVersion",
@@ -77,8 +83,10 @@ def redact_secrets(text: str, extra_secrets: Optional[Iterable[str]] = None) -> 
         "TELEGRAM_BOT_TOKEN",
         "GEMINI_API_KEY",
         "GEMINI_API_KEYS",
+        *(f"GEMINI_API_KEY_{i}" for i in range(1, 10)),
         "GROQ_API_KEY",
         "OPENROUTER_API_KEY",
+        "OPENROUTER_API_KEYS",
         "GH_PAT",
         "GITHUB_TOKEN",
         "CLOUDFLARE_API_TOKEN",
@@ -584,6 +592,10 @@ def _merge_state_file_with_remote(
         merged["totalGamesAllTime"] = max(
             int(remote_obj.get("totalGamesAllTime") or 0),
             int(local_obj.get("totalGamesAllTime") or 0),
+        )
+        merged["promptSeq"] = max(
+            int(remote_obj.get("promptSeq") or 0),
+            int(local_obj.get("promptSeq") or 0),
         )
         r_gsp = remote_obj.get("gamesSinceLastPrompt") if isinstance(remote_obj.get("gamesSinceLastPrompt"), dict) else {}
         l_gsp = local_obj.get("gamesSinceLastPrompt") if isinstance(local_obj.get("gamesSinceLastPrompt"), dict) else {}
