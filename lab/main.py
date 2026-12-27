@@ -56,15 +56,20 @@ from .core.storage import (
 )
 
 
-def _state_commit_paths(include_prompt: bool = False) -> List[str]:
+def _state_commit_paths(include_prompt: bool = False, numbered_prompt_path: str | None = None) -> List[str]:
     paths = [
         "lab/state/control.json",
         "lab/state/state.json",
         "lab/state/defects.json",
         "lab/state/seen_hashes.json",
     ]
-    if include_prompt and LATEST_PROMPT_PATH.is_file():
-        paths.append("lab/prompts/latest_prompt.md")
+    if include_prompt:
+        if numbered_prompt_path:
+            p = os.path.relpath(numbered_prompt_path, REPO_ROOT)
+            if p not in paths:
+                paths.append(p)
+        if LATEST_PROMPT_PATH.is_file():
+            paths.append("lab/prompts/latest_prompt.md")
     return paths
 
 
@@ -139,17 +144,28 @@ def main() -> int:
     # Step 3: Manual prompt request works from any status
     if control.get("forcePromptRequested") or control.get("command") == "generate_prompt":
         _, reason, selected = evaluate_escalation(defects, config, force_prompt=True)
-        res = emit_prompt_and_lock(state, defects, selected, reason, cur_sha, cur_hash, send_telegram=True)
+        res = emit_prompt_and_lock(
+            state,
+            defects,
+            selected,
+            reason,
+            cur_sha,
+            cur_hash,
+            send_telegram=True,
+            config=config,
+            cooldowns={},
+            last_game_meta=state.get("lastGame"),
+        )
         reset_control()
         save_defects(defects)
         save_state(state, tz_name=tz_name)
         ok, msg = commit_and_push(
-            _state_commit_paths(include_prompt=True),
-            f"chore(chesslab): emit manual prompt {res['promptId']} (rev 600)",
+            _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
+            f"chore(chesslab): emit manual prompt {res['filename']} (rev 600)",
             branch,
             max_retries,
         )
-        print(f"Manual prompt {res['promptId']} emitted: tg={res['telegramOk']} push_ok={ok} {msg}")
+        print(f"Manual prompt {res['filename']} emitted: tg={res['telegramOk']} push_ok={ok} {msg}")
         return 0 if ok else 1
 
     # Step 4: Resume command (with strict SHA-256 analyzerHash gate if locked)
@@ -223,13 +239,24 @@ def main() -> int:
                 return 0
             if control.get("forcePromptRequested") or control.get("command") == "generate_prompt":
                 _, reason, selected = evaluate_escalation(defects, config, force_prompt=True)
-                res = emit_prompt_and_lock(state, defects, selected, reason, cur_sha, cur_hash, send_telegram=True)
+                res = emit_prompt_and_lock(
+                    state,
+                    defects,
+                    selected,
+                    reason,
+                    cur_sha,
+                    cur_hash,
+                    send_telegram=True,
+                    config=config,
+                    cooldowns=gemini_cooldowns,
+                    last_game_meta=state.get("lastGame"),
+                )
                 reset_control()
                 save_defects(defects)
                 save_state(state, tz_name=tz_name)
                 commit_and_push(
-                    _state_commit_paths(include_prompt=True),
-                    f"chore(chesslab): manual prompt {res['promptId']} (rev 600)",
+                    _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
+                    f"chore(chesslab): manual prompt {res['filename']} (rev 600)",
                     branch,
                     max_retries,
                 )
@@ -246,8 +273,11 @@ def main() -> int:
                 "id": game_id,
                 "source": source,
                 "rating": game_meta.get("rating"),
+                "whiteRating": game_meta.get("whiteRating"),
+                "blackRating": game_meta.get("blackRating"),
                 "timeControl": game_meta.get("timeControl"),
                 "category": game_meta.get("category"),
+                "halfmoveClock": game_meta.get("halfmoveClock"),
             }
             save_state(state, tz_name=tz_name)
 
@@ -287,8 +317,11 @@ def main() -> int:
                 "id": game_id,
                 "source": source,
                 "rating": game_meta.get("rating"),
+                "whiteRating": game_meta.get("whiteRating"),
+                "blackRating": game_meta.get("blackRating"),
                 "timeControl": game_meta.get("timeControl"),
                 "category": game_meta.get("category"),
+                "halfmoveClock": game_meta.get("halfmoveClock"),
                 "plies": (analyzer_result or {}).get("plies"),
                 "durationSec": duration_sec,
                 "analyzerCaps": {
@@ -314,17 +347,26 @@ def main() -> int:
             should_escalate, esc_reason, esc_defects = evaluate_escalation(defects, config, force_prompt=False)
             if should_escalate:
                 p_res = emit_prompt_and_lock(
-                    state, defects, esc_defects, esc_reason, cur_sha, cur_hash, send_telegram=True
+                    state,
+                    defects,
+                    esc_defects,
+                    esc_reason,
+                    cur_sha,
+                    cur_hash,
+                    send_telegram=True,
+                    config=config,
+                    cooldowns=gemini_cooldowns,
+                    last_game_meta=state.get("lastGame"),
                 )
                 save_defects(defects)
                 save_state(state, tz_name=tz_name)
                 ok, msg = commit_and_push(
-                    _state_commit_paths(include_prompt=True),
-                    f"chore(chesslab): game {game_id} escalated -> {p_res['promptId']} (rev 600)",
+                    _state_commit_paths(include_prompt=True, numbered_prompt_path=p_res["path"]),
+                    f"chore(chesslab): game {game_id} escalated -> {p_res['filename']} (rev 600)",
                     branch,
                     max_retries,
                 )
-                print(f"Escalated {p_res['promptId']}: tg={p_res['telegramOk']} push_ok={ok} {msg}")
+                print(f"Escalated {p_res['filename']}: tg={p_res['telegramOk']} push_ok={ok} {msg}")
                 return 0 if ok else 1
 
             ok, msg = commit_and_push(
