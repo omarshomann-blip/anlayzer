@@ -1,14 +1,14 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "PAUSED_MANUAL",
-  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
-  "commitSha": "97bb21af89d1d352084475e92cc5ba5ff38c3e7c",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت 1.md: تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر",
+  "commitSha": "341a83cc8bdf3615e5e004967ce081fa096e2b66",
   "analyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedCommitSha": "368c6f51819050f230b6cbdbd2503f7cd0b31e4a",
+  "lockedCommitSha": "341a83cc8bdf3615e5e004967ce081fa096e2b66",
   "lockedAnalyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedAtUtc": "2026-12-26T15:44:30Z",
-  "updateCycle": 3,
+  "lockedAtUtc": "2026-12-27T16:17:03Z",
+  "updateCycle": 4,
   "gamesSinceLastPrompt": {
     "total": 0,
     "chesscom": 0,
@@ -16,36 +16,41 @@
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 8,
+  "totalGamesAllTime": 9,
   "currentGame": null,
   "lastGame": {
-    "id": "li_8e014a8d69a7",
-    "source": "lichess",
-    "rating": 1500,
-    "timeControl": "classical",
+    "id": "cc_188296699275",
+    "source": "chesscom",
+    "rating": 2764,
+    "whiteRating": 2842,
+    "blackRating": 2686,
+    "timeControl": "blitz",
     "category": "online_real",
-    "plies": 120,
-    "durationSec": 386.78,
+    "halfmoveClock": null,
+    "plies": 89,
+    "durationSec": 588.83,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 96.3,
+    "oracleCaps": 86.23,
     "newDefectsCount": 1,
     "geminiVerdict": "UNAVAILABLE(timeout)",
-    "groqVerdict": "UNAVAILABLE(404)",
-    "openrouterVerdict": "UNAVAILABLE(404)"
+    "groqVerdict": "OK",
+    "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 11,
+    "significant": 12,
     "minor": 0
   },
   "lastPromptSent": {
-    "id": "P-003-20261226",
-    "sentAtUtc": "2026-12-26T15:44:30Z",
-    "defectsCount": 6,
-    "reason": "تصعيد لتكرار 4 عيب significant في مباراتين مختلفتين أو أكثر"
+    "id": "1",
+    "promptSeq": 1,
+    "filename": "1.md",
+    "sentAtUtc": "2026-12-27T16:17:03Z",
+    "defectsCount": 3,
+    "reason": "تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر"
   },
   "apiHealth": {
     "gemini": {
@@ -54,77 +59,96 @@
       "keys": [
         {
           "id": "k1",
+          "keyFormat": "AQ",
           "httpStatus": null,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "The read operation timed out"
+          "labelAr": "مهلة منتهية",
+          "reason": "gemini-flash-latest (v1beta): The read operation timed out"
         },
         {
           "id": "k2",
-          "httpStatus": null,
+          "keyFormat": "AQ",
+          "httpStatus": 503,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "The read operation timed out"
+          "labelAr": "HTTP 503",
+          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
         },
         {
           "id": "k3",
+          "keyFormat": "AQ",
           "httpStatus": 503,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "labelAr": "HTTP 503",
+          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
         },
         {
           "id": "k4",
+          "keyFormat": "AQ",
           "httpStatus": 503,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "labelAr": "HTTP 503",
+          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
         },
         {
           "id": "k5",
+          "keyFormat": "AQ",
           "httpStatus": 503,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "{\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Sp"
+          "labelAr": "HTTP 503",
+          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
         },
         {
           "id": "k6",
-          "httpStatus": null,
+          "keyFormat": "AQ",
+          "httpStatus": 503,
+          "model": "gemini-flash-latest",
+          "apiVersion": "v1beta",
           "status": "error",
-          "reason": "The read operation timed out"
+          "labelAr": "HTTP 503",
+          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
         }
       ],
-      "quotaSource": "تتبع محلي — لا يعرض API رصيداً مباشراً",
-      "lastCheckedUtc": "2026-12-26T15:43:08Z",
-      "unavailableReason": "timeout"
+      "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
+      "lastCheckedUtc": "2026-12-27T16:16:31Z",
+      "unavailableReason": "timeout",
+      "errorSnippet": "gemini-flash-latest (v1beta): The read operation timed out"
     },
     "groq": {
       "configured": true,
-      "httpStatus": 404,
-      "model": "llama-3.1-8b-instant",
-      "remainingRequests": null,
-      "remainingTokens": null,
-      "quotaSource": "تتبع محلي",
-      "errorSnippet": "{\"error\":{\"message\":\"The model `llama-3.1-8b-instant` does not exist or you do not have access to it",
-      "lastCheckedUtc": "2026-12-26T15:43:07Z",
-      "unavailableReason": "404"
+      "httpStatus": 200,
+      "model": "openai/gpt-oss-20b",
+      "remainingRequests": "99",
+      "remainingTokens": "6739",
+      "quotaSource": "ترويسات API المباشرة",
+      "lastCheckedUtc": "2026-12-27T16:17:03Z"
     },
     "openrouter": {
       "configured": true,
-      "httpStatus": 404,
-      "model": "google/gemma-3-27b-it:free",
-      "creditsRemaining": null,
-      "quotaSource": "تتبع محلي",
-      "errorSnippet": "{\"error\":{\"message\":\"This model is unavailable for free. The paid version is available now - use thi",
-      "lastCheckedUtc": "2026-12-26T15:43:08Z",
-      "unavailableReason": "404"
+      "skipped": true,
+      "quotaSource": "احتياطي أخير (لم يُحتج إليه)"
     },
     "github": {
       "configured": true,
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798303081,
+      "resetUtc": 1798391234,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-26T15:38:00Z"
+      "lastCheckedUtc": "2026-12-27T16:07:14Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-26T15:57:42Z",
-  "lastUpdatedCairo": "2026-12-26 17:57:42 EET"
+  "lastUpdatedUtc": "2026-12-27T16:17:05Z",
+  "lastUpdatedCairo": "2026-12-27 18:17:05 EET",
+  "promptSeq": 1
 }
