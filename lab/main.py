@@ -137,13 +137,19 @@ def main() -> int:
         state["currentGame"] = None
         reset_control()
         save_state(state, tz_name=tz_name)
-        ok, msg = commit_and_push(_state_commit_paths(), "chore(chesslab): pause manually (rev 600)", branch, max_retries)
+        ok, msg = commit_and_push(
+            _state_commit_paths(),
+            "chore(chesslab): pause manually (rev 600)",
+            branch,
+            min(2, max_retries),
+            git_timeout=25,
+        )
         print(f"Paused cleanly: push_ok={ok} {msg}")
         return 0 if ok else 1
 
     # Step 3: Manual prompt request works from any status
     if control.get("forcePromptRequested") or control.get("command") == "generate_prompt":
-        _, reason, selected = evaluate_escalation(defects, config, force_prompt=True)
+        _, reason, selected = evaluate_escalation(defects, config, force_prompt=True, analyzer_hash=cur_hash)
         res = emit_prompt_and_lock(
             state,
             defects,
@@ -163,7 +169,8 @@ def main() -> int:
             _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
             f"chore(chesslab): emit manual prompt {res['filename']} (rev 600)",
             branch,
-            max_retries,
+            min(2, max_retries),
+            git_timeout=25,
         )
         print(f"Manual prompt {res['filename']} emitted: tg={res['telegramOk']} push_ok={ok} {msg}")
         return 0 if ok else 1
@@ -235,10 +242,16 @@ def main() -> int:
                 state["currentGame"] = None
                 reset_control()
                 save_state(state, tz_name=tz_name)
-                commit_and_push(_state_commit_paths(), "chore(chesslab): pause cleanly (rev 600)", branch, max_retries)
+                commit_and_push(
+                    _state_commit_paths(),
+                    "chore(chesslab): pause cleanly (rev 600)",
+                    branch,
+                    min(2, max_retries),
+                    git_timeout=25,
+                )
                 return 0
             if control.get("forcePromptRequested") or control.get("command") == "generate_prompt":
-                _, reason, selected = evaluate_escalation(defects, config, force_prompt=True)
+                _, reason, selected = evaluate_escalation(defects, config, force_prompt=True, analyzer_hash=cur_hash)
                 res = emit_prompt_and_lock(
                     state,
                     defects,
@@ -258,7 +271,8 @@ def main() -> int:
                     _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
                     f"chore(chesslab): manual prompt {res['filename']} (rev 600)",
                     branch,
-                    max_retries,
+                    min(2, max_retries),
+                    git_timeout=25,
                 )
                 return 0
 
@@ -311,9 +325,21 @@ def main() -> int:
             )
             duration_sec = round(time.monotonic() - t0, 2)
 
-            # Step 9: Merge defects, update rotation memory (safe defaults only), seen_hashes & state
-            all_defects = det_defects + (review.get("aiDefects") or [])
-            new_defects_added = merge_defects(defects, all_defects, game_id, game_meta=game_meta)
+            # Step 9: Merge defects (AI restricted strictly to minor semantic notes), update rotation memory, seen_hashes & state
+            _forbidden_ai_cats = {"classification_mismatch", "tactical_mate_error", "logic_error"}
+            ai_minor_only = [
+                d for d in (review.get("aiDefects") or [])
+                if str(d.get("severity") or "").lower() == "minor"
+                and str(d.get("category") or "").lower() not in _forbidden_ai_cats
+            ]
+            all_defects = det_defects + ai_minor_only
+            new_defects_added = merge_defects(
+                defects,
+                all_defects,
+                game_id,
+                game_meta=game_meta,
+                analyzer_hash=cur_hash,
+            )
             record_seen_game(seen, str(game_meta.get("pgnHash") or ""), game_id, limit=seen_limit)
 
             if all_defects:
@@ -366,7 +392,9 @@ def main() -> int:
             games_this_run += 1
 
             # Step 10: Check escalation -> emit prompt + lock WAITING_FOR_UPDATE (allowed event #1)
-            should_escalate, esc_reason, esc_defects = evaluate_escalation(defects, config, force_prompt=False)
+            should_escalate, esc_reason, esc_defects = evaluate_escalation(
+                defects, config, force_prompt=False, analyzer_hash=cur_hash
+            )
             if should_escalate:
                 p_res = emit_prompt_and_lock(
                     state,
@@ -386,7 +414,8 @@ def main() -> int:
                     _state_commit_paths(include_prompt=True, numbered_prompt_path=p_res["path"]),
                     f"chore(chesslab): game {game_id} escalated -> {p_res['filename']} (rev 600)",
                     branch,
-                    max_retries,
+                    min(2, max_retries),
+                    git_timeout=25,
                 )
                 print(f"Escalated {p_res['filename']}: tg={p_res['telegramOk']} push_ok={ok} {msg}")
                 return 0 if ok else 1
