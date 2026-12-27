@@ -75,12 +75,23 @@ def compute_safe_delta(
     cp_loss = max(0.0, min(2.0 * float(mate_cap), eff_before - eff_after))
 
     mate_event: Optional[str] = None
-    if before_mate is not None and before_mate > 0 and (after_mate is None or after_mate <= 0):
-        mate_event = "missed_mate"
+    if before_mate is not None and before_mate > 0:
+        if after_mate is not None and after_mate < 0:
+            mate_event = "allowed_mate"
+        elif after_mate is None:
+            if wa <= 0.65:
+                mate_event = "missed_mate"
+            elif win_loss >= 0.07 or cp_loss >= 150.0 or wa < 0.90:
+                mate_event = "lost_mate_to_position"
+            else:
+                # Horizon-shifted forced mate in a still-crushing winning position (e.g. D-7A5D4AB2)
+                mate_event = "slower_mate"
+        elif after_mate == 0:
+            mate_event = None
+        elif after_mate > before_mate:
+            mate_event = "delayed_mate"
     elif (before_mate is None or before_mate >= 0) and after_mate is not None and after_mate < 0:
         mate_event = "allowed_mate"
-    elif before_mate is not None and before_mate > 0 and after_mate is not None and after_mate > before_mate:
-        mate_event = "delayed_mate"
 
     return {
         "winBefore": round(wb, 4),
@@ -107,15 +118,6 @@ def classify_from_win_loss(
         return "book"
     if is_forced:
         return "forced"
-    if is_legal_draw_hold and mate_event is None:
-        return "best" if is_best else "good"
-    if mate_event == "allowed_mate":
-        return "blunder"
-    if mate_event == "missed_mate":
-        return "miss"
-    if is_best:
-        return "best"
-
     t = thresholds or {}
     best_max = float(t.get("bestMaxWinLoss", 0.015))
     exc_max = float(t.get("excellentMaxWinLoss", 0.035))
@@ -123,8 +125,19 @@ def classify_from_win_loss(
     inacc_max = float(t.get("inaccuracyMaxWinLoss", 0.13))
     mist_max = float(t.get("mistakeMaxWinLoss", 0.22))
 
-    if win_loss <= best_max:
+    # Only honor legal draw holds when Win% loss is actually small; never mask a blunder (e.g. D-971D546A / edge_fifty_move_rule: 36.8%/512cp)
+    if is_legal_draw_hold and mate_event is None and win_loss <= good_max:
+        return "best" if is_best else "good"
+    # D-45E46FBC fix: the #1 engine move (e.g. Kxa7 == oracleBestSan) is NEVER a blunder/miss even if 1-ply deeper search sees mate against
+    if is_best:
         return "best"
+    if mate_event == "allowed_mate":
+        return "blunder"
+    if mate_event in ("missed_mate", "lost_mate_to_position"):
+        return "miss"
+
+    if win_loss <= best_max:
+        return "best" if win_loss == 0.0 else "excellent"
     if win_loss <= exc_max:
         return "excellent"
     if win_loss <= good_max:
@@ -356,7 +369,7 @@ def compare_analyzer_with_oracle(
         om = oracle_by_ply[int(ply)]
         a_cls = str(mv.get("classification") or "")
         o_cls = str(om.get("classification") or "")
-        if _is_severity_gap(a_cls, o_cls):
+        if _is_severity_gap(a_cls, o_cls) and not om.get("horizonProtected"):
             sev = "significant"
             if (o_cls in ("blunder", "miss") and a_cls in ("best", "excellent", "brilliant", "great")) or (
                 a_cls in ("blunder", "miss") and o_cls in ("best", "excellent", "brilliant", "great")
@@ -377,8 +390,19 @@ def compare_analyzer_with_oracle(
                     "expected": o_cls,
                     "oracleWinLoss": om.get("winLoss"),
                     "oracleCpLossCapped": om.get("cpLossCapped"),
+                    "oracleMateEvent": om.get("mateEvent"),
+                    "oracleMateIn": om.get("mateIn"),
+                    "oracleHorizonProtected": bool(om.get("horizonProtected")),
                     "oracleBestSan": om.get("bestSan"),
                     "oraclePv": om.get("pvSan", [])[:5],
+                    "analyzerEvalBefore": mv.get("evalBefore"),
+                    "analyzerEvalAfter": mv.get("evalAfter"),
+                    "analyzerDepth": mv.get("depth"),
+                    "analyzerWinLoss": mv.get("winLoss"),
+                    "analyzerCpLoss": mv.get("cpLoss"),
+                    "analyzerMateEvent": mv.get("mateEvent"),
+                    "analyzerMateIn": mv.get("mateMoves"),
+                    "analyzerReasonAr": mv.get("classificationReasonAr"),
                 },
                 "rootCauseHypothesis": (
                     f"اختلاف حاد في تصنيف النقلة {om.get('san')} عند ply {ply}: "
@@ -520,6 +544,7 @@ def verify_game_with_oracle(
             is_castle = board.is_castling(mv)
             is_check = board.gives_check(mv)
             near_fifty = board.halfmove_clock >= 90
+            can_claim_fifty = board.can_claim_fifty_moves()
 
             before_lines = sweep_infos[ply_idx]
             best_line = before_lines[0] if before_lines else None
@@ -539,7 +564,8 @@ def verify_game_with_oracle(
                 else (0.0, None)
             )
             board.push(mv)
-            is_rep = board.is_repetition(2)
+            is_rep = board.is_repetition(3)
+            is_legal_draw_hold = bool(is_rep or can_claim_fifty or board.can_claim_fifty_moves())
             is_forced = legal_count == 1
 
             after_lines = (
@@ -579,7 +605,7 @@ def verify_game_with_oracle(
                 deltas["mateEvent"],
                 is_best=is_best,
                 is_forced=is_forced,
-                is_legal_draw_hold=is_rep or near_fifty,
+                is_legal_draw_hold=is_legal_draw_hold,
                 thresholds=thresholds,
             )
 
@@ -636,7 +662,7 @@ def verify_game_with_oracle(
                         deltas["mateEvent"],
                         is_best=is_best,
                         is_forced=is_forced,
-                        is_legal_draw_hold=is_rep or near_fifty,
+                        is_legal_draw_hold=is_legal_draw_hold,
                         thresholds=thresholds,
                     )
 
@@ -653,6 +679,7 @@ def verify_game_with_oracle(
                 "isCritical": is_critical,
                 "isForced": is_forced,
                 "horizonProtected": horizon_protected,
+                "mateIn": a_mate if (a_mate is not None and a_mate != 0) else b_mate,
                 **deltas,
             })
 
