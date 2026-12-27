@@ -32,7 +32,7 @@ from .storage import CONSTITUTION_PATH, redact_secrets, utc_now_iso
 _EXCLUDED_GEMINI_MODEL_PARTS = (
     "image", "tts", "embedding", "whisper", "imagen", "veo", "aqa",
     "robotics", "computer-use", "deep-research", "learnlm", "gemma",
-    "thinking", "audio", "live", "native-audio",
+    "thinking", "audio", "live", "native-audio", "exp",
 )
 _EXCLUDED_GROQ_MODEL_PARTS = (
     "whisper", "tts", "guard", "playai", "prompt-guard", "distil-whisper",
@@ -46,11 +46,13 @@ _VALID_SEVERITIES = ("blocker", "significant", "minor")
 _LOCAL_QUOTA_LABEL = "(تتبع محلي — لا يعرض API رصيداً مباشراً)"
 
 _MODEL_CACHE: Dict[str, Tuple[float, Any]] = {}
+_MODEL_COOLDOWNS: Dict[str, float] = {}
 
 
 def reset_model_cache() -> None:
-    """Clear in-memory model & credits cache (used at start of fresh check runs/tests)."""
+    """Clear in-memory model, cooldown & credits cache (used at start of fresh check runs/tests)."""
     _MODEL_CACHE.clear()
+    _MODEL_COOLDOWNS.clear()
 
 
 def _cache_get(key: str, now: float) -> Optional[Any]:
@@ -146,6 +148,8 @@ def format_status_label_ar(status: Optional[int], reason: str = "", in_cooldown:
         return "404 نموذج أو مسار غير متاح"
     if status == 429:
         return "429 تجاوز الحصة"
+    if status == 503:
+        return "503 ضغط مؤقت على النموذج"
     if status is None:
         return "خطأ شبكة"
     return f"HTTP {status}"
@@ -297,17 +301,25 @@ def _discover_gemini_models(
         usable.append(name)
 
     ranked: List[str] = []
-    for pref in fallback:
-        if pref in usable and pref not in ranked:
+    # Prefer stable non-latest Flash models first so congested aliases like gemini-flash-latest are last resort
+    stable_flash_pref = [
+        m for m in fallback
+        if m in usable and "flash" in m.lower() and "latest" not in m.lower() and "exp" not in m.lower()
+    ]
+    for pref in stable_flash_pref:
+        if pref not in ranked:
             ranked.append(pref)
     flash_stable = sorted(
         m for m in usable
-        if "flash" in m.lower() and "exp" not in m.lower() and m not in ranked
+        if "flash" in m.lower() and "latest" not in m.lower() and "exp" not in m.lower() and m not in ranked
     )
-    other_rest = sorted(m for m in usable if m not in ranked and m not in flash_stable)
     ranked.extend(flash_stable)
+    for pref in fallback:
+        if pref in usable and pref not in ranked:
+            ranked.append(pref)
+    other_rest = sorted(m for m in usable if m not in ranked)
     ranked.extend(other_rest)
-    result = ranked[:4] if ranked else list(fallback[:4])
+    result = ranked[:6] if ranked else list(fallback[:6])
     _cache_set(cache_key, result, ttl_sec, now)
     return result, 200, ""
 
@@ -317,6 +329,85 @@ def _is_timeout_error(status: Optional[int], err_text: str) -> bool:
         return False
     low = (err_text or "").lower()
     return "timeout" in low or "timed out" in low
+
+
+def is_truncated_advisory_text(text: str) -> Tuple[bool, str]:
+    """Detect truncated/incomplete advisory markdown before emitting it into a prompt."""
+    clean = (text or "").strip()
+    if not clean:
+        return True, "empty_response"
+    if len(clean) < 25:
+        return True, "too_short"
+    if clean.endswith(("<", "|<", "```", "``", "`", "**", "—", ":")):
+        return True, "trailing_incomplete_token"
+    if clean.count("```") % 2 != 0:
+        return True, "unclosed_code_fence"
+    # Detect half-cut markdown table row or stray HTML tag at end
+    last_line = clean.splitlines()[-1].strip()
+    if last_line.startswith("|") and not last_line.endswith("|"):
+        return True, "unclosed_markdown_table_row"
+    if "<br" in last_line.lower() and last_line.lower().endswith("<br"):
+        return True, "truncated_html_tag"
+    if re.search(r"<[a-zA-Z/]*$", clean):
+        return True, "truncated_angle_bracket"
+    if last_line.count("**") % 2 != 0:
+        return True, "unclosed_bold_marker"
+    return False, ""
+
+
+def validate_advisory_text(
+    text: str,
+    defects: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[bool, str]:
+    """Validate advisory prose against truncation and known factual contradictions."""
+    truncated, trunc_reason = is_truncated_advisory_text(text)
+    if truncated:
+        return False, f"truncated:{trunc_reason}"
+    low = (text or "").lower()
+    # Reject confusing CAPS equations responsibility (CAPS lives in scripts/analyze_pgn.py, never oracle_verifier.py)
+    if re.search(r"caps[^.\n]{0,80}oracle_verifier\.py", low) or re.search(
+        r"oracle_verifier\.py[^.\n]{0,80}caps", low
+    ):
+        if "معادلات" in text or "حساب" in text or "review" in low or "مراجعة" in text:
+            return False, "contradiction:caps_blamed_on_oracle_verifier"
+
+    # Reject blaming oracle_verifier.py for penalizing a move where san == oracleBestSan and oracleWinLoss == 0.0
+    if defects:
+        for d in defects:
+            ev = d.get("evidence") or {}
+            san = str(ev.get("san") or "").strip()
+            best_san = str(ev.get("oracleBestSan") or "").strip()
+            actual = str(ev.get("actual") or "").lower()
+            expected = str(ev.get("expected") or "").lower()
+            try:
+                owl = float(ev["oracleWinLoss"]) if ev.get("oracleWinLoss") is not None else None
+            except (TypeError, ValueError):
+                owl = None
+            if (
+                san
+                and best_san
+                and san == best_san
+                and owl == 0.0
+                and expected == "best"
+                and actual in ("inaccuracy", "mistake", "blunder", "miss")
+            ):
+                if (
+                    "ليس إلى `scripts/analyze_pgn.py`" in text
+                    or "ليس إلى scripts/analyze_pgn.py" in text
+                    or "جميعها" in text and "oracle_verifier.py" in text and "وليس" in text and "analyze_pgn.py" in text
+                ):
+                    return False, f"contradiction:blames_oracle_for_best_move_penalty({san})"
+    return True, ""
+
+
+def _parse_int_header(headers: Dict[str, str], name: str) -> Optional[int]:
+    raw = headers.get(name.lower())
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return None
 
 
 def _call_gemini(
@@ -330,7 +421,7 @@ def _call_gemini(
     timeout = int(timeout_override_sec or min(18, int(ai_cfg.get("httpTimeoutSec") or 18)))
     fallback = list(
         ai_cfg.get("geminiModelsFallback")
-        or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
+        or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-1.5-flash", "gemini-flash-latest"]
     )
     cooldown_sec = int(ai_cfg.get("keyCooldownSec") or 900)
     ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
@@ -349,6 +440,7 @@ def _call_gemini(
 
     now = time.time()
     best_text: Optional[str] = None
+    max_models_per_key = max(4, int(ai_cfg.get("geminiMaxModelsPerKey") or 6))
 
     for idx, key in enumerate(keys, start=1):
         kid = f"gemini:k{idx}"
@@ -364,17 +456,24 @@ def _call_gemini(
 
         key_format = "AQ" if key.startswith("AQ.") else ("AIza" if key.startswith("AIza") else "other")
         key_ok = False
+        key_auth_invalid = False
         last_status: Optional[int] = None
         last_err = ""
         used_model = None
         used_ver = None
+        finish_reason = None
+        tried_models: List[str] = []
+        rate_limited_models = 0
 
-        # Try v1beta first, then v1 ONLY on HTTP 404 (never retry timed-out endpoint across 16 models)
+        # Try v1beta first, then v1 ONLY if all discovered models returned 404
         for api_ver in ("v1beta", "v1"):
-            models, disc_status, disc_err = _discover_gemini_models(key, fallback, timeout, api_version=api_ver, ttl_sec=ttl_sec)
+            models, disc_status, disc_err = _discover_gemini_models(
+                key, fallback, timeout, api_version=api_ver, ttl_sec=ttl_sec
+            )
             if disc_status in (401, 403):
                 last_status = disc_status
                 last_err = disc_err
+                key_auth_invalid = True
                 break
             if disc_status == 429:
                 last_status = 429
@@ -386,9 +485,14 @@ def _call_gemini(
                 last_err = f"{api_ver}/models: {disc_err}"
                 break
 
-            hit_non_404_fatal = False
             saw_404 = False
-            for model in models[:3]:
+            tried_any_in_ver = False
+            for model in models[:max_models_per_key]:
+                mcd_key = f"model:gemini:{api_ver}:{model}"
+                if cooldowns.get(mcd_key, 0.0) > now or _MODEL_COOLDOWNS.get(mcd_key, 0.0) > now:
+                    continue
+                tried_any_in_ver = True
+                tried_models.append(model)
                 url = f"https://generativelanguage.googleapis.com/{api_ver}/models/{model}:generateContent"
                 body = {
                     "contents": [{"parts": [{"text": prompt}]}],
@@ -410,33 +514,48 @@ def _call_gemini(
                 used_ver = api_ver
                 if status == 200 and isinstance(data, dict):
                     candidates = data.get("candidates") or []
-                    parts = (((candidates[0] if candidates else {}).get("content") or {}).get("parts")) or []
+                    cand0 = candidates[0] if candidates else {}
+                    finish_reason = str(cand0.get("finishReason") or "")
+                    if finish_reason.upper() == "MAX_TOKENS":
+                        last_err = f"{model}: finishReason=MAX_TOKENS (truncated)"
+                        cooldowns[mcd_key] = now + 60
+                        continue
+                    parts = ((cand0.get("content") or {}).get("parts")) or []
                     text = "".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
                     if text:
                         key_ok = True
                         if best_text is None:
                             best_text = text
                         break
-                if status == 429:
-                    cooldowns[kid] = now + cooldown_sec
-                    hit_non_404_fatal = True
+                    continue
+                if status in (401, 403):
+                    key_auth_invalid = True
                     break
                 if status == 404:
                     saw_404 = True
+                    cooldowns[mcd_key] = now + min(300, cooldown_sec)
+                    _MODEL_COOLDOWNS[mcd_key] = now + min(300, cooldown_sec)
                     continue
-                if _is_timeout_error(status, err):
-                    last_err = f"{model} ({api_ver}): {err}"
-                    cooldowns[kid] = now + min(120, cooldown_sec)
-                    hit_non_404_fatal = True
-                    break
-                if status in (500, 502, 503, 504):
-                    cooldowns[kid] = now + min(180, cooldown_sec)
-                    hit_non_404_fatal = True
-                    break
-                hit_non_404_fatal = True
+                if status == 429:
+                    rate_limited_models += 1
+                    # 429 is typically per-key (do NOT block healthy keys from using this model globally)
+                    continue
+                if _is_timeout_error(status, err) or status in (500, 502, 503, 504):
+                    if _is_timeout_error(status, err):
+                        last_err = f"{model} ({api_ver}): {err}"
+                    cd_dur = min(180, cooldown_sec)
+                    cooldowns[mcd_key] = now + cd_dur
+                    _MODEL_COOLDOWNS[mcd_key] = now + cd_dur
+                    continue
+                # Other 4xx request errors stop retrying this model list
                 break
 
-            if key_ok or hit_non_404_fatal or not saw_404:
+            if key_ok or key_auth_invalid:
+                break
+            if not tried_any_in_ver:
+                # All models in this API version are already in run-level cooldown; try v1 fallback if v1beta
+                continue
+            if not saw_404:
                 break
 
         if key_ok:
@@ -447,19 +566,30 @@ def _call_gemini(
                 "httpStatus": 200,
                 "model": used_model,
                 "apiVersion": used_ver,
+                "finishReason": finish_reason,
+                "triedModels": tried_models,
                 "status": "ok",
             })
             break
+
+        if (not key_auth_invalid) and tried_models and rate_limited_models >= len(tried_models):
+            cooldowns[kid] = now + cooldown_sec
+
         health["keys"].append({
             "id": label_id,
             "keyFormat": key_format,
             "httpStatus": last_status,
             "model": used_model,
             "apiVersion": used_ver,
+            "triedModels": tried_models,
             "status": "error",
             "labelAr": format_status_label_ar(last_status, last_err),
             "reason": redact_secrets(last_err)[:160],
         })
+        # If every discovered model in both versions is already in run-level cooldown, do not waste remaining keys
+        if not key_auth_invalid and not tried_models and last_status is None and not last_err:
+            health["keys"][-1]["labelAr"] = "تخطٍ — جميع النماذج في تهدئة مؤقتة"
+            break
 
     if best_text is None:
         health["unavailableReason"] = classify_unavailable_reason(health, is_gemini=True)
@@ -666,14 +796,24 @@ def _call_groq(
             last_headers = hdrs
             if status == 200 and isinstance(data, dict):
                 choices = data.get("choices") or []
-                msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
+                ch0 = choices[0] if choices else {}
+                finish_reason = str(ch0.get("finish_reason") or "").lower()
+                msg = (ch0.get("message") or {}).get("content")
+                rem_req = hdrs.get("x-ratelimit-remaining-requests")
+                rem_tok = hdrs.get("x-ratelimit-remaining-tokens")
+                rem_tok_int = _parse_int_header(hdrs, "x-ratelimit-remaining-tokens")
+                if rem_tok_int is not None and rem_tok_int < 800:
+                    cd["groq:low_tokens"] = now + 45
+                if finish_reason in ("length", "max_tokens"):
+                    last_err_text = f"truncated response (finish_reason={finish_reason})"
+                    # Do not accept half-cut prose; try fallback model/provider
+                    continue
                 if msg:
-                    rem_req = hdrs.get("x-ratelimit-remaining-requests")
-                    rem_tok = hdrs.get("x-ratelimit-remaining-tokens")
                     return str(msg).strip(), {
                         "configured": True,
                         "httpStatus": 200,
                         "model": model,
+                        "finishReason": finish_reason or "stop",
                         "remainingRequests": rem_req,
                         "remainingTokens": rem_tok,
                         "quotaSource": "ترويسات API المباشرة" if (rem_req or rem_tok) else "تتبع محلي — لم تُرجع الترويسات رصيداً",
@@ -900,13 +1040,19 @@ def _call_openrouter(
             last_err_text = err_text
             if status == 200 and isinstance(data, dict):
                 choices = data.get("choices") or []
-                msg = ((choices[0] if choices else {}).get("message") or {}).get("content")
+                ch0 = choices[0] if choices else {}
+                finish_reason = str(ch0.get("finish_reason") or "").lower()
+                msg = (ch0.get("message") or {}).get("content")
+                if finish_reason in ("length", "max_tokens"):
+                    last_err_text = f"truncated response (finish_reason={finish_reason})"
+                    continue
                 if msg:
                     return str(msg).strip(), {
                         "configured": True,
                         "configuredCount": len(keys),
                         "httpStatus": 200,
                         "model": model,
+                        "finishReason": finish_reason or "stop",
                         "keyUsed": label_id,
                         "creditsRemaining": rem_credits,
                         "freeOnlyEnforced": free_only,
@@ -952,22 +1098,46 @@ def call_advisory_ai(
     config: Dict[str, Any],
     cooldowns: Optional[Dict[str, float]] = None,
     max_output_tokens: int = 900,
+    validator: Optional[Any] = None,
 ) -> Tuple[Optional[str], str, Dict[str, Any]]:
-    """Unified advisory router following strict priority: Gemini (all keys) -> Groq -> OpenRouter."""
+    """Unified advisory router following strict priority: Gemini (all keys) -> Groq -> OpenRouter.
+
+    When `validator` is provided (callable(text) -> (ok, reason)), truncated or contradictory
+    responses are rejected and the router automatically falls back to the next provider.
+    """
     cd = cooldowns if cooldowns is not None else {}
+    rejected_reasons: Dict[str, str] = {}
+
+    def _accept(text: Optional[str], prov: str) -> bool:
+        if not text:
+            return False
+        if validator is None:
+            return True
+        ok, why = validator(text)
+        if not ok:
+            rejected_reasons[prov] = str(why or "rejected")
+            return False
+        return True
+
     g_text, g_health = _call_gemini(prompt, config, cd, max_output_tokens=max_output_tokens)
-    if g_text:
+    if _accept(g_text, "gemini"):
         return g_text, "gemini", g_health
-    gr_text, gr_health = _call_groq(prompt, config, cooldowns=cd, max_tokens=min(700, max_output_tokens))
-    if gr_text:
+
+    # Respect low Groq remaining-tokens hint by shrinking prompt if needed
+    gr_prompt = _shrink_prompt(prompt, 1200) if cd.get("groq:low_tokens", 0.0) > time.time() else prompt
+    gr_text, gr_health = _call_groq(gr_prompt, config, cooldowns=cd, max_tokens=min(900, max_output_tokens))
+    if _accept(gr_text, "groq"):
         return gr_text, "groq", gr_health
+
     or_text, or_health = _call_openrouter(prompt, config, cooldowns=cd, max_tokens=max_output_tokens)
-    if or_text:
+    if _accept(or_text, "openrouter"):
         return or_text, "openrouter", or_health
+
     return None, "none", {
-        "gemini": g_health.get("unavailableReason"),
-        "groq": gr_health.get("unavailableReason"),
-        "openrouter": or_health.get("unavailableReason"),
+        "gemini": rejected_reasons.get("gemini") or g_health.get("unavailableReason"),
+        "groq": rejected_reasons.get("groq") or gr_health.get("unavailableReason"),
+        "openrouter": rejected_reasons.get("openrouter") or or_health.get("unavailableReason"),
+        "rejectedReasons": rejected_reasons,
     }
 
 
@@ -991,20 +1161,29 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
         or ["meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-8b:free", "google/gemma-3-27b-it:free"]
     )
 
-    # 1. Gemini (discover model list ONCE per API version, test EVERY key k1..kN)
+    # 1. Gemini (discover model list ONCE per API version, try alternate models on 503/404/timeout before failing a key)
     g_keys = load_gemini_keys()
     g_results: List[Dict[str, Any]] = []
+    model_cd_check: Dict[str, float] = {}
+    check_now = time.time()
     for idx, key in enumerate(g_keys, start=1):
         key_format = "AQ" if key.startswith("AQ.") else ("AIza" if key.startswith("AIza") else "other")
         ok = False
+        auth_invalid = False
         last_status: Optional[int] = None
         last_err = ""
         last_model = ""
         last_ver = ""
+        tried_models: List[str] = []
         for api_ver in ("v1beta", "v1"):
             models, disc_status, disc_err = _discover_gemini_models(key, g_fallback, timeout_sec, api_version=api_ver, ttl_sec=ttl_sec)
             last_ver = api_ver
-            if disc_status in (401, 403, 429):
+            if disc_status in (401, 403):
+                last_status = disc_status
+                last_err = disc_err
+                auth_invalid = True
+                break
+            if disc_status == 429:
                 last_status = disc_status
                 last_err = disc_err
                 break
@@ -1013,8 +1192,13 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
                 last_err = f"{api_ver}/models: {disc_err}"
                 break
             saw_404 = False
-            fatal = False
-            for model in models[:3]:
+            tried_any = False
+            for model in models[:6]:
+                mcd = f"model:gemini:{api_ver}:{model}"
+                if model_cd_check.get(mcd, 0.0) > check_now:
+                    continue
+                tried_any = True
+                tried_models.append(model)
                 last_model = model
                 status, data, err, _ = _http_json(
                     f"https://generativelanguage.googleapis.com/{api_ver}/models/{model}:generateContent",
@@ -1034,14 +1218,27 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
                 if status == 200 and isinstance(data, dict):
                     ok = True
                     break
+                if status in (401, 403):
+                    auth_invalid = True
+                    break
                 if status == 404:
                     saw_404 = True
+                    model_cd_check[mcd] = check_now + 300
                     continue
-                if _is_timeout_error(status, err):
-                    last_err = f"{model} ({api_ver}): {err}"
-                fatal = True
+                if status in (500, 502, 503, 504) or _is_timeout_error(status, err):
+                    if _is_timeout_error(status, err):
+                        last_err = f"{model} ({api_ver}): {err}"
+                    model_cd_check[mcd] = check_now + 180
+                    continue
+                if status == 429:
+                    # 429 is typically per-key; do not skip this model for subsequent keys
+                    continue
                 break
-            if ok or fatal or not saw_404:
+            if ok or auth_invalid:
+                break
+            if not tried_any:
+                continue
+            if not saw_404:
                 break
         g_results.append({
             "id": f"k{idx}",
@@ -1050,6 +1247,7 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
             "httpStatus": 200 if ok else last_status,
             "model": last_model,
             "apiVersion": last_ver,
+            "triedModels": tried_models,
             "labelAr": "200" if ok else format_status_label_ar(last_status, last_err),
             "errorSnippet": "" if ok else redact_secrets(last_err)[:160],
         })
