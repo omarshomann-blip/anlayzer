@@ -635,6 +635,7 @@ def commit_and_push(
     max_retries: int = 5,
     repo_root: Optional[Path] = None,
     notify_on_failure: bool = True,
+    git_timeout: int = 45,
 ) -> Tuple[bool, str]:
     """Commit and push ONLY existing explicit paths with zero `|| true` masking.
 
@@ -643,6 +644,8 @@ def commit_and_push(
     `origin/<branch>` (preserving the newest Telegram command in `control.json`), and retries up to
     `max_retries` (default 5) with progressive backoff.
     """
+    eff_timeout = max(10, min(60, int(git_timeout or 45)))
+    backoff_cap = 5 if eff_timeout <= 30 else 15
     root = repo_root or REPO_ROOT
     if not (root / ".git").exists():
         return False, "Not a git repository"
@@ -714,21 +717,21 @@ def commit_and_push(
     last_err = ""
     for attempt in range(1, attempts + 1):
         # Always fetch + pull --rebase --autostash before pushing
-        fetch_res = _run_git(["fetch", "origin", branch], root, timeout=60)
+        fetch_res = _run_git(["fetch", "origin", branch], root, timeout=eff_timeout)
         if fetch_res.returncode != 0:
             last_err = redact_secrets(f"git fetch failed: {fetch_res.stderr.strip() or fetch_res.stdout.strip()}")
             if attempt < attempts:
-                time.sleep(min(15, 2 ** attempt))
+                time.sleep(min(backoff_cap, 2 ** attempt))
                 continue
             break
 
-        pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", branch], root, timeout=60)
+        pull_res = _run_git(["pull", "--rebase", "--autostash", "origin", branch], root, timeout=eff_timeout)
         if pull_res.returncode != 0:
             pull_err = redact_secrets(pull_res.stderr.strip() or pull_res.stdout.strip())
             _run_git(["rebase", "--abort"], root)
 
             # Programmatically merge conflicted lab/state/* files onto latest origin/<branch>
-            reset_res = _run_git(["reset", "--mixed", f"origin/{branch}"], root, timeout=30)
+            reset_res = _run_git(["reset", "--mixed", f"origin/{branch}"], root, timeout=min(30, eff_timeout))
             if reset_res.returncode == 0:
                 merged_paths: List[str] = []
                 for rel, snap in local_snapshots.items():
@@ -749,7 +752,7 @@ def commit_and_push(
                         if c_res.returncode != 0:
                             last_err = redact_secrets(f"merge commit failed: {c_res.stderr.strip() or pull_err}")
                             if attempt < attempts:
-                                time.sleep(min(15, 2 ** attempt))
+                                time.sleep(min(backoff_cap, 2 ** attempt))
                                 continue
                             break
                     elif d_res.returncode == 0:
@@ -757,16 +760,16 @@ def commit_and_push(
             else:
                 last_err = redact_secrets(f"pull --rebase failed: {pull_err}")
                 if attempt < attempts:
-                    time.sleep(min(15, 2 ** attempt))
+                    time.sleep(min(backoff_cap, 2 ** attempt))
                     continue
                 break
 
-        push_res = _run_git(["push", "origin", f"HEAD:{branch}"], root, timeout=60)
+        push_res = _run_git(["push", "origin", f"HEAD:{branch}"], root, timeout=eff_timeout)
         if push_res.returncode == 0:
             return True, f"Pushed on attempt {attempt}"
         last_err = redact_secrets(push_res.stderr.strip() or push_res.stdout.strip())
         if attempt < attempts:
-            time.sleep(min(15, 2 ** attempt))
+            time.sleep(min(backoff_cap, 2 ** attempt))
 
     msg = f"git push failed after {attempts} attempts: {last_err[:500]}"
     if notify_on_failure:
