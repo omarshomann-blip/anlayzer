@@ -1,47 +1,48 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت 1.md: تصعيد لتكرار 2 عيب significant في مباراتين مختلفتين أو أكثر",
-  "commitSha": "341a83cc8bdf3615e5e004967ce081fa096e2b66",
-  "analyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedCommitSha": "341a83cc8bdf3615e5e004967ce081fa096e2b66",
-  "lockedAnalyzerHash": "da309046e29fc5229e8a9f29f29f52d5a779ed72585d48fc96eab55284f5702e",
-  "lockedAtUtc": "2026-12-27T16:17:03Z",
+  "status": "RUNNING",
+  "statusReason": "تم فك القفل تلقائياً بعد دفع تحديث حقيقي (analyzerHash: f615099601ca…)",
+  "commitSha": "f29991c9b870f8db8ae08623781645076b9fc63d",
+  "analyzerHash": "f615099601ca62ec30fa3bcfa15416a31b6f555df81629502d2b8498b9c4e3fd",
+  "lockedCommitSha": null,
+  "lockedAnalyzerHash": null,
+  "lockedAtUtc": null,
   "updateCycle": 4,
   "gamesSinceLastPrompt": {
-    "total": 0,
+    "total": 1,
     "chesscom": 0,
     "lichess": 0,
     "stockfish": 0,
-    "edgeCase": 0
+    "edgeCase": 1
   },
-  "totalGamesAllTime": 9,
+  "totalGamesAllTime": 10,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_188296699275",
-    "source": "chesscom",
-    "rating": 2764,
-    "whiteRating": 2842,
-    "blackRating": 2686,
-    "timeControl": "blitz",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 89,
-    "durationSec": 588.83,
+    "id": "edge_stalemate",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "timeControl": "synthetic",
+    "category": "stalemate",
+    "halfmoveClock": 0,
+    "plies": 1,
+    "durationSec": 9.3,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 86.23,
+    "oracleCaps": 100.0,
     "newDefectsCount": 1,
-    "geminiVerdict": "UNAVAILABLE(timeout)",
-    "groqVerdict": "OK",
+    "geminiVerdict": "ESCALATE",
+    "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 12,
+    "significant": 13,
     "minor": 0
   },
   "lastPromptSent": {
@@ -55,82 +56,31 @@
   "apiHealth": {
     "gemini": {
       "configuredCount": 6,
-      "okCount": 0,
+      "okCount": 1,
       "keys": [
         {
           "id": "k1",
           "keyFormat": "AQ",
-          "httpStatus": null,
-          "model": "gemini-flash-latest",
+          "httpStatus": 200,
+          "model": "gemini-3.1-flash-lite",
           "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "مهلة منتهية",
-          "reason": "gemini-flash-latest (v1beta): The read operation timed out"
-        },
-        {
-          "id": "k2",
-          "keyFormat": "AQ",
-          "httpStatus": 503,
-          "model": "gemini-flash-latest",
-          "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "HTTP 503",
-          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
-        },
-        {
-          "id": "k3",
-          "keyFormat": "AQ",
-          "httpStatus": 503,
-          "model": "gemini-flash-latest",
-          "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "HTTP 503",
-          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
-        },
-        {
-          "id": "k4",
-          "keyFormat": "AQ",
-          "httpStatus": 503,
-          "model": "gemini-flash-latest",
-          "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "HTTP 503",
-          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
-        },
-        {
-          "id": "k5",
-          "keyFormat": "AQ",
-          "httpStatus": 503,
-          "model": "gemini-flash-latest",
-          "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "HTTP 503",
-          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
-        },
-        {
-          "id": "k6",
-          "keyFormat": "AQ",
-          "httpStatus": 503,
-          "model": "gemini-flash-latest",
-          "apiVersion": "v1beta",
-          "status": "error",
-          "labelAr": "HTTP 503",
-          "reason": "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+          "finishReason": "STOP",
+          "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite"
+          ],
+          "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T16:16:31Z",
-      "unavailableReason": "timeout",
-      "errorSnippet": "gemini-flash-latest (v1beta): The read operation timed out"
+      "lastCheckedUtc": "2026-12-27T18:22:57Z"
     },
     "groq": {
       "configured": true,
-      "httpStatus": 200,
-      "model": "openai/gpt-oss-20b",
-      "remainingRequests": "99",
-      "remainingTokens": "6739",
-      "quotaSource": "ترويسات API المباشرة",
-      "lastCheckedUtc": "2026-12-27T16:17:03Z"
+      "skipped": true,
+      "quotaSource": "احتياطي (لم يُحتج إليه بعد نجاح Gemini)"
     },
     "openrouter": {
       "configured": true,
@@ -142,13 +92,17 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798391234,
+      "resetUtc": 1798399376,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-27T16:07:14Z"
+      "lastCheckedUtc": "2026-12-27T18:22:41Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T16:17:05Z",
-  "lastUpdatedCairo": "2026-12-27 18:17:05 EET",
-  "promptSeq": 1
+  "lastUpdatedUtc": "2026-12-27T18:23:05Z",
+  "lastUpdatedCairo": "2026-12-27 20:23:05 EET",
+  "promptSeq": 1,
+  "lastDefectSource": "edgeCase",
+  "recentDefectBands": [
+    "edgeCase"
+  ]
 }

@@ -1277,6 +1277,64 @@
       "firstSeenUtc": "2026-12-27T16:17:03Z",
       "lastSeenUtc": "2026-12-27T16:17:03Z",
       "sentGameCount": 1
+    },
+    {
+      "id": "D-E738AB13",
+      "fingerprint": "ERR_MATE_EVAL_MISMATCH_001",
+      "severity": "significant",
+      "category": "logic_error",
+      "distinctGameIds": [
+        "edge_stalemate"
+      ],
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py"
+      ],
+      "firstEvidence": {
+        "ply": 1,
+        "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+        "field": "evalAfter",
+        "actual": "1000.0",
+        "expected": "M1 (أو قيمة تقييم المات المعتمدة)",
+        "gameId": "edge_stalemate",
+        "source": "edgeCase",
+        "timeControl": "synthetic",
+        "category": "stalemate",
+        "halfmoveClock": 0,
+        "ratingBand": "edgeCase"
+      },
+      "evidence": {
+        "ply": 1,
+        "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+        "field": "evalAfter",
+        "actual": "1000.0",
+        "expected": "M1 (أو قيمة تقييم المات المعتمدة)",
+        "gameId": "edge_stalemate",
+        "source": "edgeCase",
+        "timeControl": "synthetic",
+        "category": "stalemate",
+        "halfmoveClock": 0,
+        "ratingBand": "edgeCase"
+      },
+      "evidenceList": [
+        {
+          "ply": 1,
+          "fen": "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+          "field": "evalAfter",
+          "actual": "1000.0",
+          "expected": "M1 (أو قيمة تقييم المات المعتمدة)",
+          "gameId": "edge_stalemate",
+          "source": "edgeCase",
+          "timeControl": "synthetic",
+          "category": "stalemate",
+          "halfmoveClock": 0,
+          "ratingBand": "edgeCase"
+        }
+      ],
+      "rootCauseHypothesis": "المحلل يقوم بحقن قيمة ثابتة (1000.0) بدلاً من قراءة حالة المات من محرك Stockfish، مما يؤدي إلى تضارب مع منطق winLoss الذي يعتمد على احتمالية الفوز.",
+      "status": "open",
+      "firstSeenUtc": "2026-12-27T18:23:05Z",
+      "lastSeenUtc": "2026-12-27T18:23:05Z"
     }
   ],
   "promptHistory": [
