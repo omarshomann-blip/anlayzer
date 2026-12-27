@@ -1,9 +1,9 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت 2.md: اكتمال دفعة 9 عيوب مميزة مفتوحة",
-  "commitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
+  "status": "PAUSED_MANUAL",
+  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
+  "commitSha": "b307bdffe8079c86c73350f6fd27169df2b7a14b",
   "analyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
   "lockedCommitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
   "lockedAnalyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
@@ -97,8 +97,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T19:12:02Z",
-  "lastUpdatedCairo": "2026-12-27 21:12:02 EET",
+  "lastUpdatedUtc": "2026-12-27T19:15:40Z",
+  "lastUpdatedCairo": "2026-12-27 21:15:40 EET",
   "promptSeq": 2,
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
