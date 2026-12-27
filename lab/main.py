@@ -262,11 +262,20 @@ def main() -> int:
                 )
                 return 0
 
-            # Step 6: Generate next diverse legal game
+            # Step 6: Generate next diverse legal game (forced source + rating-band rotation after defects)
             total_all = int(state.get("totalGamesAllTime") or 0)
-            game_meta = generate_next_game(config, seen, total_all)
+            avoid_source = state.get("lastDefectSource")
+            avoid_bands = list(state.get("recentDefectBands") or [])
+            game_meta = generate_next_game(
+                config,
+                seen,
+                total_all,
+                avoid_source=str(avoid_source) if avoid_source else None,
+                avoid_bands=[str(b) for b in avoid_bands if b],
+            )
             game_id = str(game_meta["id"])
             source = str(game_meta["source"])
+            rating_band = str(game_meta.get("ratingBand") or "")
 
             # Step 7: Record currentGame in state.json
             state["currentGame"] = {
@@ -275,6 +284,7 @@ def main() -> int:
                 "rating": game_meta.get("rating"),
                 "whiteRating": game_meta.get("whiteRating"),
                 "blackRating": game_meta.get("blackRating"),
+                "ratingBand": rating_band or None,
                 "timeControl": game_meta.get("timeControl"),
                 "category": game_meta.get("category"),
                 "halfmoveClock": game_meta.get("halfmoveClock"),
@@ -287,7 +297,7 @@ def main() -> int:
                 game_meta["pgn"], game_id, config, repo_root=REPO_ROOT
             )
             oracle_result, oracle_defects = verify_game_with_oracle(
-                game_meta["pgn"], game_id, analyzer_result, config
+                game_meta["pgn"], game_id, analyzer_result, config, game_meta=game_meta
             )
             det_defects = analyzer_defects + oracle_defects
             review = run_triple_review(
@@ -301,10 +311,21 @@ def main() -> int:
             )
             duration_sec = round(time.monotonic() - t0, 2)
 
-            # Step 9: Merge defects, update seen_hashes & state, atomic commit/push
+            # Step 9: Merge defects, update rotation memory (safe defaults only), seen_hashes & state
             all_defects = det_defects + (review.get("aiDefects") or [])
-            new_defects_added = merge_defects(defects, all_defects, game_id)
+            new_defects_added = merge_defects(defects, all_defects, game_id, game_meta=game_meta)
             record_seen_game(seen, str(game_meta.get("pgnHash") or ""), game_id, limit=seen_limit)
+
+            if all_defects:
+                state["lastDefectSource"] = source
+                recent_bands = [str(b) for b in (state.get("recentDefectBands") or []) if b]
+                if rating_band and rating_band not in recent_bands:
+                    recent_bands.append(rating_band)
+                # Keep last 3 visited defect bands so other bands are prioritized before wrapping around
+                state["recentDefectBands"] = recent_bands[-3:]
+            elif state.get("lastDefectSource") == source:
+                # Clear source avoidance once a clean rotated pass happens
+                state["lastDefectSource"] = None
 
             gsp = dict(state.get("gamesSinceLastPrompt") or {})
             gsp["total"] = int(gsp.get("total") or 0) + 1
@@ -319,6 +340,7 @@ def main() -> int:
                 "rating": game_meta.get("rating"),
                 "whiteRating": game_meta.get("whiteRating"),
                 "blackRating": game_meta.get("blackRating"),
+                "ratingBand": rating_band or None,
                 "timeControl": game_meta.get("timeControl"),
                 "category": game_meta.get("category"),
                 "halfmoveClock": game_meta.get("halfmoveClock"),
