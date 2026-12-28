@@ -9,11 +9,15 @@ on:
       - 'scripts/review_config.json'
       - 'scripts/golden_test.py'
       - 'scripts/benchmark_runner.py'
+      - 'scripts/canary_suite.py'
+      - 'scripts/notify_telegram.py'
+      - 'scripts/build_bundles.py'
       - 'lab/core/**'
       - 'lab/tuner/**'
       - 'cloudflare/worker.js'
       - 'src/review/classifier.ts'
       - 'src/review/math.ts'
+      - '.github/workflows/auto-tuner.yml'
   workflow_dispatch:
 
 permissions:
