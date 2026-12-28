@@ -53,7 +53,26 @@ jobs:
       - name: Verify or build non-anchor tuner corpus
         env:
           PYTHONUNBUFFERED: '1'
-        run: python3 -m lab.tuner.build_corpus
+        run: |
+          python3 -m lab.tuner.build_corpus
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("lab/tuner/corpus.jsonl")
+          if not p.is_file() or p.stat().st_size == 0:
+              raise SystemExit("ERROR: lab/tuner/corpus.jsonl is missing or empty after build step.")
+          valid = 0
+          for line in p.read_text(encoding="utf-8").splitlines():
+              line = line.strip()
+              if not line:
+                  continue
+              obj = json.loads(line)
+              if isinstance(obj, dict):
+                  valid += 1
+          if valid == 0:
+              raise SystemExit("ERROR: lab/tuner/corpus.jsonl contains 0 valid JSON objects.")
+          print(f"VERIFIED_CORPUS_POSITIONS={valid}")
+          PY
 
       - name: Run 6 deterministic math checks
         run: python3 -m lab.core.math_checks
@@ -80,21 +99,39 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request
-          tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-          cid = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          import json, os, re, urllib.error, urllib.request
+          def clean(v: str) -> str:
+              v = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", v or "")
+              return v.strip().strip('"').strip("'")
+          tok = clean(os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+          cid = clean(os.environ.get("TELEGRAM_CHAT_ID", ""))
           url = os.environ.get("RUN_URL", "")
-          if tok and cid:
-              payload = {
-                  "chat_id": cid,
-                  "text": f"⛔ فشل مسار المُحسِّن اليومي (auto-tuner.yml).\nراجع سجل التشغيل: {url}",
-                  "disable_web_page_preview": True,
-              }
-              req = urllib.request.Request(
-                  f"https://api.telegram.org/bot{tok}/sendMessage",
-                  data=json.dumps(payload).encode("utf-8"),
-                  headers={"Content-Type": "application/json"},
-                  method="POST",
-              )
-              urllib.request.urlopen(req, timeout=20).read()
+          if not tok or not cid:
+              print(f"TELEGRAM_NOTIFY_SKIPPED token_present={bool(tok)} chat_id_present={bool(cid)}")
+              raise SystemExit(1)
+          payload = {
+              "chat_id": cid,
+              "text": f"⛔ فشل مسار المُحسِّن اليومي (auto-tuner.yml).\nراجع سجل التشغيل: {url}",
+              "disable_web_page_preview": True,
+          }
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{tok}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  raw = resp.read().decode("utf-8", errors="replace")
+                  data = json.loads(raw) if raw else {}
+                  ok = bool(data.get("ok"))
+                  print(f"TELEGRAM_NOTIFY_HTTP={resp.status} ok={str(ok).lower()}")
+                  if not ok:
+                      raise SystemExit(1)
+          except urllib.error.HTTPError as exc:
+              print(f"TELEGRAM_NOTIFY_HTTP={exc.code} ok=false")
+              raise SystemExit(1)
+          except Exception as exc:
+              print(f"TELEGRAM_NOTIFY_ERROR={type(exc).__name__} ok=false")
+              raise SystemExit(1)
           PY
