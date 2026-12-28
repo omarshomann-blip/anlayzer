@@ -89,13 +89,16 @@ def _read(rel: str) -> str:
 
 def compute_analyzer_hash() -> str:
     h = hashlib.sha256()
-    for rel in ANALYZER_WATCH_PATHS:
+    for rel in sorted(str(p).strip() for p in ANALYZER_WATCH_PATHS if str(p).strip()):
+        if rel.startswith("lab/state/"):
+            continue
         p = REPO_ROOT / rel
-        h.update(rel.encode("utf-8"))
-        h.update(b"\0")
+        h.update(f"PATH:{rel}\n".encode("utf-8"))
         if p.is_file():
             h.update(p.read_bytes())
-        h.update(b"\n")
+        else:
+            h.update(b"<MISSING>")
+        h.update(b"\n---\n")
     return h.hexdigest()
 
 
@@ -201,6 +204,7 @@ def build_lab_bundle() -> Tuple[int, str]:
         '    ["تشغيل / استئناف", "إيقاف مؤقت"],',
         '    ["الحالة الحية", "فحص المفاتيح"],',
         '    ["اصنع برومبت الآن", "الأخطاء الحالية"],',
+        '    ["تشغيل المُحسّن", "حالة المُحسّن"],',
         "  ],",
         "  resize_keyboard: true,",
         "  is_persistent: true,",
@@ -236,4 +240,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-    
