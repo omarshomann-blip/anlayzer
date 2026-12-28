@@ -1,6 +1,24 @@
 {
   "schemaVersion": "4.4",
-  "scriptRev": 420,
+  "scriptRev": 421,
+  "stockfish": {
+    "pinnedVersion": "19",
+    "webPackage": "stockfish@19.0.2",
+    "nnueIdentity": "Stockfish 19 official MoE NNUE"
+  },
+  "budget": {
+    "targetGameSeconds": 120,
+    "readCacheOpeningSec": 5,
+    "pass1Sec": 25,
+    "pass1Depth": 21,
+    "pass1MultiPV": 1,
+    "pass2Sec": 65,
+    "pass2MinDepth": 24,
+    "pass2MaxDepth": 28,
+    "pass2MultiPV": 3,
+    "verifySec": 15,
+    "reportSec": 10
+  },
   "engine": {
     "pass1Nodes": 750000,
     "pass1MultiPV": 2,
@@ -96,11 +114,11 @@
       "bestMaxWinLoss": 0.0,
       "excellentMaxWinLoss": 3.5,
       "excellentMaxCpLoss": 95,
-      "goodMaxWinLoss": 7.0,
+      "goodMaxWinLoss": 5.0,
       "goodMaxCpLoss": 120,
       "inaccuracyMinWinLoss": 5.0,
       "inaccuracyMaxWinLoss": 13.0,
-      "inaccuracyMinCpLoss": 75,
+      "inaccuracyMinCpLoss": 100,
       "mistakeMinWinLoss": 13.0,
       "mistakeMaxWinLoss": 20.0,
       "mistakeMinCpLoss": 150,
