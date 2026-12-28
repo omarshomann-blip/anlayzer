@@ -1,49 +1,49 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "PAUSED_MANUAL",
-  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
-  "commitSha": "b307bdffe8079c86c73350f6fd27169df2b7a14b",
-  "analyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
+  "status": "RUNNING",
+  "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
+  "commitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
+  "analyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
   "lockedCommitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
   "lockedAnalyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
   "lockedAtUtc": "2026-12-27T19:11:55Z",
   "updateCycle": 5,
   "gamesSinceLastPrompt": {
-    "total": 0,
-    "chesscom": 0,
+    "total": 1,
+    "chesscom": 1,
     "lichess": 0,
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 16,
+  "totalGamesAllTime": 17,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_2600v2600_71319925bd",
-    "source": "stockfish",
-    "rating": 2600,
-    "whiteRating": 2600,
-    "blackRating": 2600,
-    "ratingBand": "sf_strong",
-    "timeControl": "local_engine",
-    "category": "sparring_2600v2600",
+    "id": "cc_189250699805",
+    "source": "chesscom",
+    "rating": 2646,
+    "whiteRating": 2771,
+    "blackRating": 2521,
+    "ratingBand": "high",
+    "timeControl": "blitz",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 117,
-    "durationSec": 243.47,
+    "plies": 115,
+    "durationSec": 315.39,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 95.94,
-    "newDefectsCount": 2,
-    "geminiVerdict": "PASS",
+    "oracleCaps": 89.56,
+    "newDefectsCount": 3,
+    "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 17,
-    "minor": 2
+    "significant": 18,
+    "minor": 4
   },
   "lastPromptSent": {
     "id": "2",
@@ -67,6 +67,8 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -74,7 +76,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-27T19:11:50Z"
+      "lastCheckedUtc": "2026-12-28T12:15:02Z"
     },
     "groq": {
       "configured": true,
@@ -91,19 +93,19 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798401726,
+      "resetUtc": 1798463393,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-27T18:51:04Z"
+      "lastCheckedUtc": "2026-12-28T12:09:52Z"
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-27T19:15:40Z",
-  "lastUpdatedCairo": "2026-12-27 21:15:40 EET",
+  "lastUpdatedUtc": "2026-12-28T12:15:09Z",
+  "lastUpdatedCairo": "2026-12-28 14:15:09 EET",
   "promptSeq": 2,
-  "lastDefectSource": "stockfish",
+  "lastDefectSource": "chesscom",
   "recentDefectBands": [
-    "sf_mid",
     "edgeCase",
-    "sf_strong"
+    "sf_strong",
+    "high"
   ]
 }
