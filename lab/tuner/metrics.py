@@ -120,11 +120,16 @@ def evaluate_params(rows: Sequence[Dict[str, Any]], params: Dict[str, Any]) -> D
     w_tot = 0.0
 
     for r in rows:
-        label = str(r.get("label") or "").lower()
+        label = str(r.get("label") or r.get("oracleLabel") or "").lower()
         if label not in CLASS_TO_IDX:
             continue
+        raw_wl = r.get("winLossPct")
+        if raw_wl is None:
+            raw_wl = r.get("winLoss")
+        if raw_wl is None:
+            continue
         t_idx = CLASS_TO_IDX[label]
-        p_cls = classify_with_params(float(r.get("winLossPct") or 0.0), float(r.get("cpLoss") or 0.0), std)
+        p_cls = classify_with_params(float(raw_wl), float(r.get("cpLoss") or 0.0), std)
         p_idx = CLASS_TO_IDX[p_cls]
         w = weights.get(str(r.get("band") or "unknown"), 1.0)
         # Heavy quadratic penalty for severe inversions (e.g., blunder vs best)
