@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Callable, List, Tuple
@@ -58,7 +59,7 @@ def main() -> int:
         eng = raw["engine"]
         assert eng["pass1Nodes"] == 750000 and eng["pass2Nodes"] == 2000000, f"Unexpected nodes: {eng}"
         assert eng["pass1MultiPV"] == 2 and eng["pass2MultiPV"] == 3, f"Unexpected MultiPV: {eng}"
-        assert eng["hashMB"] == 256 and eng["maxCriticalMoves"] == 26
+        assert eng["hashMB"] == 256 and eng["maxCriticalMoves"] == 34
         assert eng["threatNodes"] == 150000 and eng["targetSoftWallSeconds"] == 140
         assert eng["hardWallSeconds"] == 185 and eng["decidedSkipCp"] == 800
         assert "adaptiveThrottleMinNps" not in eng, "nps throttle must be removed in v4.3"
@@ -491,7 +492,7 @@ def main() -> int:
         assert eng["pass1Nodes"] == 750000 and eng["pass1MultiPV"] == 2 and eng["pass1SafetyTimeLimit"] == 4.5
         assert eng["pass2Nodes"] == 2000000 and eng["pass2MultiPV"] == 3 and eng["pass2SafetyTimeLimit"] == 8.5
         assert eng["rootNodesPass1"] == 400000 and eng["rootNodesPass2"] == 800000
-        assert eng["maxCriticalMoves"] == 26 and eng["hashMB"] == 256
+        assert eng["maxCriticalMoves"] == 34 and eng["hashMB"] == 256
         assert eng["threatNodes"] == 150000 and eng["threatSafetyTimeLimit"] == 1.5
         # Low NPS at elapsed=35s MUST NOT throttle in v4.3
         th_fast, rs_fast, mode_fast = ap.evaluate_elapsed_throttle(35.0, 140.0, 185.0)
@@ -648,24 +649,24 @@ def main() -> int:
                     {"moves": "d2d4 d7d5 c2c4", "cp": 24},
                 ],
             }
-        pos, status = ap.query_lichess_cloud_eval(b, mv_e4, "SF", config, fetch_fn=fake_ok)
+        pos, status = ap.query_lichess_cloud_eval(b, 0, mv_e4, "SF", config, fetch_fn=fake_ok)
         assert status == "hit" and pos is not None
         assert pos["source"] == "lichess-cloud-eval" and pos["cpWhite"] == 28 and pos["playedMoveEvalMethod"] == "best_move"
         # 2. playedMove NOT in top 5 -> fallback to Stockfish (rejected_missing_played)
-        _, st_miss = ap.query_lichess_cloud_eval(b, mv_a3, "SF", config, fetch_fn=fake_ok)
+        _, st_miss = ap.query_lichess_cloud_eval(b, 0, mv_a3, "SF", config, fetch_fn=fake_ok)
         assert st_miss == "rejected_missing_played"
         # 3. Low depth rejected
         _, st_low = ap.query_lichess_cloud_eval(
-            b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 18, "pvs": [{"moves": "e2e4", "cp": 20}]})
+            b, 0, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 18, "pvs": [{"moves": "e2e4", "cp": 20}]})
         )
         assert st_low == "rejected_low_depth"
         # 4. Illegal move rejected
         _, st_ill = ap.query_lichess_cloud_eval(
-            b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 30, "pvs": [{"moves": "e2e5", "cp": 20}]})
+            b, 0, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (200, {"depth": 30, "pvs": [{"moves": "e2e5", "cp": 20}]})
         )
         assert st_ill == "rejected_illegal"
         # 5. Rate limit 429 cleanly reported
-        _, st_429 = ap.query_lichess_cloud_eval(b, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (429, None))
+        _, st_429 = ap.query_lichess_cloud_eval(b, 0, mv_e4, "SF", config, fetch_fn=lambda _u, _t: (429, None))
         assert st_429 == "rate_limited"
 
     def test_v43_flat_rules_catastrophic_blunder_and_missed_mate() -> None:
@@ -739,11 +740,11 @@ def main() -> int:
         assert ap.flip_tb_category("draw") == "draw"
         # Unit check: tablebase blunder detection on KQK position losing forced win
         b_kqk = chess.Board("8/8/8/8/4k3/8/3Q4/4K3 w - - 0 1")
-        tb_win = {"category": "win", "categoryWhite": "win", "dtm": 19, "dtmWhite": 19, "bestMove": "e2e6"}
+        tb_win = {"category": "win", "categoryWhite": "win", "dtm": 19, "dtmWhite": 19, "bestMove": "d2e2"}
         tb_draw = {"category": "draw", "categoryWhite": "draw", "dtm": 0, "dtmWhite": 0, "bestMove": None}
         m_tags, _, _ = ap.detect_move_and_refutation_tactics(
             board_before=b_kqk,
-            played_mv=chess.Move.from_uci("e2e3"),
+            played_mv=chess.Move.from_uci("d2d3"),
             pos_before={"isTerminal": False, "tablebase": tb_win, "winPercentWhite": 100.0},
             pos_after={"isTerminal": False, "tablebase": tb_draw, "winPercentWhite": 50.0},
             is_critical_or_error=True,
@@ -942,7 +943,7 @@ def main() -> int:
             assert agg["missingGameIds"] == [dropped_id], f"Unexpected missingGameIds: {agg.get('missingGameIds')}"
             assert agg["partialFailure"] is True
             assert len(agg["microFens"]) == 1
-            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == 417
+            assert agg["schemaVersion"] == "4.4" and agg["scriptRev"] == ap.SCRIPT_REV
             json.dumps(agg, allow_nan=False)
             br._assert_no_nan(agg)
 
@@ -1533,7 +1534,7 @@ def main() -> int:
         assert cls_lm == "miss", f"D-77688871 lost_mate_to_position expected miss, got {cls_lm}"
 
     tests = [
-        ("review_config.json integrity & Arabic translations (4.4/418)", test_config_integrity),
+        ("review_config.json integrity & Arabic translations (4.4/421)", test_config_integrity),
         ("Delivered checkmate 65. Qg8# -> best / 0 loss", test_delivered_checkmate_qg8),
         ("Lost mate M15 -> +10.4 -> miss / CAPS < 85", test_lost_mate_to_position_miss),
         ("allowed_mate -> blunder (win=65) / mistake (win=10)", test_allowed_mate_blunder_and_mistake),
