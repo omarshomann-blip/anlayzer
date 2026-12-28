@@ -991,11 +991,17 @@ def verify_anchor_83_integrity(
     anchor_path: Optional[Path] = None,
     sha_path: Optional[Path] = None,
 ) -> Tuple[bool, str, str]:
-    """Verifies scripts/anchor_83.json SHA-256 against scripts/anchor_83.sha256."""
+    """Verifies anchor manifest SHA-256 against anchor83.sha256 (with legacy scripts/anchor_83.* support)."""
     a_path = Path(anchor_path) if anchor_path is not None else ANCHOR_JSON_PATH
     s_path = Path(sha_path) if sha_path is not None else ANCHOR_SHA256_PATH
     if not a_path.is_file() or not s_path.is_file():
-        return False, "", ""
+        repo_root = SCRIPT_DIR.parent
+        alt_a = repo_root / "lab" / "data" / "anchor83" / "anchor83_manifest.json"
+        alt_s = repo_root / "lab" / "data" / "anchor83.sha256"
+        if anchor_path is None and sha_path is None and alt_a.is_file() and alt_s.is_file():
+            a_path, s_path = alt_a, alt_s
+        else:
+            return False, "", ""
     try:
         expected_line = s_path.read_text(encoding="utf-8").strip().splitlines()[0]
         expected_sha = expected_line.split()[0].strip().lower()
