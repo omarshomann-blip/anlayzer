@@ -1,7 +1,48 @@
 {
-  "schemaVersion": "6.0",
-  "scriptRev": 600,
+  "schemaVersion": "7.0",
+  "scriptRev": 700,
   "timezone": "Africa/Cairo",
+  "stockfish": {
+    "pinnedVersion": "19",
+    "webPackage": "stockfish@19.0.2",
+    "nnueIdentity": "Stockfish 19 official MoE NNUE"
+  },
+  "budget": {
+    "targetGameSeconds": 120,
+    "readCacheOpeningSec": 5,
+    "pass1Sec": 25,
+    "pass1Depth": 21,
+    "pass1MultiPV": 1,
+    "pass2Sec": 65,
+    "pass2MinDepth": 24,
+    "pass2MaxDepth": 28,
+    "pass2MultiPV": 3,
+    "verifySec": 15,
+    "reportSec": 10
+  },
+  "positionCache": {
+    "enabled": true,
+    "path": "lab/data/position_cache.jsonl",
+    "maxEntries": 50000
+  },
+  "openings": {
+    "enabled": true,
+    "seedPath": "lab/data/openings_mini.json"
+  },
+  "syzygy": {
+    "enabled": true,
+    "localDir": "",
+    "timeoutSec": 2.0,
+    "maxPiecesApi": 7
+  },
+  "tuner": {
+    "enabled": true,
+    "corpusPath": "lab/tuner/corpus.jsonl",
+    "paramsPath": "tuned_params.json",
+    "holdoutRatio": 0.30,
+    "maxStepFraction": 0.10,
+    "branchPrefix": "tuner/auto-"
+  },
   "oracle": {
     "sweepDepth": 14,
     "sweepNodes": 120000,
@@ -15,11 +56,13 @@
     "mateScoreCapCp": 1000,
     "winProbScale": 0.00368208,
     "cpLossThresholds": {
-      "bestMaxWinLoss": 0.015,
+      "bestMaxWinLoss": 0.0,
       "excellentMaxWinLoss": 0.035,
-      "goodMaxWinLoss": 0.07,
+      "goodMaxWinLoss": 0.05,
       "inaccuracyMaxWinLoss": 0.13,
-      "mistakeMaxWinLoss": 0.22
+      "mistakeMaxWinLoss": 0.20,
+      "inaccuracyMinCpLoss": 100,
+      "mistakeMinCpLoss": 150
     },
     "horizonTrapDiffCp": 140
   },
