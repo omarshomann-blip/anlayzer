@@ -1,0 +1,48 @@
+name: ChessLab Daily Mathematical Tuner (v7.0)
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Evaluate only without opening PR'
+        required: false
+        default: 'false'
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  daily_tuner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install python-chess
+        run: pip install --no-cache-dir python-chess
+
+      - name: Run 6 deterministic math checks
+        run: python3 -m lab.core.math_checks
+
+      - name: Run isolated daily tuner (PR-only, never pushes main)
+        env:
+          TUNER_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_PAT: ${{ secrets.GH_PAT || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PYTHONUNBUFFERED: '1'
+        run: python3 -m lab.tuner.run_daily
