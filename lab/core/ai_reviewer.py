@@ -141,6 +141,53 @@ def load_gemini_keys() -> List[str]:
     return _parse_multi_keys(("GEMINI_API_KEYS", "GEMINI_API_KEY"), numbered_prefix="GEMINI_API_KEY_", max_num=12)
 
 
+def diagnose_gemini_key_slots() -> Dict[str, Any]:
+    """Secret-free explanation of Gemini key parsing (explains e.g. 6 vs 7 counts without printing keys)."""
+    raw_items: List[str] = []
+    present_slots: List[str] = []
+    for name in ("GEMINI_API_KEYS", "GEMINI_API_KEY"):
+        val = os.environ.get(name, "").strip()
+        if not val:
+            continue
+        present_slots.append(name)
+        if val.startswith("["):
+            try:
+                parsed = json.loads(val)
+                if isinstance(parsed, list):
+                    raw_items.extend(str(x) for x in parsed)
+                    continue
+            except Exception:
+                pass
+        raw_items.extend(re.split(r"[\r\n,;]+", val))
+    for idx in range(1, 13):
+        slot = f"GEMINI_API_KEY_{idx}"
+        k = os.environ.get(slot, "").strip()
+        if k:
+            present_slots.append(slot)
+            raw_items.append(k)
+    seen = set()
+    dups = 0
+    too_short = 0
+    for item in raw_items:
+        clean = item.strip().strip('"').strip("'")
+        if not clean:
+            continue
+        if len(clean) < 12:
+            too_short += 1
+            continue
+        if clean in seen:
+            dups += 1
+        else:
+            seen.add(clean)
+    return {
+        "presentSlots": present_slots,
+        "rawCount": len([x for x in raw_items if x.strip()]),
+        "uniqueCount": len(seen),
+        "skippedDuplicates": dups,
+        "skippedShort": too_short,
+    }
+
+
 def load_openrouter_keys() -> List[str]:
     """Load all unique OpenRouter API keys (OPENROUTER_API_KEYS + OPENROUTER_API_KEY)."""
     return _parse_multi_keys(("OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"), max_num=0)
@@ -617,7 +664,7 @@ def fact_check_advisory_sentences(
                 elif not facts["hasCapsDefect"] and ("يُصلح" in sent or "خطأ في caps" in low or "معادلة caps" in low or "تعديل caps" in low or "caps bug" in low):
                     reason = "unsupported_caps_blame"
 
-            # 5. Blaming oracle_verifier for best move penalized by analyzer
+            # 5. Blaming oracle_verifier for best move penalized by analyzer or oracle_missed_allowed_mate
             if not reason and facts["hasBestMovePenalizedByAnalyzer"]:
                 if (
                     "ليس إلى `scripts/analyze_pgn.py`" in sent
@@ -625,6 +672,9 @@ def fact_check_advisory_sentences(
                     or ("oracle_verifier.py" in low and "وليس" in sent and "analyze_pgn.py" in low)
                 ):
                     reason = "blames_oracle_for_best_move_penalty"
+            if not reason and "oracle_missed_allowed_mate" in low and "oracle_verifier" in low:
+                if any(w in sent for w in ("خطأ في", "عيب في", "مسؤولية", "السبب", "bug in")):
+                    reason = "blames_oracle_for_missed_allowed_mate"
 
             # 6. Numeric claim verification: depth=N
             if not reason and facts["depths"]:
@@ -1081,15 +1131,16 @@ def _call_groq(
     ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
     fallback = list(ai_cfg.get("groqModelsFallback") or ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"])
 
-    if cd.get("groq:k1", 0.0) > now:
+    if cd.get("groq:k1", 0.0) > now or cd.get("groq:low_tokens", 0.0) > now:
+        low_tok_active = cd.get("groq:low_tokens", 0.0) > now
         return None, {
             "configured": True,
             "httpStatus": 429,
-            "status": "cooldown",
+            "status": "cooldown_low_tokens" if low_tok_active else "cooldown",
             "model": None,
-            "unavailableReason": "cooldown_429",
-            "labelAr": format_status_label_ar(429, in_cooldown=True),
-            "quotaSource": "تتبع محلي",
+            "unavailableReason": "low_remaining_tokens" if low_tok_active else "cooldown_429",
+            "labelAr": "تخطٍ مؤقت (نفاد توكن Groq قبل الإرسال)" if low_tok_active else format_status_label_ar(429, in_cooldown=True),
+            "quotaSource": "ترويسات API المباشرة",
             "lastCheckedUtc": utc_now_iso(),
         }
 
