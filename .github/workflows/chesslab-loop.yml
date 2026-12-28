@@ -1,4 +1,4 @@
-name: ChessLab v6.0 Loop (rev 600)
+name: ChessLab v7.0 Loop (rev 700)
 
 on:
   push:
@@ -9,12 +9,23 @@ on:
       - 'src/review/**'
       - 'lab/core/**'
       - 'lab/main.py'
+      - 'tuned_params.json'
   workflow_dispatch:
     inputs:
       reason:
-        description: 'Trigger reason (manual / telegram / auto_handoff)'
+        description: 'Trigger reason (manual / telegram / auto_handoff / chain)'
         required: false
         default: 'manual'
+        type: string
+      chain_index:
+        description: 'Current chain hop counter (stops at max_chain)'
+        required: false
+        default: '0'
+        type: string
+      max_chain:
+        description: 'Optional max chained runs (0 = disabled)'
+        required: false
+        default: '0'
         type: string
   schedule:
     - cron: '*/30 * * * *'
@@ -114,11 +125,21 @@ jobs:
         if: steps.gate.outputs.should_run == 'true'
         run: pip install --no-cache-dir python-chess
 
-      - name: Install Stockfish
+      - name: Install Stockfish 19
         if: steps.gate.outputs.should_run == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y stockfish
+          SF_URL="https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-avx2.tar"
+          if curl -fsSL --retry 2 --max-time 60 "$SF_URL" -o /tmp/sf19.tar; then
+            tar -xf /tmp/sf19.tar -C /tmp
+            SF_BIN=$(find /tmp/stockfish -type f -name 'stockfish*' -executable | head -n 1)
+            if [ -n "$SF_BIN" ]; then
+              sudo install -m 755 "$SF_BIN" /usr/local/bin/stockfish
+            fi
+          fi
+          if ! command -v stockfish >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y stockfish
+          fi
 
       - name: Run ChessLab v6.0 orchestrator (zero edit AI review)
         if: steps.gate.outputs.should_run == 'true'
