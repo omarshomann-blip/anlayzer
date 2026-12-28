@@ -14,11 +14,12 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: read
 
 jobs:
   daily_tuner:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,8 +34,32 @@ jobs:
       - name: Install python-chess
         run: pip install --no-cache-dir python-chess
 
+      - name: Install Stockfish 19 (official binary with apt fallback)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sf19
+          if curl -fsSL -o /tmp/sf19/stockfish.tar "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-avx2.tar"; then
+            tar -xf /tmp/sf19/stockfish.tar -C /tmp/sf19
+            SF_BIN="$(find /tmp/sf19 -type f -name 'stockfish*' | head -n 1)"
+            chmod +x "$SF_BIN"
+            sudo mv "$SF_BIN" /usr/local/bin/stockfish
+          else
+            sudo apt-get update -y
+            sudo apt-get install -y stockfish
+          fi
+          which stockfish
+          echo "STOCKFISH_PATH=$(which stockfish)" >> "$GITHUB_ENV"
+
+      - name: Verify or build non-anchor tuner corpus
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: python3 -m lab.tuner.build_corpus
+
       - name: Run 6 deterministic math checks
         run: python3 -m lab.core.math_checks
+
+      - name: Run golden_test.py acceptance suite (34/34)
+        run: python3 scripts/golden_test.py
 
       - name: Run isolated daily tuner (PR-only, never pushes main)
         env:
@@ -46,3 +71,30 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PYTHONUNBUFFERED: '1'
         run: python3 -m lab.tuner.run_daily
+
+      - name: Notify Telegram on workflow failure (never silent)
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          tok = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          cid = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          url = os.environ.get("RUN_URL", "")
+          if tok and cid:
+              payload = {
+                  "chat_id": cid,
+                  "text": f"⛔ فشل مسار المُحسِّن اليومي (auto-tuner.yml).\nراجع سجل التشغيل: {url}",
+                  "disable_web_page_preview": True,
+              }
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tok}/sendMessage",
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              urllib.request.urlopen(req, timeout=20).read()
+          PY
