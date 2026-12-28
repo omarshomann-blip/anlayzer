@@ -1,41 +1,41 @@
 {
   "schemaVersion": "6.0",
   "scriptRev": 600,
-  "status": "RUNNING",
-  "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
+  "status": "WAITING_FOR_UPDATE",
+  "statusReason": "تم إصدار البرومبت 3.md: اكتمال دفعة 7 عيوب مميزة مفتوحة",
   "commitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
   "analyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
-  "lockedCommitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
-  "lockedAnalyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
-  "lockedAtUtc": "2026-12-27T19:11:55Z",
-  "updateCycle": 5,
+  "lockedCommitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
+  "lockedAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
+  "lockedAtUtc": "2026-12-28T12:20:57Z",
+  "updateCycle": 6,
   "gamesSinceLastPrompt": {
-    "total": 1,
-    "chesscom": 1,
+    "total": 0,
+    "chesscom": 0,
     "lichess": 0,
     "stockfish": 0,
     "edgeCase": 0
   },
-  "totalGamesAllTime": 17,
+  "totalGamesAllTime": 18,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_189250699805",
-    "source": "chesscom",
-    "rating": 2646,
-    "whiteRating": 2771,
-    "blackRating": 2521,
-    "ratingBand": "high",
-    "timeControl": "blitz",
-    "category": "online_real",
+    "id": "sf_1500v1500_2fae4950ee",
+    "source": "stockfish",
+    "rating": 1500,
+    "whiteRating": 1500,
+    "blackRating": 1500,
+    "ratingBand": "sf_mid",
+    "timeControl": "local_engine",
+    "category": "sparring_1500v1500",
     "halfmoveClock": null,
-    "plies": 115,
-    "durationSec": 315.39,
+    "plies": 130,
+    "durationSec": 333.84,
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 89.56,
-    "newDefectsCount": 3,
+    "oracleCaps": 88.41,
+    "newDefectsCount": 2,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)"
@@ -43,15 +43,15 @@
   "openDefectsCount": {
     "blocker": 1,
     "significant": 18,
-    "minor": 4
+    "minor": 6
   },
   "lastPromptSent": {
-    "id": "2",
-    "promptSeq": 2,
-    "filename": "2.md",
-    "sentAtUtc": "2026-12-27T19:11:55Z",
-    "defectsCount": 10,
-    "reason": "اكتمال دفعة 9 عيوب مميزة مفتوحة",
+    "id": "3",
+    "promptSeq": 3,
+    "filename": "3.md",
+    "sentAtUtc": "2026-12-28T12:20:57Z",
+    "defectsCount": 8,
+    "reason": "اكتمال دفعة 7 عيوب مميزة مفتوحة",
     "completenessPassed": true
   },
   "apiHealth": {
@@ -76,7 +76,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-28T12:15:02Z"
+      "lastCheckedUtc": "2026-12-28T12:20:39Z"
     },
     "groq": {
       "configured": true,
@@ -99,13 +99,13 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-28T12:15:09Z",
-  "lastUpdatedCairo": "2026-12-28 14:15:09 EET",
-  "promptSeq": 2,
-  "lastDefectSource": "chesscom",
+  "lastUpdatedUtc": "2026-12-28T12:21:00Z",
+  "lastUpdatedCairo": "2026-12-28 14:21:00 EET",
+  "promptSeq": 3,
+  "lastDefectSource": "stockfish",
   "recentDefectBands": [
-    "edgeCase",
     "sf_strong",
-    "high"
+    "high",
+    "sf_mid"
   ]
 }

@@ -1,19 +1,22 @@
-# برومبت إصلاح جذري — ChessLab v6.0 (`2.md`)
+# برومبت إصلاح جذري — ChessLab v6.0 (`3.md`)
 
-- **رقم البرومبت المتسلسل:** `2` (ملف: `lab/prompts/2.md`)
-- **التاريخ (UTC):** `2026-12-27T19:12:01Z`
-- **سبب التصعيد:** اكتمال دفعة 9 عيوب مميزة مفتوحة
-- **Commit SHA المقفل:** `b2d4087c10890c3b82a9e8ce0241867a379936f5`
-- **Analyzer SHA-256 المقفل:** `5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e`
-- **مباريات منذ آخر برومبت:** `7` (Chess.com: `1`, Lichess: `1`, Stockfish: `3`, EdgeCase: `2`)
-- **ملخص آخر مباراة مرصودة:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
+- **رقم البرومبت المتسلسل:** `3` (ملف: `lab/prompts/3.md`)
+- **التاريخ (UTC):** `2026-12-28T12:20:59Z`
+- **سبب التصعيد:** اكتمال دفعة 7 عيوب مميزة مفتوحة
+- **Commit SHA المقفل:** `e872847f73929d8c0cc660ce01ee19931bb3be6e`
+- **Analyzer SHA-256 المقفل:** `dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97`
+- **مباريات منذ آخر برومبت:** `2` (Chess.com: `1`, Lichess: `0`, Stockfish: `1`, EdgeCase: `0`)
+- **ملخص آخر مباراة مرصودة:** المصدر: `stockfish` | مستويات المواجهة: `1500 vs 1500` | النطاق: `sf_mid`
 
 ## محاسبة العيوب المفتوحة (مطابقة لـ `defects.json` و`state.json`)
-- **إجمالي العيوب المفتوحة:** `20` (`blocker=1`, `significant=17`, `minor=2`)
-- **المدرجة في هذا البرومبت:** `10` (`blocker=1`, `significant=7`, `minor=2`)
-- **المؤجلة / المستبعدة مع السبب:** `10`
+- **إجمالي العيوب المفتوحة:** `25` (`blocker=1`, `significant=18`, `minor=6`)
+- **المدرجة في هذا البرومبت:** `8` (`blocker=1`, `significant=3`, `minor=4`)
+- **المؤجلة / المستبعدة مع السبب:** `17`
   - `D-8AE2149D` [SIGNIFICANT] (`oracle_cls_gap:miss_vs_inaccuracy`): legacy_incomplete (missing_core_comparison_numbers)
+  - `D-4CA7EDDA` [SIGNIFICANT] (`oracle_cls_gap:inaccuracy_vs_best`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
   - `D-99C47F8B` [SIGNIFICANT] (`oracle_cls_gap:mistake_vs_good`): legacy_incomplete (missing_core_comparison_numbers)
+  - `D-577BA165` [SIGNIFICANT] (`oracle_cls_gap:mistake_vs_best`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
+  - `D-12177701` [SIGNIFICANT] (`oracle_missed_allowed_mate`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
   - `D-77688871` [SIGNIFICANT] (`oracle_cls_gap:inaccuracy_vs_miss`): legacy_incomplete (missing_core_comparison_numbers)
   - `D-69852FFD` [SIGNIFICANT] (`oracle_cls_gap:best_vs_miss`): legacy_incomplete (missing_core_comparison_numbers)
   - `D-971D546A` [SIGNIFICANT] (`oracle_cls_gap:miss_vs_good`): legacy_incomplete (missing_core_comparison_numbers)
@@ -22,6 +25,10 @@
   - `D-E738AB13` [SIGNIFICANT] (`ERR_MATE_EVAL_MISMATCH_001`): legacy_incomplete (non_deterministic_ai_legacy_defect, non_canonical_expected)
   - `D-25E5B3AD` [SIGNIFICANT] (`oracle_cls_gap:miss_vs_best`): legacy_incomplete (missing_san, missing_core_comparison_numbers)
   - `D-6F0F2C52` [SIGNIFICANT] (`oracle_cls_gap:mistake_vs_excellent`): legacy_incomplete (missing_san, missing_core_comparison_numbers)
+  - `D-3EA82361` [MINOR] (`arabic_note:ply1_cls_mismatch`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
+  - `D-28612EFC` [MINOR] (`arabic_note:ply3_cls_mismatch`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
+  - `D-EEF50C52` [SIGNIFICANT] (`oracle_best_move_penalized:mistake_vs_best`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
+  - `D-F4610EBA` [SIGNIFICANT] (`oracle_best_move_penalized:inaccuracy_vs_best`): sent_in_prompt (أُرسل سابقاً بانتظار تحديث أو إعادة ظهور)
 
 ## إلزاميات الإصلاح الدائمة
 1. أصلح السبب الجذري **وكافة الحالات المماثلة** داخل الملف المتأثر فقط بالكامل — لا ترقيع فردي.
@@ -35,121 +42,118 @@
 بصفتي مستشار التشخيص لمختبر ChessLab v6.0، إليك التقرير الفني بناءً على البيانات المقدمة:
 
 ### 1) محاكمة المرجع (Oracle Trial)
-تتوزع أسباب العيوب المرصودة كالتالي:
-*   **`scripts/analyze_pgn.py`**: هو المسؤول المباشر عن العيوب `D-EEF50C52` و `D-F4610EBA` (تنبيهات معاقبة النقلة الأفضل)، وعن العيب `D-50F0E3F8` المتعلق بتجاوز نطاق التقييم (9735 cp).
-*   **`lab/core/oracle_verifier.py`**: هو المسؤول عن التباين في تصنيف النقلات (مثل `D-4CA7EDDA`, `D-D01AE79C`, `D-577BA165`, `D-AB65FC87`) حيث تظهر فجوة بين تصنيف المحلل وتوقعات المرجع.
-*   **عمق البحث**: يظهر تأثيره في العيوب المرتبطة بـ `mateEvent` (مثل `D-12177701`) حيث لم يتم رصد حالة `allowed_mate` بشكل صحيح، مما يشير إلى قصور في عمق البحث أو معالجة شجرة النقلات.
+*   **المسؤولية:** يقع العيب في `lab/core/oracle_verifier.py` بشكل أساسي، حيث تظهر فجوات في منطق تصنيف النقلات (Classification Thresholds) كما في المعرفات (D-AB65FC87, D-262C8B80, D-D01AE79C). أما `scripts/analyze_pgn.py` فهو المسؤول عن عدم اتساق وصف النقلات (D-A1C245A3, D-CD2DD5AD) وتجاوز الحدود الرقمية (D-50F0E3F8).
+*   **عمق البحث:** غير متوفر في اللقطة.
 
 ### 2) التشخيص الجذري المجمّع (Root-Cause Plan)
-تم ترتيب الخطة وفقاً لعائلات الأسباب الجذرية:
+ترتيب خطة المعالجة حسب عائلات الأسباب:
 
-1.  **معاقبة أفضل نقلة محرك (`D-EEF50C52`, `D-F4610EBA`):** مراجعة منطق اختيار `bestMove` في `scripts/analyze_pgn.py` لضمان عدم تصنيف النقلات المطابقة للمرجع كـ `mistake` أو `inaccuracy`.
-2.  **تباين عتبات تصنيف النقلات (`D-AB65FC87`):** معايرة عتبات `oracle_cls_gap` في `lab/core/oracle_verifier.py` لتقليل الفجوة بين تقييم المحلل والمرجع عند وجود تباين في `CpLoss`.
-3.  **تضخم الخسارة الصفرية (`D-4CA7EDDA`, `D-D01AE79C`, `D-577BA165`):** معالجة منطق التصنيف في `lab/core/oracle_verifier.py` للحالات التي تكون فيها `analyzerCpLoss` صفراً ومع ذلك يتم تصنيف النقلة كـ `blunder` أو `mistake`.
-4.  **تباين عام في التصنيف (`D-50F0E3F8`, `D-3EA82361`, `D-28612EFC`):** وضع قيود (Clamping) على قيم `evalDiffCp` في `scripts/analyze_pgn.py` لمنع تجاوز النطاق المنطقي [-2000, 2000]، ومراجعة منطق تصنيف النقلات الأولى والثالثة.
-5.  **تصنيف المات (`D-12177701`):** تحديث منطق رصد `mateEvent` لضمان التقاط حالات `allowed_mate` المفقودة.
-
-## بوابة المرجع أولاً (Oracle-First Gate Warnings)
-- ⚠️ `D-EEF50C52`: تنبيه المحلل: النقلة `Rcc5` مطابقة لـ `oracleBestSan=Rcc5` (`oracleWinLoss=0.00%`) لكن المحلل عاقبها بتصنيف `mistake` — افحص اختيار `bestMove` وعمق البحث في `scripts/analyze_pgn.py`.
-- ⚠️ `D-F4610EBA`: تنبيه المحلل: النقلة `Rxa7` مطابقة لـ `oracleBestSan=Rxa7` (`oracleWinLoss=0.00%`) لكن المحلل عاقبها بتصنيف `inaccuracy` — افحص اختيار `bestMove` وعمق البحث في `scripts/analyze_pgn.py`.
+1.  **تباين عتبات تصنيف النقلات (oracle_cls_gap):**
+*   مراجعة منطق المقارنة في `lab/core/oracle_verifier.py` لمعالجة التضارب في تصنيف النقلات (مثل D-AB65FC87 وD-262C8B80) وضمان توافق عتبات الـ WinLossPct وCpLoss بين المحلل والمرجع.
+2.  **تضخم الخسارة الصفرية (zero-loss vs best):**
+*   تصحيح معالجة حالات الـ Mate في `lab/core/oracle_verifier.py` لمنع تصنيف النقلات كـ "blunder" عند تساوي قيم الخسارة (D-D01AE79C).
+3.  **تباين عام في التصنيف أو التحقق:**
+*   ضبط قيود المدخلات الرقمية في `scripts/analyze_pgn.py` لمنع تجاوز النطاق المسموح [-2000, 2000] (D-50F0E3F8).
+*   توحيد نصوص الوصف التوضيحي للنقلات في `scripts/analyze_pgn.py` لتطابق المعايير الفنية (D-A595D156, D-44C76F10).
+4.  **معادلات الدقة وCAPS والترتيب النسبي:**
+*   مراجعة معادلات حساب النسب المئوية في `scripts/analyze_pgn.py` لضمان دقة الوصف النصي مع القيم الرقمية الفعلية (D-A1C245A3, D-CD2DD5AD).
 
 ## تجميع العيوب حسب عائلة السبب الجذري
-- **تباين عام في التصنيف أو التحقق** (3): `D-50F0E3F8`, `D-3EA82361`, `D-28612EFC`
-- **تضخم الخسارة الصفرية (zero-loss vs best)** (3): `D-4CA7EDDA`, `D-D01AE79C`, `D-577BA165`
-- **تباين عتبات تصنيف النقلات بين المحلل والمرجع (oracle_cls_gap)** (1): `D-AB65FC87`
-- **تصنيف المات وانتقالات التقييم (allowed_mate / missed_mate / slower_mate)** (1): `D-12177701`
-- **معاقبة أفضل نقلة محرك (bestMove == san penalized)** (2): `D-EEF50C52`, `D-F4610EBA`
+- **تباين عام في التصنيف أو التحقق** (4): `D-50F0E3F8`, `D-A595D156`, `D-44C76F10`, `D-CD2DD5AD`
+- **تباين عتبات تصنيف النقلات بين المحلل والمرجع (oracle_cls_gap)** (2): `D-AB65FC87`, `D-262C8B80`
+- **تضخم الخسارة الصفرية (zero-loss vs best)** (1): `D-D01AE79C`
+- **معادلات الدقة وCAPS والترتيب النسبي** (1): `D-A1C245A3`
 
 ## مقتطفات الكود المشتبه بها تلقائياً (بأرقام الأسطر)
-### `scripts/analyze_pgn.py` (الأسطر 3287–3595)
+### `scripts/analyze_pgn.py` (الأسطر 3350–3658)
 ```python
-3287: def classify_move_v4_with_rule(
-3288:     is_book: bool,
-3289:     legal_moves_count: int,
-3290:     mover_white: bool,
-3291:     played_uci: str,
-3292:     played_san: str,
-3293:     best_move_uci: Optional[str],
-3294:     win_before: float,
-3295:     win_loss: float,
-3296:     cp_loss: int,
-3297:     mate_event: Optional[str],
-3298:     pv_gap_win12: Optional[float],
-3299:     is_real_sacrifice: bool,
-3300:     played_cp_mover: Optional[int],
-3301:     tb_before: Optional[Dict[str, Any]] = None,
-3302:     tb_after: Optional[Dict[str, Any]] = None,
-3303:     preset_id: str = "standard",
-3304:     config: Optional[Dict[str, Any]] = None,
-3305:     prev_opp_win_loss: float = 0.0,
-3306:     prev_opp_cp_loss: int = 0,
-3307:     win_after: Optional[float] = None,
-3308:     prev_move_to_square: Optional[str] = None,
-3309:     prev_move_captured: Optional[str] = None,
-3310:     piece_moved: Optional[str] = None,
-3311:     is_capture: bool = False,
-3312:     played_to_square: Optional[str] = None,
-3313:     pv_gap_cp: Optional[int] = None,
-3314:     prev_opp_classification: Optional[str] = None,
-3315:     runner_up_san: Optional[str] = None,
-3316:     sac_piece_symbol: Optional[str] = None,
-3317:     sac_net_points: Optional[int] = None,
-3318:     sac_tag: Optional[str] = None,
-3319:     already_counted_hanging_sac: bool = False,
-3320:     mate_before_white: Optional[int] = None,
-3321:     mate_after_white: Optional[int] = None,
-3322:     canonical_mate_tag: Optional[str] = None,
-3323:     prev_move_is_capture: Optional[bool] = None,
-3324:     best_cp_mover: Optional[int] = None,
-3325: ) -> Tuple[str, str, bool, str]:
-3326:     """
-3327:     v4.4 rev 409 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
-3328:     Rules are uniform across every game type:
-3329:       - book, checkmate_terminal, forced
-3330:       - mate_events (allowed_mate, lost_mate_to_position, missed_mate, delayed_mate)
-3331:       - best_match (exact bestMove, tied mate, or Tablebase tie; eligible for brilliant/great)
-3332:       - exclusions: routine recaptures, blunder-punish captures (best_punish_capture), quiet king shuffles,
-3333:         already overwhelmingly won positions (winProb(#1)>=92% and winProb(#2)>=75%)
-3334:       - miss_vs_blunder (unpunished opp error prevWL>=12 or prevCP>=180 with currWL>=10, OR blown winning
-3335:         pos winBefore>=60 & pvGapWin12>=18 & winAfter<=52 -> blunder if catastrophic currWL>=30 & winAfter<35, else miss)
-3336:       - anti-inflation: NEVER blunder from cpLoss alone when winLoss < 20.0 (except allowed_mate with winBefore>=15)
-3337:     """
-3338:     cfg = config or DEFAULT_CONFIG
-3339:     presets = cfg.get("classificationPresets", {})
-3340:     p = presets.get(preset_id) or presets.get("standard") or DEFAULT_CONFIG["classificationPresets"]["standard"]
-3341:     cs = cfg.get("confidenceAndSharpness", {})
-3342:     brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
-3343:     great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
-3344:     allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
-3345:     miss_min_wl = float(p.get("missMinWinLoss", 14.0))
-3346:     miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 12.0))
-3347:     miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 180))
-3348:     miss_blown_win_before = float(p.get("missBlownWinBefore", 60.0))
-3349:     miss_blown_pv_gap = float(p.get("missBlownPvGapWin", 18.0))
-3350:     miss_blown_win_after_max = float(p.get("missBlownWinAfterMax", 52.0))
-3351:     miss_cat_blunder_wl = float(p.get("missCatastrophicBlunderWinLoss", 30.0))
-3352:     miss_cat_blunder_wa = float(p.get("missCatastrophicBlunderWinAfterMax", 35.0))
+3350: def classify_move_v4_with_rule(
+3351:     is_book: bool,
+3352:     legal_moves_count: int,
+3353:     mover_white: bool,
+3354:     played_uci: str,
+3355:     played_san: str,
+3356:     best_move_uci: Optional[str],
+3357:     win_before: float,
+3358:     win_loss: float,
+3359:     cp_loss: int,
+3360:     mate_event: Optional[str],
+3361:     pv_gap_win12: Optional[float],
+3362:     is_real_sacrifice: bool,
+3363:     played_cp_mover: Optional[int],
+3364:     tb_before: Optional[Dict[str, Any]] = None,
+3365:     tb_after: Optional[Dict[str, Any]] = None,
+3366:     preset_id: str = "standard",
+3367:     config: Optional[Dict[str, Any]] = None,
+3368:     prev_opp_win_loss: float = 0.0,
+3369:     prev_opp_cp_loss: int = 0,
+3370:     win_after: Optional[float] = None,
+3371:     prev_move_to_square: Optional[str] = None,
+3372:     prev_move_captured: Optional[str] = None,
+3373:     piece_moved: Optional[str] = None,
+3374:     is_capture: bool = False,
+3375:     played_to_square: Optional[str] = None,
+3376:     pv_gap_cp: Optional[int] = None,
+3377:     prev_opp_classification: Optional[str] = None,
+3378:     runner_up_san: Optional[str] = None,
+3379:     sac_piece_symbol: Optional[str] = None,
+3380:     sac_net_points: Optional[int] = None,
+3381:     sac_tag: Optional[str] = None,
+3382:     already_counted_hanging_sac: bool = False,
+3383:     mate_before_white: Optional[int] = None,
+3384:     mate_after_white: Optional[int] = None,
+3385:     canonical_mate_tag: Optional[str] = None,
+3386:     prev_move_is_capture: Optional[bool] = None,
+3387:     best_cp_mover: Optional[int] = None,
+3388: ) -> Tuple[str, str, bool, str]:
+3389:     """
+3390:     v4.4 rev 409 Flat Universal Classification Matrix returning (classification, reason_ar, forced, rule_code).
+3391:     Rules are uniform across every game type:
+3392:       - book, checkmate_terminal, forced
+3393:       - mate_events (allowed_mate, lost_mate_to_position, missed_mate, delayed_mate)
+3394:       - best_match (exact bestMove, tied mate, or Tablebase tie; eligible for brilliant/great)
+3395:       - exclusions: routine recaptures, blunder-punish captures (best_punish_capture), quiet king shuffles,
+3396:         already overwhelmingly won positions (winProb(#1)>=92% and winProb(#2)>=75%)
+3397:       - miss_vs_blunder (unpunished opp error prevWL>=12 or prevCP>=180 with currWL>=10, OR blown winning
+3398:         pos winBefore>=60 & pvGapWin12>=18 & winAfter<=52 -> blunder if catastrophic currWL>=30 & winAfter<35, else miss)
+3399:       - anti-inflation: NEVER blunder from cpLoss alone when winLoss < 20.0 (except allowed_mate with winBefore>=15)
+3400:     """
+3401:     cfg = config or DEFAULT_CONFIG
+3402:     presets = cfg.get("classificationPresets", {})
+3403:     p = presets.get(preset_id) or presets.get("standard") or DEFAULT_CONFIG["classificationPresets"]["standard"]
+3404:     cs = cfg.get("confidenceAndSharpness", {})
+3405:     brilliant_max_cp = int(cs.get("brilliantMaxCpLoss", 10))
+3406:     great_gap_win = float(p.get("greatPvGapWinPercent", cs.get("greatPvGapWinPercent", 10.0)))
+3407:     allowed_mate_mistake_max_win = float(p.get("allowedMateMistakeWinBeforeMax", 15.0))
+3408:     miss_min_wl = float(p.get("missMinWinLoss", 14.0))
+3409:     miss_opp_min_wl = float(p.get("missOppMistakeMinWinLoss", 12.0))
+3410:     miss_opp_min_cp = int(p.get("missOppMistakeMinCpLoss", 180))
+3411:     miss_blown_win_before = float(p.get("missBlownWinBefore", 60.0))
+3412:     miss_blown_pv_gap = float(p.get("missBlownPvGapWin", 18.0))
+3413:     miss_blown_win_after_max = float(p.get("missBlownWinAfterMax", 52.0))
+3414:     miss_cat_blunder_wl = float(p.get("missCatastrophicBlunderWinLoss", 30.0))
+3415:     miss_cat_blunder_wa = float(p.get("missCatastrophicBlunderWinAfterMax", 35.0))
 ... (223 أسطر وسيطة داخل `classify_move_v4_with_rule` محذوفة للاختصار) ...
-3576:     mistake_min_wl = float(p.get("mistakeMinWinLoss", 13.0))
-3577:     mistake_min_cp = int(p.get("mistakeMinCpLoss", 150))
-3578:     if win_loss >= mistake_min_wl or ((not is_decided_pos) and cp_loss >= mistake_min_cp and win_loss >= 7.0):
-3579:         return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "mistake_winloss"
-3580: 
-3581:     inaccuracy_min_wl = float(p.get("inaccuracyMinWinLoss", 5.0))
-3582:     inaccuracy_min_cp = int(p.get("inaccuracyMinCpLoss", 75))
-3583:     # Require >= 100cp (not 75cp) when winLoss < inaccuracy_min_wl (5.0%) to avoid shallow-search noise (e.g. Kg2 4.36%/77cp)
-3584:     sub_wl_cp_thresh = max(100, inaccuracy_min_cp)
-3585:     clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= sub_wl_cp_thresh) or cp_loss >= 200)
-3586:     if win_loss >= inaccuracy_min_wl or clear_cp_inaccuracy:
-3587:         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
-3588: 
-3589:     # 13. Non-best minor losses -> excellent or good (aligned with Oracle Win% bands)
-3590:     exc_max_wl = float(p.get("excellentMaxWinLoss", 3.5))
-3591:     exc_max_cp = int(p.get("excellentMaxCpLoss", 95))
-3592:     if win_loss <= exc_max_wl and (cp_loss <= exc_max_cp or is_decided_pos):
-3593:         return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "excellent_winloss"
-3594: 
-3595:     return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "good_winloss"
+3639:     mistake_min_wl = float(p.get("mistakeMinWinLoss", 13.0))
+3640:     mistake_min_cp = int(p.get("mistakeMinCpLoss", 150))
+3641:     if win_loss >= mistake_min_wl or ((not is_decided_pos) and cp_loss >= mistake_min_cp and win_loss >= 7.0):
+3642:         return "mistake", f"خطأ تكتيكي/وضعي بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "mistake_winloss"
+3643: 
+3644:     inaccuracy_min_wl = float(p.get("inaccuracyMinWinLoss", 5.0))
+3645:     inaccuracy_min_cp = int(p.get("inaccuracyMinCpLoss", 75))
+3646:     # Require >= 100cp (not 75cp) when winLoss < inaccuracy_min_wl (5.0%) to avoid shallow-search noise (e.g. Kg2 4.36%/77cp)
+3647:     sub_wl_cp_thresh = max(100, inaccuracy_min_cp)
+3648:     clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= sub_wl_cp_thresh) or cp_loss >= 200)
+3649:     if win_loss >= inaccuracy_min_wl or clear_cp_inaccuracy:
+3650:         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
+3651: 
+3652:     # 13. Non-best minor losses -> excellent or good (aligned with Oracle Win% bands)
+3653:     exc_max_wl = float(p.get("excellentMaxWinLoss", 3.5))
+3654:     exc_max_cp = int(p.get("excellentMaxCpLoss", 95))
+3655:     if win_loss <= exc_max_wl and (cp_loss <= exc_max_cp or is_decided_pos):
+3656:         return "excellent", f"نقلة ممتازة قريبة من الأدق بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "excellent_winloss"
+3657: 
+3658:     return "good", f"نقلة جيدة بفارق {cp_loss}cp ({win_loss:.1f}%).", False, "good_winloss"
 ```
 
 ### `src/review/classifier.ts` (الأسطر 228–670)
@@ -236,103 +240,103 @@
 670: }
 ```
 
-### `lab/core/oracle_verifier.py` (الأسطر 493–633)
+### `lab/core/oracle_verifier.py` (الأسطر 536–676)
 ```python
-493: def compare_analyzer_with_oracle(
-494:     analyzer_moves: Sequence[Dict[str, Any]],
-495:     oracle_moves: Sequence[Dict[str, Any]],
-496:     game_id: str,
-497:     game_meta: Optional[Dict[str, Any]] = None,
-498: ) -> List[Dict[str, Any]]:
-499:     """Compare real analyzer move classifications/best moves against deterministic Oracle."""
-500:     defects: List[Dict[str, Any]] = []
-501:     oracle_by_ply = {int(m["ply"]): m for m in oracle_moves if m.get("ply") is not None}
-502:     meta_fields = _extract_meta_fields(game_meta)
-503: 
-504:     for mv in analyzer_moves:
-505:         ply = mv.get("ply")
-506:         if ply is None or int(ply) not in oracle_by_ply:
-507:             continue
-508:         om = oracle_by_ply[int(ply)]
-509:         a_cls = str(mv.get("classification") or "")
-510:         o_cls = str(om.get("classification") or "")
-511:         san = str(om.get("san") or mv.get("san") or "").strip()
-512:         best_san = str(om.get("bestSan") or "").strip()
-513:         a_best_san = mv.get("bestMoveSan")
-514:         a_wl = _to_float_or_none(mv.get("winLoss"))
+536: def compare_analyzer_with_oracle(
+537:     analyzer_moves: Sequence[Dict[str, Any]],
+538:     oracle_moves: Sequence[Dict[str, Any]],
+539:     game_id: str,
+540:     game_meta: Optional[Dict[str, Any]] = None,
+541: ) -> List[Dict[str, Any]]:
+542:     """Compare real analyzer move classifications/best moves against deterministic Oracle."""
+543:     defects: List[Dict[str, Any]] = []
+544:     oracle_by_ply = {int(m["ply"]): m for m in oracle_moves if m.get("ply") is not None}
+545:     meta_fields = _extract_meta_fields(game_meta)
+546: 
+547:     for mv in analyzer_moves:
+548:         ply = mv.get("ply")
+549:         if ply is None or int(ply) not in oracle_by_ply:
+550:             continue
+551:         om = oracle_by_ply[int(ply)]
+552:         a_cls = str(mv.get("classification") or "")
+553:         o_cls = str(om.get("classification") or "")
+554:         san = str(om.get("san") or mv.get("san") or "").strip()
+555:         best_san = str(om.get("bestSan") or "").strip()
+556:         a_best_san = mv.get("bestMoveSan")
+557:         a_wl = _to_float_or_none(mv.get("winLoss"))
 ... (62 أسطر وسيطة داخل `compare_analyzer_with_oracle` محذوفة للاختصار) ...
-577:                 "oracleCpLossCapped": om.get("cpLossCapped"),
-578:                 "oracleEvalBefore": o_eval_before,
-579:                 "oracleEvalAfter": o_eval_after,
-580:                 "oracleDepth": o_depth,
-581:                 "oracleMateEvent": om.get("mateEvent"),
-582:                 "oracleMateIn": o_mate_in,
-583:                 "oracleHorizonProtected": bool(om.get("horizonProtected")),
-584:                 "oracleBestSan": om.get("bestSan"),
-585:                 "oraclePv": om.get("pvSan", [])[:5],
-586:                 "analyzerEvalBefore": a_eval_before,
-587:                 "analyzerEvalAfter": a_eval_after,
-588:                 "analyzerDepth": a_depth,
-589:                 "analyzerDepthAfter": a_depth_after,
-590:                 "analyzerBestSan": a_best_san,
-591:                 "analyzerWinLoss": mv.get("winLoss"),
-592:                 "analyzerCpLoss": mv.get("cpLoss"),
-593:                 "analyzerMateEvent": mv.get("mateEvent"),
-594:                 "analyzerMateIn": a_mate_in,
-595:                 "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
-596:                 "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
-597:             }
-598:             defects.append({
-599:                 "fingerprint": fp,
-600:                 "severity": sev,
-601:                 "category": "classification_mismatch",
-602:                 "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
-603:                 "evidence": evidence,
-604:                 "rootCauseHypothesis": hyp,
-605:             })
-606: 
-607:         # Missed mate vs no mateEvent reported
-608:         if om.get("mateEvent") == "allowed_mate" and mv.get("mateEvent") is None and a_cls not in ("blunder", "miss"):
-609:             defects.append({
-610:                 "fingerprint": "oracle_missed_allowed_mate",
-611:                 "severity": "significant",
-612:                 "category": "tactical_mate_error",
-613:                 "affectedFiles": ["scripts/analyze_pgn.py"],
-614:                 "evidence": {
-615:                     "gameId": game_id,
-616:                     **meta_fields,
-617:                     "ply": int(ply),
-618:                     "fen": om.get("fenBefore"),
-619:                     "san": san or om.get("san"),
-620:                     "field": "mateEvent",
-621:                     "actual": None,
-622:                     "expected": "allowed_mate",
-623:                     "oracleDepth": o_depth,
-624:                     "oracleMateIn": o_mate_in,
-625:                     "analyzerDepth": a_depth,
-626:                     "analyzerMateIn": a_mate_in,
-627:                     "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
-628:                     "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
-629:                 },
-630:                 "rootCauseHypothesis": f"المحلل لم يرصد السماح بكش مات قسري للنقلة {san or om.get('san')} عند ply {ply} رصده Oracle العميق.",
-631:             })
-632: 
-633:     return defects
+620:                 "oracleCpLossCapped": om.get("cpLossCapped"),
+621:                 "oracleEvalBefore": o_eval_before,
+622:                 "oracleEvalAfter": o_eval_after,
+623:                 "oracleDepth": o_depth,
+624:                 "oracleMateEvent": om.get("mateEvent"),
+625:                 "oracleMateIn": o_mate_in,
+626:                 "oracleHorizonProtected": bool(om.get("horizonProtected")),
+627:                 "oracleBestSan": om.get("bestSan"),
+628:                 "oraclePv": om.get("pvSan", [])[:5],
+629:                 "analyzerEvalBefore": a_eval_before,
+630:                 "analyzerEvalAfter": a_eval_after,
+631:                 "analyzerDepth": a_depth,
+632:                 "analyzerDepthAfter": a_depth_after,
+633:                 "analyzerBestSan": a_best_san,
+634:                 "analyzerWinLoss": mv.get("winLoss"),
+635:                 "analyzerCpLoss": mv.get("cpLoss"),
+636:                 "analyzerMateEvent": mv.get("mateEvent"),
+637:                 "analyzerMateIn": a_mate_in,
+638:                 "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
+639:                 "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
+640:             }
+641:             defects.append({
+642:                 "fingerprint": fp,
+643:                 "severity": sev,
+644:                 "category": "classification_mismatch",
+645:                 "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
+646:                 "evidence": evidence,
+647:                 "rootCauseHypothesis": hyp,
+648:             })
+649: 
+650:         # Missed mate vs no mateEvent reported
+651:         if om.get("mateEvent") == "allowed_mate" and mv.get("mateEvent") is None and a_cls not in ("blunder", "miss"):
+652:             defects.append({
+653:                 "fingerprint": "oracle_missed_allowed_mate",
+654:                 "severity": "significant",
+655:                 "category": "tactical_mate_error",
+656:                 "affectedFiles": ["scripts/analyze_pgn.py"],
+657:                 "evidence": {
+658:                     "gameId": game_id,
+659:                     **meta_fields,
+660:                     "ply": int(ply),
+661:                     "fen": om.get("fenBefore"),
+662:                     "san": san or om.get("san"),
+663:                     "field": "mateEvent",
+664:                     "actual": None,
+665:                     "expected": "allowed_mate",
+666:                     "oracleDepth": o_depth,
+667:                     "oracleMateIn": o_mate_in,
+668:                     "analyzerDepth": a_depth,
+669:                     "analyzerMateIn": a_mate_in,
+670:                     "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
+671:                     "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
+672:                 },
+673:                 "rootCauseHypothesis": f"المحلل لم يرصد السماح بكش مات قسري للنقلة {san or om.get('san')} عند ply {ply} رصده Oracle العميق.",
+674:             })
+675: 
+676:     return defects
 ```
 
-### `scripts/analyze_pgn.py` (الأسطر 3395–3400)
+### `scripts/analyze_pgn.py` (الأسطر 3647–3652)
 ```python
-3287: def classify_move_v4_with_rule(
-... (الفرع الحاكم داخل `classify_move_v4_with_rule` فقط: أسطر 3395–3400) ...
-3395: 
-3396:     # 6. Delayed mate -> ALWAYS inaccuracy
-3397:     if (not is_exact_best) and mate_event == "delayed_mate":
-3398:         return "inaccuracy", "إطالة غير ضرورية لمسافة كش مات الإجباري.", False, "mate_events"
-3399: 
-3400:     # 6b. Slower mate conversion (1..delayed_min_delta-1 moves slower) -> NEVER "best" when a strictly shorter mate exists
+3350: def classify_move_v4_with_rule(
+... (الفرع الحاكم داخل `classify_move_v4_with_rule` فقط: أسطر 3647–3652) ...
+3647:     sub_wl_cp_thresh = max(100, inaccuracy_min_cp)
+3648:     clear_cp_inaccuracy = (win_loss >= 4.0) and (((not is_decided_pos) and cp_loss >= sub_wl_cp_thresh) or cp_loss >= 200)
+3649:     if win_loss >= inaccuracy_min_wl or clear_cp_inaccuracy:
+3650:         return "inaccuracy", f"نقلة غير دقيقة بفقدان {win_loss:.1f}% ({cp_loss}cp).", False, "inaccuracy_winloss"
+3651: 
+3652:     # 13. Non-best minor losses -> excellent or good (aligned with Oracle Win% bands)
 ```
 
-## الأدلة الخام المحمية برمجياً (10)
+## الأدلة الخام المحمية برمجياً (8)
 
 ### 1. [BLOCKER] `D-50F0E3F8` — `numeric_unbounded_delta:evalDiffCp` — **⚠️ `legacy_incomplete` (non_canonical_expected)**
 - **الحالة:** `sent_in_prompt` | **التصنيف:** `numeric_integrity` | **عائلة السبب:** تباين عام في التصنيف أو التحقق
@@ -361,164 +365,100 @@
 }
 ```
 
-### 2. [SIGNIFICANT] `D-4CA7EDDA` — `oracle_cls_gap:inaccuracy_vs_best`
-- **الحالة:** `reopened` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** تضخم الخسارة الصفرية (zero-loss vs best)
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, li_8e014a8d69a7, cc_188296699275, sf_2600v2600_71319925bd` (التكرار: `9` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
-- **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف تصنيف النقلة Rxg5 عند ply 95: المحلل أعطى inaccuracy بينما Oracle العميق أعطى best (أفضل نقلة: Rgf7).
-- **أول رصد (سابق):** `cc_188296699275` | `ply 53` | `Kg2` (`inaccuracy` مقابل `best`)
-- **أمثلة متنوعة عبر النطاقات (5):** li_43a46d0a7aa0/ply 92 `e6` (n/a) • sf_2600v2600_71319925bd/ply 95 `Rxg5` (sf_strong) • li_43a46d0a7aa0/ply 96 `Ke7` (n/a) • sf_500v2200_04b0bc03a4/ply 39 `Qg3` (n/a) • cc_188296699275/ply 53 `Kg2` (n/a)
-- **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
-| الحقل | المحلل (Analyzer) | المرجع (Oracle) |
-| --- | --- | --- |
-| التصنيف | `inaccuracy` | `best` |
-| التقييم قبل/بعد | `9993` / `9989` | `1000.0` / `1000.0` |
-| winLoss (%) | `0.00%` | `0.00%` |
-| cpLossCapped | `0` | `0.0` |
-| العمق / المات | `depth=47` / `mateEvent=delayed_mate` / `mateIn=11` | `depth=20` / `oracleBestSan=Rgf7` / `oracleMateIn=23` / `oraclePv=Rgf7, Rge5, Ra8+, Rc8, Rxc8+` |
-- **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
-```json
-{
-  "gameId": "sf_2600v2600_71319925bd",
-  "source": "stockfish",
-  "rating": 2600,
-  "whiteRating": 2600,
-  "blackRating": 2600,
-  "timeControl": "local_engine",
-  "category": "sparring_2600v2600",
-  "ratingBand": "sf_strong",
-  "ply": 95,
-  "fen": "3k4/R5R1/P6p/1Pr3r1/2Bp4/1P1P3P/8/7K w - - 1 48",
-  "san": "Rxg5",
-  "field": "classification",
-  "actual": "inaccuracy",
-  "expected": "best",
-  "divergenceType": "classification_threshold_gap",
-  "oracleWinLoss": 0.0,
-  "oracleCpLossCapped": 0.0,
-  "oracleEvalBefore": 1000.0,
-  "oracleEvalAfter": 1000.0,
-  "oracleDepth": 20,
-  "oracleMateEvent": "delayed_mate",
-  "oracleMateIn": 23,
-  "oracleHorizonProtected": false,
-  "oracleBestSan": "Rgf7",
-  "oraclePv": [
-    "Rgf7",
-    "Rge5",
-    "Ra8+",
-    "Rc8",
-    "Rxc8+"
-  ],
-  "analyzerEvalBefore": 9993,
-  "analyzerEvalAfter": 9989,
-  "analyzerDepth": 47,
-  "analyzerDepthAfter": 36,
-  "analyzerBestSan": "Rgd7+",
-  "analyzerWinLoss": 0.0,
-  "analyzerCpLoss": 0,
-  "analyzerMateEvent": "delayed_mate",
-  "analyzerMateIn": 11,
-  "ruleCode": "mate_events",
-  "analyzerReasonAr": "إطالة غير ضرورية لمسافة كش مات الإجباري."
-}
-```
-
-### 3. [SIGNIFICANT] `D-AB65FC87` — `oracle_cls_gap:inaccuracy_vs_excellent`
+### 2. [SIGNIFICANT] `D-AB65FC87` — `oracle_cls_gap:inaccuracy_vs_excellent`
 - **الحالة:** `reopened` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** تباين عتبات تصنيف النقلات بين المحلل والمرجع (oracle_cls_gap)
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, sf_700v700_e52a379e02` (التكرار: `7` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `700 vs 700` | النطاق: `sf_mid`
+- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, sf_700v700_e52a379e02, cc_189250699805` (التكرار: `8` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `chesscom` | التصنيف (أبيض/أسود): `2771 / 2521` | التحكم بالوقت: `blitz` | النطاق: `high`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف تصنيف النقلة Ne5 عند ply 71: المحلل أعطى inaccuracy بينما Oracle العميق أعطى excellent (أفضل نقلة: Qh6).
+- **الفرضية الجذرية:** اختلاف تصنيف النقلة Rd1 عند ply 99: المحلل أعطى inaccuracy بينما Oracle العميق أعطى excellent (أفضل نقلة: Bc4).
 - **أول رصد (سابق):** `li_43a46d0a7aa0` | `ply 57` | `Bc2` (`inaccuracy` مقابل `excellent`)
-- **أمثلة متنوعة عبر النطاقات (5):** li_43a46d0a7aa0/ply 60 `Qxe5` (n/a) • sf_700v700_e52a379e02/ply 71 `Ne5` (sf_mid) • li_43a46d0a7aa0/ply 70 `Qb4+` (n/a) • sf_500v2200_04b0bc03a4/ply 38 `Qd7` (n/a) • sf_500v2200_04b0bc03a4/ply 66 `Rxe3+` (n/a)
+- **أمثلة متنوعة عبر النطاقات (5):** sf_500v2200_04b0bc03a4/ply 38 `Qd7` (n/a) • sf_700v700_e52a379e02/ply 71 `Ne5` (sf_mid) • cc_189250699805/ply 99 `Rd1` (high) • li_43a46d0a7aa0/ply 70 `Qb4+` (n/a) • li_43a46d0a7aa0/ply 60 `Qxe5` (n/a)
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
 | التصنيف | `inaccuracy` | `excellent` |
-| التقييم قبل/بعد | `912` / `742` | `825.0` / `665.0` |
-| winLoss (%) | `4.12%` | `3.38%` |
-| cpLossCapped | `229` | `160.0` |
-| العمق / المات | `depth=16` / `mateEvent=غير متوفر في اللقطة` / `mateIn=غير متوفر في اللقطة` | `depth=14` / `oracleBestSan=Qh6` / `oracleMateIn=غير متوفر في اللقطة` / `oraclePv=Qh6, e5, Qg6+, Kh8, Ne7` |
+| التقييم قبل/بعد | `-599` / `-860` | `-628.0` / `-703.0` |
+| winLoss (%) | `4.08%` | `2.02%` |
+| cpLossCapped | `156` | `75.0` |
+| العمق / المات | `depth=18` / `mateEvent=غير متوفر في اللقطة` / `mateIn=غير متوفر في اللقطة` | `depth=14` / `oracleBestSan=Bc4` / `oracleMateIn=غير متوفر في اللقطة` / `oraclePv=Bc4, Qg4+, Kh2, Nxg5, Bd5` |
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "gameId": "sf_700v700_e52a379e02",
-  "source": "stockfish",
-  "rating": 700,
-  "whiteRating": 700,
-  "blackRating": 700,
-  "timeControl": "local_engine",
-  "category": "sparring_700v700",
-  "ratingBand": "sf_mid",
-  "ply": 71,
-  "fen": "4rrk1/pp1b4/2NPp3/2q4p/7p/3R1P2/PB1Q2PK/8 w - - 2 36",
-  "san": "Ne5",
+  "gameId": "cc_189250699805",
+  "source": "chesscom",
+  "rating": 2646,
+  "whiteRating": 2771,
+  "blackRating": 2521,
+  "timeControl": "blitz",
+  "category": "online_real",
+  "ratingBand": "high",
+  "ply": 99,
+  "fen": "8/p5k1/6p1/5pP1/4n3/1B5q/P4P2/5RK1 w - - 0 50",
+  "san": "Rd1",
   "field": "classification",
   "actual": "inaccuracy",
   "expected": "excellent",
   "divergenceType": "classification_threshold_gap",
-  "oracleWinLoss": 0.0338,
-  "oracleCpLossCapped": 160.0,
-  "oracleEvalBefore": 825.0,
-  "oracleEvalAfter": 665.0,
+  "oracleWinLoss": 0.0202,
+  "oracleCpLossCapped": 75.0,
+  "oracleEvalBefore": -628.0,
+  "oracleEvalAfter": -703.0,
   "oracleDepth": 14,
   "oracleMateEvent": null,
   "oracleMateIn": null,
   "oracleHorizonProtected": false,
-  "oracleBestSan": "Qh6",
+  "oracleBestSan": "Bc4",
   "oraclePv": [
-    "Qh6",
-    "e5",
-    "Qg6+",
-    "Kh8",
-    "Ne7"
+    "Bc4",
+    "Qg4+",
+    "Kh2",
+    "Nxg5",
+    "Bd5"
   ],
-  "analyzerEvalBefore": 912,
-  "analyzerEvalAfter": 742,
-  "analyzerDepth": 16,
+  "analyzerEvalBefore": -599,
+  "analyzerEvalAfter": -860,
+  "analyzerDepth": 18,
   "analyzerDepthAfter": 15,
-  "analyzerBestSan": "Qh6",
-  "analyzerWinLoss": 4.12,
-  "analyzerCpLoss": 229,
+  "analyzerBestSan": "Rc1",
+  "analyzerWinLoss": 4.08,
+  "analyzerCpLoss": 156,
   "analyzerMateEvent": null,
   "analyzerMateIn": null,
   "ruleCode": "inaccuracy_winloss",
-  "analyzerReasonAr": "نقلة غير دقيقة بفقدان 4.1% (229cp)."
+  "analyzerReasonAr": "نقلة غير دقيقة بفقدان 4.1% (156cp)."
 }
 ```
 
-### 4. [SIGNIFICANT] `D-D01AE79C` — `oracle_cls_gap:blunder_vs_best`
+### 3. [SIGNIFICANT] `D-D01AE79C` — `oracle_cls_gap:blunder_vs_best`
 - **الحالة:** `reopened` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** تضخم الخسارة الصفرية (zero-loss vs best)
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, sf_1000v1800_8fd765c215, li_8e014a8d69a7, sf_2600v2600_71319925bd` (التكرار: `12` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
+- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_500v2200_04b0bc03a4, sf_1000v1800_8fd765c215, li_8e014a8d69a7, sf_2600v2600_71319925bd, cc_189250699805, sf_1500v1500_2fae4950ee` (التكرار: `14` | على `analyzerHash` الحالي: `2`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `1500 vs 1500` | النطاق: `sf_mid`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف تصنيف النقلة Kh7 عند ply 114: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: g2+).
+- **الفرضية الجذرية:** اختلاف تصنيف النقلة Kh1 عند ply 125: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Kg2).
 - **أول رصد (سابق):** `li_43a46d0a7aa0` | `ply 95` | `Bxd5` (`blunder` مقابل `best`)
-- **أمثلة متنوعة عبر النطاقات (5):** sf_500v2200_04b0bc03a4/ply 75 `f3` (n/a) • sf_2600v2600_71319925bd/ply 114 `Kh7` (sf_strong) • sf_500v2200_04b0bc03a4/ply 81 `Kf2` (n/a) • sf_500v2200_04b0bc03a4/ply 83 `Nb2` (n/a) • sf_1000v1800_8fd765c215/ply 110 `Kc7` (n/a)
+- **أمثلة متنوعة عبر النطاقات (5):** sf_500v2200_04b0bc03a4/ply 81 `Kf2` (n/a) • cc_189250699805/ply 115 `Kc1` (high) • sf_2600v2600_71319925bd/ply 114 `Kh7` (sf_strong) • sf_1500v1500_2fae4950ee/ply 125 `Kh1` (sf_mid) • sf_500v2200_04b0bc03a4/ply 83 `Nb2` (n/a)
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
 | التصنيف | `blunder` | `best` |
-| التقييم قبل/بعد | `9997` / `9998` | `-1000.0` / `-1000.0` |
+| التقييم قبل/بعد | `-9993` / `-9997` | `-1000.0` / `-1000.0` |
 | winLoss (%) | `0.00%` | `0.00%` |
 | cpLossCapped | `0` | `0.0` |
-| العمق / المات | `depth=7` / `mateEvent=allowed_mate` / `mateIn=2` | `depth=20` / `oracleBestSan=g2+` / `oracleMateIn=-2` / `oraclePv=g2+, Kxg2, Kh6, Qf8+, Kg6` |
+| العمق / المات | `depth=33` / `mateEvent=allowed_mate` / `mateIn=3` | `depth=14` / `oracleBestSan=Kg2` / `oracleMateIn=-3` / `oraclePv=Kg2, Rxf8, hxg7+, Kxg7, Nxd2` |
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "gameId": "sf_2600v2600_71319925bd",
+  "gameId": "sf_1500v1500_2fae4950ee",
   "source": "stockfish",
-  "rating": 2600,
-  "whiteRating": 2600,
-  "blackRating": 2600,
+  "rating": 1500,
+  "whiteRating": 1500,
+  "blackRating": 1500,
   "timeControl": "local_engine",
-  "category": "sparring_2600v2600",
-  "ratingBand": "sf_strong",
-  "ply": 114,
-  "fen": "1Q6/8/6k1/4Q3/3p4/1P1P2pP/8/7K b - - 3 57",
-  "san": "Kh7",
+  "category": "sparring_1500v1500",
+  "ratingBand": "sf_mid",
+  "ply": 125,
+  "fen": "3r1Qnk/6p1/1q5P/8/5P1P/8/3p4/3b1NK1 w - - 2 63",
+  "san": "Kh1",
   "field": "classification",
   "actual": "blunder",
   "expected": "best",
@@ -527,108 +467,106 @@
   "oracleCpLossCapped": 0.0,
   "oracleEvalBefore": -1000.0,
   "oracleEvalAfter": -1000.0,
-  "oracleDepth": 20,
+  "oracleDepth": 14,
   "oracleMateEvent": null,
-  "oracleMateIn": -2,
+  "oracleMateIn": -3,
   "oracleHorizonProtected": false,
-  "oracleBestSan": "g2+",
+  "oracleBestSan": "Kg2",
   "oraclePv": [
-    "g2+",
-    "Kxg2",
-    "Kh6",
-    "Qf8+",
-    "Kg6"
+    "Kg2",
+    "Rxf8",
+    "hxg7+",
+    "Kxg7",
+    "Nxd2"
   ],
-  "analyzerEvalBefore": 9997,
-  "analyzerEvalAfter": 9998,
-  "analyzerDepth": 7,
-  "analyzerDepthAfter": 4,
-  "analyzerBestSan": "g2+",
+  "analyzerEvalBefore": -9993,
+  "analyzerEvalAfter": -9997,
+  "analyzerDepth": 33,
+  "analyzerDepthAfter": 18,
+  "analyzerBestSan": "Kg2",
   "analyzerWinLoss": 0.0,
   "analyzerCpLoss": 0,
   "analyzerMateEvent": "allowed_mate",
-  "analyzerMateIn": 2,
+  "analyzerMateIn": 3,
   "ruleCode": "mate_events",
-  "analyzerReasonAr": "خطأ فادح: سمحت النقلة بمات إجباري قريب للخصم (M2)."
+  "analyzerReasonAr": "خطأ فادح: سمحت النقلة بمات إجباري قريب للخصم (M3)."
 }
 ```
 
-### 5. [SIGNIFICANT] `D-577BA165` — `oracle_cls_gap:mistake_vs_best`
-- **الحالة:** `reopened` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** تضخم الخسارة الصفرية (zero-loss vs best)
-- **المباريات المختلفة:** `li_43a46d0a7aa0, sf_1000v1800_8fd765c215, li_8e014a8d69a7, cc_187133389280, edge_en_passant_pin_illegal, sf_2600v2600_71319925bd` (التكرار: `10` | على `analyzerHash` الحالي: `2`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
+### 4. [SIGNIFICANT] `D-262C8B80` — `oracle_cls_gap:excellent_vs_inaccuracy`
+- **الحالة:** `open` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** تباين عتبات تصنيف النقلات بين المحلل والمرجع (oracle_cls_gap)
+- **المباريات المختلفة:** `cc_189250699805` (التكرار: `2` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `chesscom` | التصنيف (أبيض/أسود): `2771 / 2521` | التحكم بالوقت: `blitz` | النطاق: `high`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** اختلاف تصنيف النقلة Kd8 عند ply 94: المحلل أعطى mistake بينما Oracle العميق أعطى best (أفضل نقلة: Rxg7).
-- **أول رصد (سابق):** `li_43a46d0a7aa0` | `ply 97` | `Kb1` (`mistake` مقابل `best`)
-- **أمثلة متنوعة عبر النطاقات (5):** cc_187133389280/ply 106 `Kd6` (high) • edge_en_passant_pin_illegal/ply 3 `Kb3` (edgeCase) • li_43a46d0a7aa0/ply 97 `Kb1` (n/a) • sf_2600v2600_71319925bd/ply 94 `Kd8` (sf_strong) • cc_187133389280/ply 108 `Ke7` (high)
+- **الفرضية الجذرية:** اختلاف تصنيف النقلة Qxf2+ عند ply 112: المحلل أعطى excellent بينما Oracle العميق أعطى inaccuracy (أفضل نقلة: Kxd7).
+- **أول رصد (سابق):** `cc_189250699805` | `ply 49` | `h3` (`excellent` مقابل `inaccuracy`)
+- **أمثلة متنوعة عبر النطاقات (2):** cc_189250699805/ply 49 `h3` (high) • cc_189250699805/ply 112 `Qxf2+` (high)
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
-| التصنيف | `mistake` | `best` |
-| التقييم قبل/بعد | `9989` / `9993` | `-1000.0` / `-1000.0` |
+| التصنيف | `excellent` | `inaccuracy` |
+| التقييم قبل/بعد | `-9996` / `-9994` | `1000.0` / `1000.0` |
 | winLoss (%) | `0.00%` | `0.00%` |
 | cpLossCapped | `0` | `0.0` |
-| العمق / المات | `depth=33` / `mateEvent=allowed_mate` / `mateIn=7` | `depth=20` / `oracleBestSan=Rxg7` / `oracleMateIn=-10` / `oraclePv=Rxg7, Rxg7, Kf8, Rf7+, Ke8` |
+| العمق / المات | `depth=84` / `mateEvent=slower_mate` / `mateIn=6` | `depth=14` / `oracleBestSan=Kxd7` / `oracleMateIn=5` / `oraclePv=Kxd7, Be6+, Kd8, a3, Qxf2+` |
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "gameId": "sf_2600v2600_71319925bd",
-  "source": "stockfish",
-  "rating": 2600,
-  "whiteRating": 2600,
-  "blackRating": 2600,
-  "timeControl": "local_engine",
-  "category": "sparring_2600v2600",
-  "ratingBand": "sf_strong",
-  "ply": 94,
-  "fen": "4k3/R5R1/P6p/1Pr3r1/2Bp4/1P1P3P/8/7K b - - 0 47",
-  "san": "Kd8",
+  "gameId": "cc_189250699805",
+  "source": "chesscom",
+  "rating": 2646,
+  "whiteRating": 2771,
+  "blackRating": 2521,
+  "timeControl": "blitz",
+  "category": "online_real",
+  "ratingBand": "high",
+  "ply": 112,
+  "fen": "4k3/p2R4/6p1/5pP1/4n3/1B3q2/P4P2/4K3 b - - 13 56",
+  "san": "Qxf2+",
   "field": "classification",
-  "actual": "mistake",
-  "expected": "best",
+  "actual": "excellent",
+  "expected": "inaccuracy",
   "divergenceType": "classification_threshold_gap",
   "oracleWinLoss": 0.0,
   "oracleCpLossCapped": 0.0,
-  "oracleEvalBefore": -1000.0,
-  "oracleEvalAfter": -1000.0,
-  "oracleDepth": 20,
-  "oracleMateEvent": null,
-  "oracleMateIn": -10,
+  "oracleEvalBefore": 1000.0,
+  "oracleEvalAfter": 1000.0,
+  "oracleDepth": 14,
+  "oracleMateEvent": "delayed_mate",
+  "oracleMateIn": 5,
   "oracleHorizonProtected": false,
-  "oracleBestSan": "Rxg7",
+  "oracleBestSan": "Kxd7",
   "oraclePv": [
-    "Rxg7",
-    "Rxg7",
-    "Kf8",
-    "Rf7+",
-    "Ke8"
+    "Kxd7",
+    "Be6+",
+    "Kd8",
+    "a3",
+    "Qxf2+"
   ],
-  "analyzerEvalBefore": 9989,
-  "analyzerEvalAfter": 9993,
-  "analyzerDepth": 33,
-  "analyzerDepthAfter": 47,
-  "analyzerBestSan": "Rxg7",
+  "analyzerEvalBefore": -9996,
+  "analyzerEvalAfter": -9994,
+  "analyzerDepth": 84,
+  "analyzerDepthAfter": 44,
+  "analyzerBestSan": "Kxd7",
   "analyzerWinLoss": 0.0,
   "analyzerCpLoss": 0,
-  "analyzerMateEvent": "allowed_mate",
-  "analyzerMateIn": 7,
-  "ruleCode": "mate_events",
-  "analyzerReasonAr": "الوضعية كانت خاسرة لكن النقلة سمحت بمات إجباري للخصم."
+  "analyzerMateEvent": "slower_mate",
+  "analyzerMateIn": 6,
+  "ruleCode": "slower_mate(M4->M6)",
+  "analyzerReasonAr": "نقلة تحافظ على كش مات إجباري بمسافة أبطأ من المسار الأقصر."
 }
 ```
 
-### 6. [SIGNIFICANT] `D-12177701` — `oracle_missed_allowed_mate`
-- **الحالة:** `reopened` | **التصنيف:** `tactical_mate_error` | **عائلة السبب:** تصنيف المات وانتقالات التقييم (allowed_mate / missed_mate / slower_mate)
-- **المباريات المختلفة:** `sf_500v2200_04b0bc03a4, li_8e014a8d69a7, cc_187133389280` (التكرار: `7` | على `analyzerHash` الحالي: `0`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `chesscom` | التصنيف (أبيض/أسود): `2997 / 2935` | التحكم بالوقت: `blitz` | النطاق: `high`
+### 5. [MINOR] `D-A595D156` — `arabic_note:ply16_cp_description`
+- **الحالة:** `open` | **التصنيف:** `arabic_semantic_note` | **عائلة السبب:** تباين عام في التصنيف أو التحقق
+- **المباريات المختلفة:** `cc_189250699805` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `chesscom` | التصنيف (أبيض/أسود): `2771 / 2521` | التحكم بالوقت: `blitz` | النطاق: `high`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py`
-- **الفرضية الجذرية:** فشل المحلل في رصد المات الإجباري الذي كشفه Oracle عند النقلة 96.
-- **أول رصد (سابق):** `sf_500v2200_04b0bc03a4` | `ply 67` | `Kf1` (`None` مقابل `allowed_mate`)
-- **أمثلة متنوعة عبر النطاقات (5):** sf_500v2200_04b0bc03a4/ply 69 `Rg3` (n/a) • cc_187133389280/ply 94 `Kd5` (high) • cc_187133389280/ply 96 `Rxc6+` (high) • sf_500v2200_04b0bc03a4/ply 67 `Kf1` (n/a) • cc_187133389280/ply 96 `None` (high)
+- **الفرضية الجذرية:** الوصف النصي يكرر القيمة الرقمية دون تحليل دلالي إضافي للنقلة.
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
-| التصنيف | `غير متوفر في اللقطة` | `allowed_mate` |
+| التصنيف | `نقلة ممتازة قريبة من الأدق بفارق 26cp (2.4%).` | `excellent` |
 | التقييم قبل/بعد | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` |
 | winLoss (%) | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
 | cpLossCapped | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
@@ -636,32 +574,34 @@
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "ply": 96,
-  "fen": "8/2r4p/2R3pP/1B1k1pP1/1P3P2/2K5/8/8 b - - 0 48",
-  "field": "mateEvent",
-  "actual": null,
-  "expected": "allowed_mate",
-  "gameId": "cc_187133389280",
+  "ply": 16,
+  "fen": "",
+  "field": "classificationReasonAr",
+  "actual": "نقلة ممتازة قريبة من الأدق بفارق 26cp (2.4%).",
+  "numericField": "cpLoss",
+  "numericValue": 26,
+  "expected": "excellent",
+  "gameId": "cc_189250699805",
   "source": "chesscom",
-  "rating": 2966,
-  "whiteRating": 2997,
-  "blackRating": 2935,
+  "rating": 2646,
+  "whiteRating": 2771,
+  "blackRating": 2521,
   "timeControl": "blitz",
   "category": "online_real",
   "ratingBand": "high"
 }
 ```
 
-### 7. [MINOR] `D-3EA82361` — `arabic_note:ply1_cls_mismatch`
+### 6. [MINOR] `D-44C76F10` — `arabic_note:ply18_cp_description`
 - **الحالة:** `open` | **التصنيف:** `arabic_semantic_note` | **عائلة السبب:** تباين عام في التصنيف أو التحقق
-- **المباريات المختلفة:** `edge_en_passant_pin_illegal` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `edgeCase` | الفئة: `en_passant_pin_illegal` | halfmoveClock: `0` | ply: `1` | النطاق: `edgeCase`
+- **المباريات المختلفة:** `cc_189250699805` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `chesscom` | التصنيف (أبيض/أسود): `2771 / 2521` | التحكم بالوقت: `blitz` | النطاق: `high`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py`
-- **الفرضية الجذرية:** المحلل صنف النقلة كـ mistake بينما Oracle صنفها blunder مع وجود فرق تقييم حاد.
+- **الفرضية الجذرية:** الوصف النصي يكرر القيمة الرقمية دون تحليل دلالي إضافي للنقلة.
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
-| التصنيف | `mistake` | `blunder` |
+| التصنيف | `نقلة ممتازة قريبة من الأدق بفارق 29cp (2.6%).` | `excellent` |
 | التقييم قبل/بعد | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` |
 | winLoss (%) | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
 | cpLossCapped | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
@@ -669,32 +609,34 @@
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "ply": 1,
-  "fen": "8/8/8/K2pP2r/8/8/8/4k3 w - - 0 1",
+  "ply": 18,
+  "fen": "",
   "field": "classificationReasonAr",
-  "actual": "mistake",
-  "numericField": "winLoss",
-  "numericValue": 0.0,
-  "expected": "blunder",
-  "gameId": "edge_en_passant_pin_illegal",
-  "source": "edgeCase",
-  "timeControl": "synthetic",
-  "category": "en_passant_pin_illegal",
-  "halfmoveClock": 0,
-  "ratingBand": "edgeCase"
+  "actual": "نقلة ممتازة قريبة من الأدق بفارق 29cp (2.6%).",
+  "numericField": "cpLoss",
+  "numericValue": 29,
+  "expected": "excellent",
+  "gameId": "cc_189250699805",
+  "source": "chesscom",
+  "rating": 2646,
+  "whiteRating": 2771,
+  "blackRating": 2521,
+  "timeControl": "blitz",
+  "category": "online_real",
+  "ratingBand": "high"
 }
 ```
 
-### 8. [MINOR] `D-28612EFC` — `arabic_note:ply3_cls_mismatch`
-- **الحالة:** `open` | **التصنيف:** `arabic_semantic_note` | **عائلة السبب:** تباين عام في التصنيف أو التحقق
-- **المباريات المختلفة:** `edge_en_passant_pin_illegal` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `edgeCase` | الفئة: `en_passant_pin_illegal` | halfmoveClock: `0` | ply: `3` | النطاق: `edgeCase`
+### 7. [MINOR] `D-A1C245A3` — `arabic_note:inaccuracy_description_mismatch`
+- **الحالة:** `open` | **التصنيف:** `arabic_semantic_note` | **عائلة السبب:** معادلات الدقة وCAPS والترتيب النسبي
+- **المباريات المختلفة:** `sf_1500v1500_2fae4950ee` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `1500 vs 1500` | النطاق: `sf_mid`
 - **الملفات المتأثرة:** `scripts/analyze_pgn.py`
-- **الفرضية الجذرية:** المحلل صنف النقلة كـ mistake بينما Oracle صنفها best.
+- **الفرضية الجذرية:** الوصف النصي يخلط بين النسبة المئوية والقيمة المطلقة للتقييم (cpLoss).
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
-| التصنيف | `mistake` | `best` |
+| التصنيف | `نقلة غير دقيقة بفقدان 11.5% (135cp)` | `inaccuracy` |
 | التقييم قبل/بعد | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` |
 | winLoss (%) | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
 | cpLossCapped | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
@@ -702,143 +644,56 @@
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "ply": 3,
-  "fen": "8/8/8/3pP2r/K7/8/3k4/8 w - - 2 2",
+  "ply": 13,
+  "fen": "",
   "field": "classificationReasonAr",
-  "actual": "mistake",
-  "numericField": "winLoss",
-  "numericValue": 0.0,
-  "expected": "best",
-  "gameId": "edge_en_passant_pin_illegal",
-  "source": "edgeCase",
-  "timeControl": "synthetic",
-  "category": "en_passant_pin_illegal",
-  "halfmoveClock": 0,
-  "ratingBand": "edgeCase"
+  "actual": "نقلة غير دقيقة بفقدان 11.5% (135cp)",
+  "numericField": "cpLoss",
+  "numericValue": 135.0,
+  "expected": "inaccuracy",
+  "gameId": "sf_1500v1500_2fae4950ee",
+  "source": "stockfish",
+  "rating": 1500,
+  "whiteRating": 1500,
+  "blackRating": 1500,
+  "timeControl": "local_engine",
+  "category": "sparring_1500v1500",
+  "ratingBand": "sf_mid"
 }
 ```
 
-### 9. [SIGNIFICANT] `D-EEF50C52` — `oracle_best_move_penalized:mistake_vs_best`
-- **الحالة:** `open` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** معاقبة أفضل نقلة محرك (bestMove == san penalized)
-- **المباريات المختلفة:** `sf_2600v2600_71319925bd` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
-- **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** النقلة Rcc5 عند ply 92 مطابقة لأفضل نقلة محرك (oracleBestSan=Rcc5، oracleWinLoss=0.0%) لكن المحلل أعطاها mistake (2.1% / 0.0cp، bestMoveSan=Rxg7).
+### 8. [MINOR] `D-CD2DD5AD` — `arabic_note:mistake_description_mismatch`
+- **الحالة:** `open` | **التصنيف:** `arabic_semantic_note` | **عائلة السبب:** تباين عام في التصنيف أو التحقق
+- **المباريات المختلفة:** `sf_1500v1500_2fae4950ee` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
+- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `1500 vs 1500` | النطاق: `sf_mid`
+- **الملفات المتأثرة:** `scripts/analyze_pgn.py`
+- **الفرضية الجذرية:** تكرار نمط الوصف غير الدقيق الذي يربط النسبة المئوية بـ cpLoss بشكل غير متسق.
 - **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
 | الحقل | المحلل (Analyzer) | المرجع (Oracle) |
 | --- | --- | --- |
-| التصنيف | `mistake` | `best` |
-| التقييم قبل/بعد | `1043` / `9992` | `-1000.0` / `-1000.0` |
-| winLoss (%) | `2.10%` | `0.00%` |
-| cpLossCapped | `0` | `0.0` |
-| العمق / المات | `depth=21` / `mateEvent=allowed_mate` / `mateIn=8` | `depth=20` / `oracleBestSan=Rcc5` / `oracleMateIn=-17` / `oraclePv=Rcc5, Rxa7, Rc8, Rh7, Rg8` |
+| التصنيف | `خطأ تكتيكي/وضعي بفقدان 14.3% (172cp)` | `mistake` |
+| التقييم قبل/بعد | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` | `غير متوفر في اللقطة` / `غير متوفر في اللقطة` |
+| winLoss (%) | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
+| cpLossCapped | `غير متوفر في اللقطة` | `غير متوفر في اللقطة` |
+| العمق / المات | `depth=غير متوفر في اللقطة` / `mateEvent=غير متوفر في اللقطة` / `mateIn=غير متوفر في اللقطة` | `depth=غير متوفر في اللقطة` / `oracleBestSan=غير متوفر في اللقطة` / `oracleMateIn=غير متوفر في اللقطة` / `oraclePv=غير متوفر في اللقطة` |
 - **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
 ```json
 {
-  "gameId": "sf_2600v2600_71319925bd",
+  "ply": 14,
+  "fen": "",
+  "field": "classificationReasonAr",
+  "actual": "خطأ تكتيكي/وضعي بفقدان 14.3% (172cp)",
+  "numericField": "cpLoss",
+  "numericValue": 172.0,
+  "expected": "mistake",
+  "gameId": "sf_1500v1500_2fae4950ee",
   "source": "stockfish",
-  "rating": 2600,
-  "whiteRating": 2600,
-  "blackRating": 2600,
+  "rating": 1500,
+  "whiteRating": 1500,
+  "blackRating": 1500,
   "timeControl": "local_engine",
-  "category": "sparring_2600v2600",
-  "ratingBand": "sf_strong",
-  "ply": 92,
-  "fen": "2r1k3/p4RR1/P6p/1P4r1/2Bp4/1P1P3P/8/7K b - - 0 46",
-  "san": "Rcc5",
-  "field": "classification",
-  "actual": "mistake",
-  "expected": "best",
-  "divergenceType": "best_move_penalized",
-  "oracleWinLoss": 0.0,
-  "oracleCpLossCapped": 0.0,
-  "oracleEvalBefore": -1000.0,
-  "oracleEvalAfter": -1000.0,
-  "oracleDepth": 20,
-  "oracleMateEvent": null,
-  "oracleMateIn": -17,
-  "oracleHorizonProtected": false,
-  "oracleBestSan": "Rcc5",
-  "oraclePv": [
-    "Rcc5",
-    "Rxa7",
-    "Rc8",
-    "Rh7",
-    "Rg8"
-  ],
-  "analyzerEvalBefore": 1043,
-  "analyzerEvalAfter": 9992,
-  "analyzerDepth": 21,
-  "analyzerDepthAfter": 24,
-  "analyzerBestSan": "Rxg7",
-  "analyzerWinLoss": 2.1,
-  "analyzerCpLoss": 0,
-  "analyzerMateEvent": "allowed_mate",
-  "analyzerMateIn": 8,
-  "ruleCode": "mate_events",
-  "analyzerReasonAr": "الوضعية كانت خاسرة لكن النقلة سمحت بمات إجباري للخصم."
-}
-```
-
-### 10. [SIGNIFICANT] `D-F4610EBA` — `oracle_best_move_penalized:inaccuracy_vs_best`
-- **الحالة:** `open` | **التصنيف:** `classification_mismatch` | **عائلة السبب:** معاقبة أفضل نقلة محرك (bestMove == san penalized)
-- **المباريات المختلفة:** `sf_2600v2600_71319925bd` (التكرار: `1` | على `analyzerHash` الحالي: `1`)
-- **تفاصيل المباراة / التصنيف:** المصدر: `stockfish` | مستويات المواجهة: `2600 vs 2600` | النطاق: `sf_strong`
-- **الملفات المتأثرة:** `scripts/analyze_pgn.py, src/review/classifier.ts`
-- **الفرضية الجذرية:** النقلة Rxa7 عند ply 93 مطابقة لأفضل نقلة محرك (oracleBestSan=Rxa7، oracleWinLoss=0.0%) لكن المحلل أعطاها inaccuracy (0.0% / 0.0cp، bestMoveSan=Rh7).
-- **مقارنة المحلل مقابل المرجع جنباً إلى جنب (وحدة `winLoss` موحّدة بـ `%`، والقيم الخام محفوظة داخل JSON):**
-| الحقل | المحلل (Analyzer) | المرجع (Oracle) |
-| --- | --- | --- |
-| التصنيف | `inaccuracy` | `best` |
-| التقييم قبل/بعد | `9992` / `9986` | `1000.0` / `1000.0` |
-| winLoss (%) | `0.00%` | `0.00%` |
-| cpLossCapped | `0` | `0.0` |
-| العمق / المات | `depth=24` / `mateEvent=delayed_mate` / `mateIn=14` | `depth=20` / `oracleBestSan=Rxa7` / `oracleMateIn=16` / `oraclePv=Rxa7, Rxg7, Rxg7, Rf5, Rh7` |
-- **الدليل الكامل القابل لإعادة الإنتاج (JSON):**
-```json
-{
-  "gameId": "sf_2600v2600_71319925bd",
-  "source": "stockfish",
-  "rating": 2600,
-  "whiteRating": 2600,
-  "blackRating": 2600,
-  "timeControl": "local_engine",
-  "category": "sparring_2600v2600",
-  "ratingBand": "sf_strong",
-  "ply": 93,
-  "fen": "4k3/p4RR1/P6p/1Pr3r1/2Bp4/1P1P3P/8/7K w - - 1 47",
-  "san": "Rxa7",
-  "field": "classification",
-  "actual": "inaccuracy",
-  "expected": "best",
-  "divergenceType": "best_move_penalized",
-  "oracleWinLoss": 0.0,
-  "oracleCpLossCapped": 0.0,
-  "oracleEvalBefore": 1000.0,
-  "oracleEvalAfter": 1000.0,
-  "oracleDepth": 20,
-  "oracleMateEvent": null,
-  "oracleMateIn": 16,
-  "oracleHorizonProtected": false,
-  "oracleBestSan": "Rxa7",
-  "oraclePv": [
-    "Rxa7",
-    "Rxg7",
-    "Rxg7",
-    "Rf5",
-    "Rh7"
-  ],
-  "analyzerEvalBefore": 9992,
-  "analyzerEvalAfter": 9986,
-  "analyzerDepth": 24,
-  "analyzerDepthAfter": 33,
-  "analyzerBestSan": "Rh7",
-  "analyzerWinLoss": 0.0,
-  "analyzerCpLoss": 0,
-  "analyzerMateEvent": "delayed_mate",
-  "analyzerMateIn": 14,
-  "ruleCode": "mate_events",
-  "analyzerReasonAr": "إطالة غير ضرورية لمسافة كش مات الإجباري."
+  "category": "sparring_1500v1500",
+  "ratingBand": "sf_mid"
 }
 ```
 
@@ -852,10 +707,11 @@
 ## المرجع الدستوري الثابت
 > **ملاحظة تسمية:** الملفات الصادرة للمستخدم تُحفظ وتُرسل بترقيم تسلسلي رقمي (`lab/prompts/1.md`, `2.md`, ...) ويُستخدم `latest_prompt.md` كمرآة داخلية صامتة فقط.
 
-# دستور المراجعة والتشخيص وصناعة البرومبت — ChessLab v6.0 (rev 600)
+# دستور المراجعة والتشخيص وصناعة البرومبت — ChessLab v7.0 (rev 700)
 
 ## 1. القاعدة الذهبية: إلغاء صلاحية التعديل التلقائي نهائياً وترتيب المزوّدين الفعلي
 - يُمنع منعاً باتاً على أي نموذج ذكاء اصطناعي (Gemini أو Groq أو OpenRouter) تعديل الكود أو ضبط المعاملات أو كتابة رقعة (patch) أو فتح Pull Request أو تنفيذ دمج تلقائي.
+- تعديل `tuned_params.json` محصور حصراً بالمُحسِّن الرياضي المعزول (`lab/tuner/`) عبر Pull Request مستقل وموافقة بشرية صريحة من أزرار تليجرام (مع عدم لمس `lab/data/anchor83.sha256`).
 - **الترتيب الفعلي لمزوّدي الذكاء الاصطناعي في كل المهام:**
   1. **Gemini أساسياً:** تدوير جميع مفاتيحه (`GEMINI_API_KEYS` / `GEMINI_API_KEY` / `GEMINI_API_KEY_1..12`) مع تهدئة مؤقتة على مستوى النموذج عند HTTP `503` و`429` و`timeout` و`404`.
   2. **Groq احتياطياً أولاً:** يُستدعى فقط عند تعذّر أو استنزاف جميع مفاتيح Gemini.

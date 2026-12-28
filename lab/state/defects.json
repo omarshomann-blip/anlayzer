@@ -653,10 +653,10 @@
         }
       ],
       "rootCauseHypothesis": "اختلاف تصنيف النقلة Rd1 عند ply 99: المحلل أعطى inaccuracy بينما Oracle العميق أعطى excellent (أفضل نقلة: Bc4).",
-      "status": "reopened",
+      "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-26T13:09:28Z",
       "lastSeenUtc": "2026-12-28T12:15:09Z",
-      "sentGameCount": 3,
+      "sentGameCount": 4,
       "hashGameIds": {
         "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e": [
           "sf_700v700_e52a379e02"
@@ -816,25 +816,26 @@
         "sf_1000v1800_8fd765c215",
         "li_8e014a8d69a7",
         "sf_2600v2600_71319925bd",
-        "cc_189250699805"
+        "cc_189250699805",
+        "sf_1500v1500_2fae4950ee"
       ],
-      "occurrenceCount": 13,
+      "occurrenceCount": 14,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
       ],
       "evidence": {
-        "gameId": "cc_189250699805",
-        "source": "chesscom",
-        "rating": 2646,
-        "whiteRating": 2771,
-        "blackRating": 2521,
-        "timeControl": "blitz",
-        "category": "online_real",
-        "ratingBand": "high",
-        "ply": 115,
-        "fen": "8/p2k4/6p1/5pP1/4n3/1B6/P4q2/3K4 w - - 0 58",
-        "san": "Kc1",
+        "gameId": "sf_1500v1500_2fae4950ee",
+        "source": "stockfish",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "local_engine",
+        "category": "sparring_1500v1500",
+        "ratingBand": "sf_mid",
+        "ply": 125,
+        "fen": "3r1Qnk/6p1/1q5P/8/5P1P/8/3p4/3b1NK1 w - - 2 63",
+        "san": "Kh1",
         "field": "classification",
         "actual": "blunder",
         "expected": "best",
@@ -847,19 +848,19 @@
         "oracleMateEvent": null,
         "oracleMateIn": -3,
         "oracleHorizonProtected": false,
-        "oracleBestSan": "Ba4+",
+        "oracleBestSan": "Kg2",
         "oraclePv": [
-          "Ba4+",
-          "Kd8",
-          "Kc1",
-          "Qd2+",
-          "Kb1"
+          "Kg2",
+          "Rxf8",
+          "hxg7+",
+          "Kxg7",
+          "Nxd2"
         ],
-        "analyzerEvalBefore": -9996,
+        "analyzerEvalBefore": -9993,
         "analyzerEvalAfter": -9997,
-        "analyzerDepth": 63,
-        "analyzerDepthAfter": 41,
-        "analyzerBestSan": "Ba4+",
+        "analyzerDepth": 33,
+        "analyzerDepthAfter": 18,
+        "analyzerBestSan": "Kg2",
         "analyzerWinLoss": 0.0,
         "analyzerCpLoss": 0,
         "analyzerMateEvent": "allowed_mate",
@@ -869,17 +870,17 @@
       },
       "evidenceList": [
         {
-          "gameId": "cc_189250699805",
-          "source": "chesscom",
-          "rating": 2646,
-          "whiteRating": 2771,
-          "blackRating": 2521,
-          "timeControl": "blitz",
-          "category": "online_real",
-          "ratingBand": "high",
-          "ply": 115,
-          "fen": "8/p2k4/6p1/5pP1/4n3/1B6/P4q2/3K4 w - - 0 58",
-          "san": "Kc1",
+          "gameId": "sf_1500v1500_2fae4950ee",
+          "source": "stockfish",
+          "rating": 1500,
+          "whiteRating": 1500,
+          "blackRating": 1500,
+          "timeControl": "local_engine",
+          "category": "sparring_1500v1500",
+          "ratingBand": "sf_mid",
+          "ply": 125,
+          "fen": "3r1Qnk/6p1/1q5P/8/5P1P/8/3p4/3b1NK1 w - - 2 63",
+          "san": "Kh1",
           "field": "classification",
           "actual": "blunder",
           "expected": "best",
@@ -892,19 +893,19 @@
           "oracleMateEvent": null,
           "oracleMateIn": -3,
           "oracleHorizonProtected": false,
-          "oracleBestSan": "Ba4+",
+          "oracleBestSan": "Kg2",
           "oraclePv": [
-            "Ba4+",
-            "Kd8",
-            "Kc1",
-            "Qd2+",
-            "Kb1"
+            "Kg2",
+            "Rxf8",
+            "hxg7+",
+            "Kxg7",
+            "Nxd2"
           ],
-          "analyzerEvalBefore": -9996,
+          "analyzerEvalBefore": -9993,
           "analyzerEvalAfter": -9997,
-          "analyzerDepth": 63,
-          "analyzerDepthAfter": 41,
-          "analyzerBestSan": "Ba4+",
+          "analyzerDepth": 33,
+          "analyzerDepthAfter": 18,
+          "analyzerBestSan": "Kg2",
           "analyzerWinLoss": 0.0,
           "analyzerCpLoss": 0,
           "analyzerMateEvent": "allowed_mate",
@@ -914,21 +915,20 @@
         },
         {
           "gameId": "sf_500v2200_04b0bc03a4",
-          "ply": 75,
-          "fen": "1r3bk1/5ppp/8/1P6/6q1/PR1p2r1/5P2/3NK3 w - - 3 38",
-          "san": "f3",
+          "ply": 83,
+          "fen": "4rbk1/5ppp/1P4r1/8/8/P2q4/5K2/3N4 w - - 3 42",
+          "san": "Nb2",
           "field": "classification",
           "actual": "blunder",
           "expected": "best",
           "oracleWinLoss": 0.0,
           "oracleCpLossCapped": 0.0,
-          "oracleBestSan": "Rxd3",
+          "oracleBestSan": "Ne3",
           "oraclePv": [
-            "Rxd3",
-            "Rg1+",
-            "Kd2",
-            "Qxd1+",
-            "Kc3"
+            "Ne3",
+            "Qxe3+",
+            "Kf1",
+            "Rg1#"
           ]
         },
         {
@@ -976,6 +976,50 @@
           "analyzerReasonAr": "خطأ فادح: سمحت النقلة بمات إجباري قريب للخصم (M2)."
         },
         {
+          "gameId": "cc_189250699805",
+          "source": "chesscom",
+          "rating": 2646,
+          "whiteRating": 2771,
+          "blackRating": 2521,
+          "timeControl": "blitz",
+          "category": "online_real",
+          "ratingBand": "high",
+          "ply": 115,
+          "fen": "8/p2k4/6p1/5pP1/4n3/1B6/P4q2/3K4 w - - 0 58",
+          "san": "Kc1",
+          "field": "classification",
+          "actual": "blunder",
+          "expected": "best",
+          "divergenceType": "classification_threshold_gap",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleEvalBefore": -1000.0,
+          "oracleEvalAfter": -1000.0,
+          "oracleDepth": 14,
+          "oracleMateEvent": null,
+          "oracleMateIn": -3,
+          "oracleHorizonProtected": false,
+          "oracleBestSan": "Ba4+",
+          "oraclePv": [
+            "Ba4+",
+            "Kd8",
+            "Kc1",
+            "Qd2+",
+            "Kb1"
+          ],
+          "analyzerEvalBefore": -9996,
+          "analyzerEvalAfter": -9997,
+          "analyzerDepth": 63,
+          "analyzerDepthAfter": 41,
+          "analyzerBestSan": "Ba4+",
+          "analyzerWinLoss": 0.0,
+          "analyzerCpLoss": 0,
+          "analyzerMateEvent": "allowed_mate",
+          "analyzerMateIn": 3,
+          "ruleCode": "mate_events",
+          "analyzerReasonAr": "خطأ فادح: سمحت النقلة بمات إجباري قريب للخصم (M3)."
+        },
+        {
           "gameId": "sf_500v2200_04b0bc03a4",
           "ply": 81,
           "fen": "4rbk1/5ppp/1P6/8/8/P2q2r1/8/3NK3 w - - 1 41",
@@ -992,37 +1036,20 @@
             "Kf2",
             "Qxe3#"
           ]
-        },
-        {
-          "gameId": "sf_500v2200_04b0bc03a4",
-          "ply": 83,
-          "fen": "4rbk1/5ppp/1P4r1/8/8/P2q4/5K2/3N4 w - - 3 42",
-          "san": "Nb2",
-          "field": "classification",
-          "actual": "blunder",
-          "expected": "best",
-          "oracleWinLoss": 0.0,
-          "oracleCpLossCapped": 0.0,
-          "oracleBestSan": "Ne3",
-          "oraclePv": [
-            "Ne3",
-            "Qxe3+",
-            "Kf1",
-            "Rg1#"
-          ]
         }
       ],
-      "rootCauseHypothesis": "اختلاف تصنيف النقلة Kc1 عند ply 115: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Ba4+).",
-      "status": "reopened",
+      "rootCauseHypothesis": "اختلاف تصنيف النقلة Kh1 عند ply 125: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Kg2).",
+      "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-26T13:09:28Z",
-      "lastSeenUtc": "2026-12-28T12:15:09Z",
-      "sentGameCount": 5,
+      "lastSeenUtc": "2026-12-28T12:20:57Z",
+      "sentGameCount": 7,
       "hashGameIds": {
         "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e": [
           "sf_2600v2600_71319925bd"
         ],
         "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97": [
-          "cc_189250699805"
+          "cc_189250699805",
+          "sf_1500v1500_2fae4950ee"
         ]
       },
       "lastAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
@@ -1046,7 +1073,7 @@
         ]
       },
       "firstRootCauseHypothesis": "اختلاف حاد في تصنيف النقلة Bxd5 عند ply 95: المحلل أعطى blunder بينما Oracle العميق أعطى best (أفضل نقلة: Bc2).",
-      "lastGameId": "cc_189250699805"
+      "lastGameId": "sf_1500v1500_2fae4950ee"
     },
     {
       "id": "D-577BA165",
@@ -2763,10 +2790,11 @@
         }
       ],
       "rootCauseHypothesis": "اختلاف تصنيف النقلة Qxf2+ عند ply 112: المحلل أعطى excellent بينما Oracle العميق أعطى inaccuracy (أفضل نقلة: Kxd7).",
-      "status": "open",
+      "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-28T12:15:09Z",
       "lastSeenUtc": "2026-12-28T12:15:09Z",
-      "lastGameId": "cc_189250699805"
+      "lastGameId": "cc_189250699805",
+      "sentGameCount": 1
     },
     {
       "id": "D-A595D156",
@@ -2840,9 +2868,10 @@
         }
       ],
       "rootCauseHypothesis": "الوصف النصي يكرر القيمة الرقمية دون تحليل دلالي إضافي للنقلة.",
-      "status": "open",
+      "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-28T12:15:09Z",
-      "lastSeenUtc": "2026-12-28T12:15:09Z"
+      "lastSeenUtc": "2026-12-28T12:15:09Z",
+      "sentGameCount": 1
     },
     {
       "id": "D-44C76F10",
@@ -2916,9 +2945,164 @@
         }
       ],
       "rootCauseHypothesis": "الوصف النصي يكرر القيمة الرقمية دون تحليل دلالي إضافي للنقلة.",
-      "status": "open",
+      "status": "sent_in_prompt",
       "firstSeenUtc": "2026-12-28T12:15:09Z",
-      "lastSeenUtc": "2026-12-28T12:15:09Z"
+      "lastSeenUtc": "2026-12-28T12:15:09Z",
+      "sentGameCount": 1
+    },
+    {
+      "id": "D-A1C245A3",
+      "fingerprint": "arabic_note:inaccuracy_description_mismatch",
+      "severity": "minor",
+      "category": "arabic_semantic_note",
+      "distinctGameIds": [
+        "sf_1500v1500_2fae4950ee"
+      ],
+      "hashGameIds": {
+        "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97": [
+          "sf_1500v1500_2fae4950ee"
+        ]
+      },
+      "lastAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py"
+      ],
+      "firstEvidence": {
+        "ply": 13,
+        "fen": "",
+        "field": "classificationReasonAr",
+        "actual": "نقلة غير دقيقة بفقدان 11.5% (135cp)",
+        "numericField": "cpLoss",
+        "numericValue": 135.0,
+        "expected": "inaccuracy",
+        "gameId": "sf_1500v1500_2fae4950ee",
+        "source": "stockfish",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "local_engine",
+        "category": "sparring_1500v1500",
+        "ratingBand": "sf_mid"
+      },
+      "evidence": {
+        "ply": 13,
+        "fen": "",
+        "field": "classificationReasonAr",
+        "actual": "نقلة غير دقيقة بفقدان 11.5% (135cp)",
+        "numericField": "cpLoss",
+        "numericValue": 135.0,
+        "expected": "inaccuracy",
+        "gameId": "sf_1500v1500_2fae4950ee",
+        "source": "stockfish",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "local_engine",
+        "category": "sparring_1500v1500",
+        "ratingBand": "sf_mid"
+      },
+      "evidenceList": [
+        {
+          "ply": 13,
+          "fen": "",
+          "field": "classificationReasonAr",
+          "actual": "نقلة غير دقيقة بفقدان 11.5% (135cp)",
+          "numericField": "cpLoss",
+          "numericValue": 135.0,
+          "expected": "inaccuracy",
+          "gameId": "sf_1500v1500_2fae4950ee",
+          "source": "stockfish",
+          "rating": 1500,
+          "whiteRating": 1500,
+          "blackRating": 1500,
+          "timeControl": "local_engine",
+          "category": "sparring_1500v1500",
+          "ratingBand": "sf_mid"
+        }
+      ],
+      "rootCauseHypothesis": "الوصف النصي يخلط بين النسبة المئوية والقيمة المطلقة للتقييم (cpLoss).",
+      "status": "sent_in_prompt",
+      "firstSeenUtc": "2026-12-28T12:20:57Z",
+      "lastSeenUtc": "2026-12-28T12:20:57Z",
+      "sentGameCount": 1
+    },
+    {
+      "id": "D-CD2DD5AD",
+      "fingerprint": "arabic_note:mistake_description_mismatch",
+      "severity": "minor",
+      "category": "arabic_semantic_note",
+      "distinctGameIds": [
+        "sf_1500v1500_2fae4950ee"
+      ],
+      "hashGameIds": {
+        "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97": [
+          "sf_1500v1500_2fae4950ee"
+        ]
+      },
+      "lastAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py"
+      ],
+      "firstEvidence": {
+        "ply": 14,
+        "fen": "",
+        "field": "classificationReasonAr",
+        "actual": "خطأ تكتيكي/وضعي بفقدان 14.3% (172cp)",
+        "numericField": "cpLoss",
+        "numericValue": 172.0,
+        "expected": "mistake",
+        "gameId": "sf_1500v1500_2fae4950ee",
+        "source": "stockfish",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "local_engine",
+        "category": "sparring_1500v1500",
+        "ratingBand": "sf_mid"
+      },
+      "evidence": {
+        "ply": 14,
+        "fen": "",
+        "field": "classificationReasonAr",
+        "actual": "خطأ تكتيكي/وضعي بفقدان 14.3% (172cp)",
+        "numericField": "cpLoss",
+        "numericValue": 172.0,
+        "expected": "mistake",
+        "gameId": "sf_1500v1500_2fae4950ee",
+        "source": "stockfish",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "local_engine",
+        "category": "sparring_1500v1500",
+        "ratingBand": "sf_mid"
+      },
+      "evidenceList": [
+        {
+          "ply": 14,
+          "fen": "",
+          "field": "classificationReasonAr",
+          "actual": "خطأ تكتيكي/وضعي بفقدان 14.3% (172cp)",
+          "numericField": "cpLoss",
+          "numericValue": 172.0,
+          "expected": "mistake",
+          "gameId": "sf_1500v1500_2fae4950ee",
+          "source": "stockfish",
+          "rating": 1500,
+          "whiteRating": 1500,
+          "blackRating": 1500,
+          "timeControl": "local_engine",
+          "category": "sparring_1500v1500",
+          "ratingBand": "sf_mid"
+        }
+      ],
+      "rootCauseHypothesis": "تكرار نمط الوصف غير الدقيق الذي يربط النسبة المئوية بـ cpLoss بشكل غير متسق.",
+      "status": "sent_in_prompt",
+      "firstSeenUtc": "2026-12-28T12:20:57Z",
+      "lastSeenUtc": "2026-12-28T12:20:57Z",
+      "sentGameCount": 1
     }
   ],
   "promptHistory": [
@@ -3004,6 +3188,28 @@
       ],
       "lockedCommitSha": "b2d4087c10890c3b82a9e8ce0241867a379936f5",
       "lockedAnalyzerHash": "5631c200b0ef7edb51c60634f78ba9e764b6e571b0d4ed585272e3c84a02444e",
+      "completenessPassed": true,
+      "completenessIssues": []
+    },
+    {
+      "id": "3",
+      "promptSeq": 3,
+      "filename": "3.md",
+      "sentAtUtc": "2026-12-28T12:20:57Z",
+      "reason": "اكتمال دفعة 7 عيوب مميزة مفتوحة",
+      "defectsCount": 8,
+      "defectIds": [
+        "D-50F0E3F8",
+        "D-AB65FC87",
+        "D-D01AE79C",
+        "D-262C8B80",
+        "D-A595D156",
+        "D-44C76F10",
+        "D-A1C245A3",
+        "D-CD2DD5AD"
+      ],
+      "lockedCommitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
+      "lockedAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
       "completenessPassed": true,
       "completenessIssues": []
     }
