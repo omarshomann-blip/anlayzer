@@ -1,5 +1,5 @@
 /**
- * ChessLab v6.0 (rev 600) — Pure 6-Button Telegram Proxy Cloudflare Worker.
+ * ChessLab v7.0 (rev 700) — Pure Telegram Proxy Cloudflare Worker (zero AI secrets).
  *
  * Production secrets required in Cloudflare Worker ONLY:
  * - GITHUB_PAT (fallback: GH_PAT, then GITHUB_TOKEN)
@@ -15,8 +15,9 @@
  * using Repository Secrets directly.
  *
  * Guarantees:
- * - Exact 6 persistent Reply Keyboard buttons.
- * - Free-text messages return a fixed concise Arabic message guiding the user to the 6 buttons.
+ * - Exact 6 main Reply Keyboard buttons + 4th tuner row ("تشغيل المُحسّن", "حالة المُحسّن").
+ * - Secure callback_query handler for tuner PR Approve/Reject/Revert (tuned_params.json ONLY).
+ * - Free-text messages return a fixed concise Arabic message guiding the user to the keyboard buttons.
  * - Strict no-cache reads (`Cache-Control: no-cache`, `Pragma: no-cache`,
  *   `cf: { cacheTtl: 0, cacheEverything: false }`, unique `?t=${Date.now()}` query param)
  *   — NEVER uses `cache:` inside fetch options (unsupported in Cloudflare Workers).
@@ -46,6 +47,7 @@ export const REPLY_KEYBOARD = {
     ["تشغيل / استئناف", "إيقاف مؤقت"],
     ["الحالة الحية", "فحص المفاتيح"],
     ["اصنع برومبت الآن", "الأخطاء الحالية"],
+    ["تشغيل المُحسّن", "حالة المُحسّن"],
   ],
   resize_keyboard: true,
   is_persistent: true,
@@ -77,6 +79,8 @@ function normalizeButtonKey(text) {
   if (cmd === "الحالة الحية" || cmd === "/status" || cmd === "/start") return { key: "status", kind: "read" };
   if (cmd === "فحص المفاتيح" || cmd === "/keys") return { key: "keys", kind: "control" };
   if (cmd === "الأخطاء الحالية" || cmd === "/defects") return { key: "defects", kind: "read" };
+  if (cmd === "تشغيل المُحسّن" || cmd === "تشغيل المُحسِّن" || cmd === "/tuner_run") return { key: "tuner_run", kind: "control" };
+  if (cmd === "حالة المُحسّن" || cmd === "حالة المُحسِّن" || cmd === "/tuner_status") return { key: "tuner_status", kind: "read" };
   return null;
 }
 
@@ -356,7 +360,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const cur = await readRepoJson(env, CONTROL_PATH, fetchImpl);
     const putBody = {
-      message: `chore(control): ${payload.command} (rev 600) [skip ci]`,
+      message: `chore(control): ${payload.command} (rev 700) [skip ci]`,
       content: encodeUtf8ToBase64(bodyStr),
       branch: cfg.branch,
     };
@@ -501,7 +505,7 @@ async function handleLiveStatus(env, fetchImpl = fetch) {
   const lg = s.lastGame || null;
   const lp = s.lastPromptSent || null;
 
-  const lines = [`الحالة الحية — ChessLab v6.0 (rev ${fmtVal(s.scriptRev)})`];
+  const lines = [`الحالة الحية — ChessLab v7.0 (rev ${fmtVal(s.scriptRev)})`];
 
   if (runsRes && runsRes.activeRun) {
     const ar = runsRes.activeRun;
@@ -598,7 +602,7 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
   const effectiveChatId = String(chatId || "").trim() || readEnv(env, "TELEGRAM_CHAT_ID") || "global";
 
   if (!btnInfo) {
-    return "استخدم أحد الأزرار الستة في لوحة التحكم بالأسفل فقط.";
+    return "استخدم أحد الأزرار في لوحة التحكم بالأسفل فقط.";
   }
 
   const memWaitSec = checkAndGetRemainingCooldownSec(effectiveChatId, btnInfo, nowMs);
@@ -716,16 +720,86 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
       markButtonUsed(effectiveChatId, btnInfo, nowMs);
       return await handleOpenDefects(env, fetchImpl);
     }
+
+    if (btnInfo.key === "tuner_run") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      const d = await dispatchWorkflow(env, AUTO_TUNER_WORKFLOW_FILE, { dry_run: "false" }, fetchImpl);
+      if (!d.ok) {
+        return formatPatScopeHint(d.status, `تعذر إطلاق المُحسِّن اليومي (auto-tuner.yml): ${d.error}`);
+      }
+      return "تم إطلاق المُحسِّن الرياضي المعزول (auto-tuner.yml). سيصلك إشعار تليجرام بالنتيجة أو طلب الدمج فور الانتهاء.";
+    }
+
+    if (btnInfo.key === "tuner_status") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return await handleTunerStatus(env, fetchImpl);
+    }
   } catch (err) {
     const safeErr = redactSecrets(err && err.message ? err.message : String(err), env).slice(0, 260);
     return `حدث خطأ مؤقت أثناء التواصل مع GitHub API:\n${safeErr}`;
   }
 
-  return "استخدم أحد الأزرار الستة في لوحة التحكم بالأسفل فقط.";
+  return "استخدم أحد الأزرار في لوحة التحكم بالأسفل فقط.";
 }
 
 const AUTO_TUNER_WORKFLOW_FILE = "auto-tuner.yml";
 const TUNED_PARAMS_PATH = "tuned_params.json";
+
+async function handleTunerStatus(env, fetchImpl = fetch) {
+  const cfg = getRepoConfig(env);
+  if (!cfg.token) {
+    return "توكن GitHub (GITHUB_PAT) مفقود لقراءة حالة المُحسِّن.";
+  }
+  const [runsRes, prsRes, tpRes] = await Promise.all([
+    fetchImpl(
+      `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/actions/workflows/${AUTO_TUNER_WORKFLOW_FILE}/runs?per_page=3`,
+      { headers: noCacheHeaders(cfg.token) }
+    ),
+    fetchImpl(
+      `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/pulls?state=open&per_page=10`,
+      { headers: noCacheHeaders(cfg.token) }
+    ),
+    readRepoJson(env, TUNED_PARAMS_PATH, fetchImpl),
+  ]);
+
+  const lines = ["حالة المُحسِّن الرياضي اليومي (auto-tuner.yml):"];
+  if (tpRes.ok && tpRes.data) {
+    lines.push(`• tuned_params.json: enabled=${tpRes.data.enabled === true ? "true" : "false"} | schema=${tpRes.data.schemaVersion || "غير محدد"}`);
+  } else {
+    lines.push(`• tuned_params.json: ${tpRes.error || "غير متاح"}`);
+  }
+
+  if (runsRes.ok) {
+    const rData = await runsRes.json();
+    const last = Array.isArray(rData.workflow_runs) ? rData.workflow_runs[0] : null;
+    if (last) {
+      lines.push(`• آخر تشغيل: #${last.run_number || last.id} — status=${last.status} | conclusion=${last.conclusion || "running"}`);
+      if (last.created_at) lines.push(`• وقت البدء (UTC): ${last.created_at}`);
+    } else {
+      lines.push("• آخر تشغيل: لا توجد تشغيلات مسجلة بعد.");
+    }
+  } else {
+    lines.push(`• تعذر قراءة تشغيلات auto-tuner.yml: ${formatPatScopeHint(runsRes.status, `HTTP ${runsRes.status}`)}`);
+  }
+
+  if (prsRes.ok) {
+    const prs = await prsRes.json();
+    const tunerPrs = Array.isArray(prs)
+      ? prs.filter((p) => p && ((p.head && String(p.head.ref || "").startsWith("tuner/")) || /tuner|tuned_params/i.test(String(p.title || ""))))
+      : [];
+    if (tunerPrs.length === 0) {
+      lines.push("• طلبات الدمج المفتوحة (PR): لا يوجد.");
+    } else {
+      for (const p of tunerPrs.slice(0, 3)) {
+        lines.push(`• PR مفتوح #${p.number}: ${String(p.title || "").slice(0, 80)}`);
+      }
+    }
+  } else {
+    lines.push(`• تعذر قراءة طلبات الدمج: ${formatPatScopeHint(prsRes.status, `HTTP ${prsRes.status}`)}`);
+  }
+
+  return lines.join("\n");
+}
 
 function formatPatScopeHint(status, fallback) {
   if (status === 403 || status === 404) {
