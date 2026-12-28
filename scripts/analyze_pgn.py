@@ -30,7 +30,7 @@ import chess.pgn
 logging.getLogger("chess.engine").setLevel(logging.ERROR)
 
 SCHEMA_VERSION = "4.4"
-SCRIPT_REV = 420
+SCRIPT_REV = 421
 PROVIDER_ID = "github-actions"
 MAX_SANE_ENGINE_DEPTH = 99
 
@@ -407,6 +407,39 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
     return merged
 
 
+def _apply_tuned_params_overlay(cfg: Dict[str, Any], repo_root: Optional[Path] = None) -> Dict[str, Any]:
+    """Overlay single-source `tuned_params.json` when present and enabled=True; else keep cfg intact."""
+    root = repo_root or Path(__file__).resolve().parents[1]
+    tp_path = root / "tuned_params.json"
+    if not tp_path.is_file():
+        return cfg
+    try:
+        tp = json.loads(tp_path.read_text(encoding="utf-8"))
+    except Exception:
+        return cfg
+    if not isinstance(tp, dict) or tp.get("enabled") is not True:
+        return cfg
+    out = _deep_merge(cfg, {})
+    if isinstance(tp.get("winProbScale"), (int, float)):
+        out.setdefault("accuracy", {}).setdefault("lichess", {})["winSlope"] = float(tp["winProbScale"])
+    if isinstance(tp.get("caps"), dict):
+        c = tp["caps"]
+        lic = out.setdefault("accuracy", {}).setdefault("lichess", {})
+        cal = out.setdefault("accuracy", {}).setdefault("calibrated", {})
+        for src_k, dst_k in (("lichessA", "a"), ("lichessB", "b"), ("lichessC", "c")):
+            if isinstance(c.get(src_k), (int, float)):
+                lic[dst_k] = float(c[src_k])
+        for k in ("maxCpLoss", "cpPenaltySlope", "cpPenaltyCap", "delayedMateMinDelayForPenalty", "matePenalties"):
+            if k in c:
+                cal[k] = c[k]
+    std = (tp.get("thresholds") or {}).get("standard")
+    if isinstance(std, dict):
+        dst_std = out.setdefault("classificationPresets", {}).setdefault("standard", {})
+        for k, v in std.items():
+            dst_std[k] = v
+    return out
+
+
 def load_review_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
     target = config_path or DEFAULT_CONFIG_PATH
     if not target.exists():
@@ -414,14 +447,14 @@ def load_review_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
         if alt.exists():
             target = alt
         else:
-            return _deep_merge(DEFAULT_CONFIG, {})
+            return _apply_tuned_params_overlay(_deep_merge(DEFAULT_CONFIG, {}))
     try:
         loaded = json.loads(target.read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
-            return _deep_merge(DEFAULT_CONFIG, loaded)
+            return _apply_tuned_params_overlay(_deep_merge(DEFAULT_CONFIG, loaded))
     except Exception:
         pass
-    return _deep_merge(DEFAULT_CONFIG, {})
+    return _apply_tuned_params_overlay(_deep_merge(DEFAULT_CONFIG, {}))
 
 
 def find_stockfish() -> str:
@@ -3139,6 +3172,20 @@ def compute_move_win_and_cp_loss_v4(
         and mate_before_w is None
         and _attacker_holds_forced_mate(canonical_mate_after_w, not mover_white)
     )
+    # D-25E5B3AD fix: never finalize `lost_mate_to_position` when `after` depth is far shallower
+    # than `before` depth (gap >= 6) and winLoss is tiny (<= 3.0%) without a balanced re-search.
+    if (
+        (not is_exact_best_match)
+        and mate_info.get("mateEvent") == "lost_mate_to_position"
+        and int(depth_before or 0) > 0
+        and int(depth_after or 0) > 0
+        and (int(depth_before) - int(depth_after)) >= 6
+        and float(win_loss) <= 3.0
+    ):
+        mate_info["mateEvent"] = "slower_mate"
+        mate_info["mateTag"] = "slower_mate_horizon_protected"
+        horizon_protected = True
+
     if is_exact_best_match and (not opp_forced_mate_transition) and mate_info.get("mateEvent") in ("allowed_mate", "missed_mate", "lost_mate_to_position", "delayed_mate", "slower_mate"):
         if _attacker_holds_forced_mate(mate_before_w, mover_white) or _attacker_holds_forced_mate(canonical_mate_after_w, mover_white):
             d_m = abs(int(canonical_mate_after_w if canonical_mate_after_w is not None else (mate_before_w or 0)))
@@ -6134,6 +6181,8 @@ def run_analysis(
                 "playedCpMover": wl_res["playedCpMover"],
                 "cpBeforeWhite": before_pos.get("cpWhite"),
                 "cpAfterWhite": after_pos.get("cpWhite"),
+                "evalPerspective": "white",
+                "winLossUnit": "percent_0_100",
                 "evalBefore": before_pos.get("cpWhite") if before_pos.get("cpWhite") is not None else wl_res.get("bestScoreCpWhite"),
                 "evalAfter": after_pos.get("cpWhite") if after_pos.get("cpWhite") is not None else wl_res.get("playedMoveScoreCpWhite"),
                 "mateBeforeWhite": before_pos.get("mateWhite"),
