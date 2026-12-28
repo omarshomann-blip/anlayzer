@@ -1,0 +1,51 @@
+name: ChessLab Auto Build Bundles (v7.0)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/analyze_pgn.py'
+      - 'scripts/review_config.json'
+      - 'scripts/golden_test.py'
+      - 'scripts/benchmark_runner.py'
+      - 'lab/core/**'
+      - 'lab/tuner/**'
+      - 'cloudflare/worker.js'
+      - 'src/review/classifier.ts'
+      - 'src/review/math.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build_bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Regenerate TypeScript bundles byte-for-byte
+        run: python3 scripts/build_bundles.py
+
+      - name: Commit updated bundles only if changed
+        run: |
+          if [ -n "$(git status --porcelain src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts)" ]; then
+            git config user.name "chesslab-bundle-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts
+            git commit -m "chore: auto-sync ChessLab v7.0 bundles"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "Bundles already byte-for-byte synchronized."
+          fi
