@@ -4,7 +4,7 @@
 Generates byte-for-byte synchronized TypeScript bundles directly from disk:
 1. `src/review/backendBundle.ts` (7 required backend files per AGENTS.md)
 2. `src/components/lab/workflowTemplates.ts`
-3. `src/components/lab/labBundle.ts` (with `createIfMissingOnly: true` on state, tuned_params, and tuner corpus)
+3. `src/components/lab/labBundle.ts` (with `createIfMissingOnly: true` strictly on state/data files: `lab/state/*`, `tuned_params.json`, `lab/data/holdout/*`)
 
 Prints the new `SCRIPT_REV`, `LAB_BUNDLE_HASH`, and `analyzerHash`. Zero `|| true`, zero AI calls.
 """
@@ -54,17 +54,17 @@ LAB_PATHS: List[Tuple[str, bool]] = [
     ("lab/state/defects.json", True),
     ("lab/state/seen_hashes.json", True),
     ("tuned_params.json", True),
-    ("lab/tuner/__init__.py", True),
-    ("lab/tuner/metrics.py", True),
-    ("lab/tuner/build_corpus.py", True),
-    ("lab/tuner/optimizer.py", True),
-    ("lab/tuner/run_daily.py", True),
+    ("lab/tuner/__init__.py", False),
+    ("lab/tuner/metrics.py", False),
+    ("lab/tuner/build_corpus.py", False),
+    ("lab/tuner/optimizer.py", False),
+    ("lab/tuner/run_daily.py", False),
     ("scripts/analyze_pgn.py", False),
     ("scripts/review_config.json", False),
     ("scripts/golden_test.py", False),
     ("scripts/benchmark_runner.py", False),
-    ("scripts/canary_suite.py", True),
-    ("scripts/notify_telegram.py", True),
+    ("scripts/canary_suite.py", False),
+    ("scripts/notify_telegram.py", False),
     ("scripts/build_bundles.py", False),
     ("src/review/math.ts", False),
     ("src/review/classifier.ts", False),
