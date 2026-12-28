@@ -130,6 +130,7 @@ def build_backend_bundle() -> Tuple[int, str]:
         out_lines.append(f"export const {const_name} = {_js_str(content)};")
         out_lines.append("")
     target = REPO_ROOT / "src/review/backendBundle.ts"
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(out_lines), encoding="utf-8")
     return script_rev, schema_version
 
@@ -162,7 +163,9 @@ def build_workflow_templates() -> None:
         f"export const BUILD_BUNDLES_YML_V7 = {_js_str(_read('.github/workflows/build-bundles.yml'))};",
         "",
     ]
-    (REPO_ROOT / "src/components/lab/workflowTemplates.ts").write_text("\n".join(out), encoding="utf-8")
+    target = REPO_ROOT / "src/components/lab/workflowTemplates.ts"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(out), encoding="utf-8")
 
 
 def build_lab_bundle() -> Tuple[int, str]:
@@ -212,7 +215,9 @@ def build_lab_bundle() -> Tuple[int, str]:
         "}",
         "",
     ]
-    (REPO_ROOT / "src/components/lab/labBundle.ts").write_text("\n".join(out), encoding="utf-8")
+    target = REPO_ROOT / "src/components/lab/labBundle.ts"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(out), encoding="utf-8")
     return lab_rev, bundle_hash
 
 
@@ -231,3 +236,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+    
