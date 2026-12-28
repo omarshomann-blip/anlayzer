@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "7.0",
+  "enabled": true,
+  "description": "Single-source-of-truth calibrated classification, Win% logistic curve, and CAPS parameters shared across scripts/analyze_pgn.py, src/review/classifier.ts, and lab/core/oracle_verifier.py. Modified ONLY via isolated daily tuner PRs after human approval.",
+  "winProbScale": 0.00368208,
+  "mateScoreCapCp": 1000,
+  "thresholds": {
+    "standard": {
+      "bestMaxWinLoss": 0.0,
+      "excellentMaxWinLoss": 3.5,
+      "excellentMaxCpLoss": 95,
+      "goodMaxWinLoss": 5.0,
+      "goodMaxCpLoss": 120,
+      "inaccuracyMinWinLoss": 5.0,
+      "inaccuracyMaxWinLoss": 13.0,
+      "inaccuracyMinCpLoss": 100,
+      "mistakeMinWinLoss": 13.0,
+      "mistakeMaxWinLoss": 20.0,
+      "mistakeMinCpLoss": 150,
+      "blunderMinWinLoss": 20.0,
+      "blunderMinCpLoss": 250,
+      "blunderStrictRequiresWinLoss": true,
+      "brilliantMaxWinLoss": 1.0,
+      "brilliantMaxCpLoss": 10,
+      "greatMaxWinLoss": 1.0,
+      "greatGapMinWinDelta": 10.0,
+      "missMinWinLoss": 14.0,
+      "subWinLossCpInaccuracyFloor": 4.0,
+      "subWinLossCpMistakeFloor": 7.0
+    }
+  },
+  "caps": {
+    "lichessA": 103.1668,
+    "lichessB": -0.04354,
+    "lichessC": -3.1669,
+    "maxCpLoss": 600,
+    "cpPenaltySlope": 0.012,
+    "cpPenaltyCap": 8.0,
+    "delayedMateMinDelayForPenalty": 4,
+    "matePenalties": {
+      "delayed_mate": 3.5,
+      "lost_mate_to_position": 10.0,
+      "missed_mate": 20.0,
+      "allowed_mate": 22.0
+    }
+  },
+  "stockfish": {
+    "pinnedVersion": "19",
+    "webPackage": "stockfish@19.0.2",
+    "nnueIdentity": "Stockfish 19 official MoE NNUE",
+    "wasmGapNote": "None — both native Stockfish 19 (Linux GitHub Actions) and nmrugg/stockfish.js 19.0.2 (Web WASM) target Stockfish 19."
+  },
+  "budget": {
+    "targetGameSeconds": 120,
+    "readCacheOpeningSec": 5,
+    "pass1Sec": 25,
+    "pass1Depth": 21,
+    "pass1MultiPV": 1,
+    "pass2Sec": 65,
+    "pass2MinDepth": 24,
+    "pass2MaxDepth": 28,
+    "pass2MultiPV": 3,
+    "verifySec": 15,
+    "reportSec": 10
+  }
+}
