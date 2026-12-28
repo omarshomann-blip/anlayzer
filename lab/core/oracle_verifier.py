@@ -186,6 +186,39 @@ def compute_safe_delta(
     }
 
 
+def _load_tuned_oracle_thresholds() -> Tuple[Dict[str, float], float, int]:
+    """Load unified thresholds/winScale/mateCap from root `tuned_params.json` when enabled."""
+    from pathlib import Path
+    import json as _json
+
+    tp_path = Path(__file__).resolve().parents[2] / "tuned_params.json"
+    if not tp_path.is_file():
+        return {}, DEFAULT_WIN_SCALE, DEFAULT_MATE_CAP_CP
+    try:
+        tp = _json.loads(tp_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}, DEFAULT_WIN_SCALE, DEFAULT_MATE_CAP_CP
+    if not isinstance(tp, dict) or tp.get("enabled") is not True:
+        return {}, DEFAULT_WIN_SCALE, DEFAULT_MATE_CAP_CP
+    win_scale = float(tp.get("winProbScale") or DEFAULT_WIN_SCALE)
+    mate_cap = int(tp.get("mateScoreCapCp") or DEFAULT_MATE_CAP_CP)
+    std = ((tp.get("thresholds") or {}).get("standard")) or {}
+    if not isinstance(std, dict):
+        return {}, win_scale, mate_cap
+    mapped = {
+        "bestMaxWinLoss": float(std.get("bestMaxWinLoss", 0.0)) / 100.0,
+        "excellentMaxWinLoss": float(std.get("excellentMaxWinLoss", 3.5)) / 100.0,
+        "goodMaxWinLoss": float(std.get("goodMaxWinLoss", std.get("inaccuracyMinWinLoss", 5.0))) / 100.0,
+        "inaccuracyMaxWinLoss": float(std.get("mistakeMinWinLoss", 13.0)) / 100.0,
+        "mistakeMaxWinLoss": float(std.get("blunderMinWinLoss", 20.0)) / 100.0,
+        "inaccuracyMinCpLoss": float(std.get("inaccuracyMinCpLoss", 100.0)),
+        "mistakeMinCpLoss": float(std.get("mistakeMinCpLoss", 150.0)),
+        "subWinLossCpInaccuracyFloor": float(std.get("subWinLossCpInaccuracyFloor", 4.0)) / 100.0,
+        "subWinLossCpMistakeFloor": float(std.get("subWinLossCpMistakeFloor", 7.0)) / 100.0,
+    }
+    return mapped, win_scale, mate_cap
+
+
 def classify_from_win_loss(
     win_loss: float,
     mate_event: Optional[str],
@@ -194,41 +227,51 @@ def classify_from_win_loss(
     is_forced: bool = False,
     is_legal_draw_hold: bool = False,
     thresholds: Optional[Dict[str, float]] = None,
+    cp_loss: Optional[float] = None,
 ) -> str:
-    """Deterministic classification from bounded Win% loss with legal exemptions."""
+    """Deterministic classification from unified Win% + CP loss with legal exemptions."""
     if is_book:
         return "book"
     if is_forced:
         return "forced"
-    t = thresholds or {}
-    best_max = float(t.get("bestMaxWinLoss", 0.015))
+    tuned_map, _, _ = _load_tuned_oracle_thresholds()
+    t = {**tuned_map, **(thresholds or {})}
+    best_max = float(t.get("bestMaxWinLoss", 0.0))
     exc_max = float(t.get("excellentMaxWinLoss", 0.035))
-    good_max = float(t.get("goodMaxWinLoss", 0.07))
+    good_max = float(t.get("goodMaxWinLoss", 0.05))
     inacc_max = float(t.get("inaccuracyMaxWinLoss", 0.13))
-    mist_max = float(t.get("mistakeMaxWinLoss", 0.22))
+    mist_max = float(t.get("mistakeMaxWinLoss", 0.20))
+    inacc_min_cp = float(t.get("inaccuracyMinCpLoss", 100.0))
+    mist_min_cp = float(t.get("mistakeMinCpLoss", 150.0))
+    sub_inacc_floor = float(t.get("subWinLossCpInaccuracyFloor", 0.04))
+    sub_mist_floor = float(t.get("subWinLossCpMistakeFloor", 0.07))
+    cp_val = float(cp_loss) if cp_loss is not None else 0.0
 
-    # Only honor legal draw holds when Win% loss is actually small; never mask a blunder (e.g. D-971D546A / edge_fifty_move_rule: 36.8%/512cp)
+    # Only honor legal draw holds when Win% loss is actually small; never mask a blunder (e.g. D-971D546A)
     if is_legal_draw_hold and mate_event is None and win_loss <= good_max:
         return "best" if is_best else "good"
-    # D-45E46FBC fix: the #1 engine move (e.g. Kxa7 == oracleBestSan) is NEVER a blunder/miss even if 1-ply deeper search sees mate against
+    # D-45E46FBC fix: the #1 engine move is NEVER a blunder/miss even if deeper search sees mate against
     if is_best:
         return "best"
     if mate_event == "allowed_mate":
         return "blunder"
     if mate_event in ("missed_mate", "lost_mate_to_position"):
         return "miss"
+    # D-25E5B3AD fix: a non-best move with `delayed_mate` (disagreeing with oracleBestSan) is NEVER `best`
+    if mate_event == "delayed_mate":
+        return "inaccuracy"
 
-    if win_loss <= best_max:
+    if win_loss <= best_max and cp_val <= 0.0:
         return "best" if win_loss == 0.0 else "excellent"
+    if win_loss >= mist_max:
+        return "blunder"
+    if win_loss >= inacc_max or (cp_val >= mist_min_cp and win_loss >= sub_mist_floor):
+        return "mistake"
+    if win_loss >= good_max or (cp_val >= inacc_min_cp and win_loss >= sub_inacc_floor):
+        return "inaccuracy"
     if win_loss <= exc_max:
         return "excellent"
-    if win_loss <= good_max:
-        return "good"
-    if win_loss <= inacc_max:
-        return "inaccuracy"
-    if win_loss <= mist_max:
-        return "mistake"
-    return "blunder"
+    return "good"
 
 
 def compute_caps_and_metrics(moves: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -646,9 +689,10 @@ def verify_game_with_oracle(
     deterministic numeric/Arabic audit honestly and marks `oracleRan: False`.
     """
     oracle_cfg = config.get("oracle") or {}
-    mate_cap = int(oracle_cfg.get("mateScoreCapCp") or DEFAULT_MATE_CAP_CP)
-    win_scale = float(oracle_cfg.get("winProbScale") or DEFAULT_WIN_SCALE)
-    thresholds = oracle_cfg.get("cpLossThresholds") or {}
+    tuned_thresholds, tuned_scale, tuned_mate_cap = _load_tuned_oracle_thresholds()
+    mate_cap = int(tuned_mate_cap if tuned_thresholds else (oracle_cfg.get("mateScoreCapCp") or DEFAULT_MATE_CAP_CP))
+    win_scale = float(tuned_scale if tuned_thresholds else (oracle_cfg.get("winProbScale") or DEFAULT_WIN_SCALE))
+    thresholds = {**(oracle_cfg.get("cpLossThresholds") or {}), **tuned_thresholds} if tuned_thresholds else (oracle_cfg.get("cpLossThresholds") or {})
     crit_swing = float(oracle_cfg.get("criticalSwingCp") or 90)
     horizon_diff = float(oracle_cfg.get("horizonTrapDiffCp") or 140)
 
@@ -819,6 +863,7 @@ def verify_game_with_oracle(
                 is_forced=is_forced,
                 is_legal_draw_hold=is_legal_draw_hold,
                 thresholds=thresholds,
+                cp_loss=deltas.get("cpLossCapped"),
             )
 
             # Decide whether Pass 2 adaptive deepening is warranted
@@ -882,6 +927,7 @@ def verify_game_with_oracle(
                         is_forced=is_forced,
                         is_legal_draw_hold=is_legal_draw_hold,
                         thresholds=thresholds,
+                        cp_loss=deltas.get("cpLossCapped"),
                     )
 
             # Zero out non-mate residual search noise when played move == #1 engine move
