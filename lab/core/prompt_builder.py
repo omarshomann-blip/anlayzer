@@ -827,6 +827,54 @@ def _pick_diverse_examples(ev_list: List[Dict[str, Any]], max_examples: int = 5)
     return chosen
 
 
+def _evidence_key(ev: Dict[str, Any]) -> Tuple[str, Optional[int], str]:
+    gid = str(ev.get("gameId") or "").strip()
+    ply_raw = ev.get("ply")
+    try:
+        ply_val: Optional[int] = int(ply_raw) if ply_raw is not None and ply_raw != "" else None
+    except (TypeError, ValueError):
+        ply_val = None
+    fld = str(ev.get("field") or "classification").strip()
+    return (gid, ply_val, fld)
+
+
+def _evidence_completeness_score(ev: Dict[str, Any]) -> int:
+    if not isinstance(ev, dict):
+        return 0
+    score = 0
+    if str(ev.get("san") or "").strip():
+        score += 4
+    if _first_non_none(ev.get("analyzerWinLoss"), ev.get("winLoss")) is not None:
+        score += 2
+    if _first_non_none(ev.get("analyzerCpLoss"), ev.get("cpLoss"), ev.get("cpLossCapped")) is not None:
+        score += 2
+    if ev.get("oracleWinLoss") is not None:
+        score += 2
+    if ev.get("oracleCpLossCapped") is not None:
+        score += 2
+    if _first_non_none(ev.get("analyzerEvalBefore"), ev.get("evalBefore")) is not None:
+        score += 1
+    if _first_non_none(ev.get("oracleEvalBefore"), ev.get("oracleEvalAfter")) is not None:
+        score += 1
+    if _first_non_none(ev.get("analyzerDepth"), ev.get("depth")) is not None:
+        score += 1
+    if ev.get("oracleDepth") is not None:
+        score += 1
+    return score
+
+
+def _merge_evidence_entry(existing: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge two evidence dicts for the same (gameId, ply, field), never wiping complete fields with None."""
+    merged = dict(existing)
+    for k, v in incoming.items():
+        if v is None or v == "":
+            continue
+        if isinstance(v, list) and not v and merged.get(k):
+            continue
+        merged[k] = v
+    return merged
+
+
 def merge_defects(
     defects_store: Dict[str, Any],
     new_defects: List[Dict[str, Any]],
@@ -836,6 +884,8 @@ def merge_defects(
 ) -> int:
     """Merge newly detected defects into `defects.json` by unified root-cause fingerprint.
 
+    Deduplicates evidence strictly by `(gameId, ply, field)` and NEVER allows an incomplete
+    entry (missing `san`, eval, `winLoss`, or `cpLoss`) to overwrite complete oracle evidence.
     Tracks `hashGameIds: {analyzerHash: [...]}` so 5-game repeat escalation counts ONLY new
     games analyzed under the current `analyzerHash`. Preserves `firstEvidence` separately.
     """
@@ -858,6 +908,8 @@ def merge_defects(
             sev = "minor"
 
         raw_ev = dict(d.get("evidence") or {})
+        if game_id and not raw_ev.get("gameId"):
+            raw_ev["gameId"] = game_id
         for mk, mv in meta_patch.items():
             if raw_ev.get(mk) is None:
                 raw_ev[mk] = mv
@@ -889,18 +941,44 @@ def merge_defects(
                 if not rec.get("firstEvidence") and rec.get("evidence"):
                     rec["firstEvidence"] = rec["evidence"]
                     rec["firstRootCauseHypothesis"] = rec.get("rootCauseHypothesis")
-                rec["evidence"] = raw_ev
+
+                existing_ev = rec.get("evidence") if isinstance(rec.get("evidence"), dict) else {}
+                existing_score = _evidence_completeness_score(existing_ev)
+                incoming_score = _evidence_completeness_score(raw_ev)
+                same_slot = bool(existing_ev) and (_evidence_key(existing_ev) == _evidence_key(raw_ev))
+
+                # Update primary `evidence` only if incoming is strictly richer OR same slot merged safely
+                if same_slot:
+                    rec["evidence"] = _merge_evidence_entry(existing_ev, raw_ev)
+                elif incoming_score >= existing_score or (
+                    existing_score < 6 and incoming_score > 0
+                ):
+                    rec["evidence"] = raw_ev
+                # Keep `lastGameId` updated even if we preserved richer primary evidence
                 rec["lastGameId"] = game_id
-                if d.get("rootCauseHypothesis"):
-                    rec["rootCauseHypothesis"] = str(d["rootCauseHypothesis"])
-                else:
-                    rec["rootCauseHypothesis"] = _build_synced_hypothesis({
-                        **rec,
-                        "evidence": raw_ev,
-                        "rootCauseHypothesis": "",
-                    })
+
+                if rec["evidence"] is raw_ev or same_slot:
+                    if d.get("rootCauseHypothesis") and (same_slot or incoming_score >= existing_score):
+                        rec["rootCauseHypothesis"] = str(d["rootCauseHypothesis"])
+                    elif not rec.get("rootCauseHypothesis"):
+                        rec["rootCauseHypothesis"] = _build_synced_hypothesis({
+                            **rec,
+                            "evidence": rec["evidence"],
+                            "rootCauseHypothesis": "",
+                        })
+
+                # Deduplicate evidenceList strictly by (gameId, ply, field)
                 ev_list = list(rec.get("evidenceList") or [])
-                ev_list.append(raw_ev)
+                in_key = _evidence_key(raw_ev)
+                matched_idx = None
+                for idx, item in enumerate(ev_list):
+                    if isinstance(item, dict) and _evidence_key(item) == in_key:
+                        matched_idx = idx
+                        break
+                if matched_idx is not None:
+                    ev_list[matched_idx] = _merge_evidence_entry(ev_list[matched_idx], raw_ev)
+                else:
+                    ev_list.append(raw_ev)
                 rec["evidenceList"] = _pick_diverse_examples(ev_list, max_examples=5)
         else:
             hmap_init: Dict[str, List[str]] = {}
