@@ -1180,7 +1180,14 @@ def lookup_tablebase(
     moves_list = data.get("moves") or []
     best_move = None
     if isinstance(moves_list, list) and moves_list and isinstance(moves_list[0], dict):
-        best_move = moves_list[0].get("uci")
+        cand_uci = str(moves_list[0].get("uci") or "").strip()
+        if cand_uci:
+            try:
+                cand_mv = chess.Move.from_uci(cand_uci)
+                if cand_mv in board.legal_moves:
+                    best_move = cand_uci
+            except ValueError:
+                best_move = None
 
     return {
         "category": raw_cat,
@@ -1194,10 +1201,10 @@ def lookup_tablebase(
 
 def query_lichess_cloud_eval(
     board: chess.Board,
-    index: int,
-    played_mv: Optional[chess.Move],
-    engine_name: Optional[str],
-    config: Dict[str, Any],
+    index: Any,
+    played_mv: Any = None,
+    engine_name: Any = None,
+    config: Optional[Dict[str, Any]] = None,
     timeout_sec: float = 1.5,
     min_depth: int = 24,
     fetch_fn: Optional[Callable[[str, float], Tuple[int, Optional[Dict[str, Any]]]]] = None,
@@ -1211,6 +1218,15 @@ def query_lichess_cloud_eval(
     - Returns status in: "hit" | "miss" | "rejected_low_depth" | "rejected_illegal"
       | "rejected_missing_played" | "rate_limited" | "error".
     """
+    # Backwards-compatible handling for 4-arg callers omitting `index`:
+    # query_lichess_cloud_eval(board, played_mv, engine_name, config, ...)
+    if isinstance(index, chess.Move) or (index is None and isinstance(played_mv, (str, type(None)))):
+        if isinstance(engine_name, dict) and config is None:
+            config = engine_name
+        engine_name = played_mv if isinstance(played_mv, str) else None
+        played_mv = index
+        index = 0
+    config = config if isinstance(config, dict) else DEFAULT_CONFIG
     if board.is_game_over():
         return None, "miss"
 
@@ -2540,7 +2556,7 @@ def detect_move_and_refutation_tactics(
 ) -> Tuple[List[str], List[str], Optional[str]]:
     cfg = config or DEFAULT_CONFIG
     endgame_type = classify_endgame_type(board_before)
-    if pos_before.get("isTerminal"):
+    if pos_before.get("isTerminal") or played_mv not in board_before.legal_moves:
         return [], [], endgame_type
 
     attacker = board_before.turn
