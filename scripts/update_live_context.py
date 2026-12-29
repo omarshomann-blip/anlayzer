@@ -44,8 +44,9 @@ PROTECTED_EXACT = (
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+")
 _CRITICAL_LINE_RE = re.compile(
-    r"(Traceback|File \"|Error:|ERROR:|FAIL |Exception|ModuleNotFoundError|"
-    r"FileNotFoundError|TypeError|AssertionError|exit code|Process completed with exit code)"
+    r"(Traceback|File \"|Error:|ERROR:|FAIL\s+|HYGIENE_FAIL|Exception|ModuleNotFoundError|"
+    r"FileNotFoundError|TypeError|NameError|AssertionError|actual=|expected=|expected\s+|"
+    r"exit code|Process completed with exit code|CORE:|REGRESSIONS:|Golden Test Summary)"
 )
 _SECRET_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{12,}"),
@@ -341,7 +342,7 @@ def build_brief(offline: bool = False) -> Tuple[str, List[str]]:
     defects = _read_json(REPO_ROOT / "lab" / "state" / "defects.json", {})
     tp = _read_json(REPO_ROOT / "tuned_params.json", {})
 
-    ver = str(cfg.get("schemaVersion") or "8.0")
+    ver = str(cfg.get("version") or cfg.get("schemaVersion") or "8.0")
     rev = cfg.get("scriptRev", 800)
     target_games = cfg.get("campaignTargetGames", 50)
     epoch = str(state.get("epochId") or "epoch-001")
@@ -462,8 +463,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         print("BRIEF_UNCHANGED")
 
+    cfg = _read_json(REPO_ROOT / "lab" / "config.json", {})
+    ver = str(cfg.get("version") or cfg.get("schemaVersion") or "8.0")
     for alert in alerts:
-        _send_telegram_alert(f"ChessLab v8.0 Guard Alert:\n{alert}")
+        _send_telegram_alert(f"ChessLab v{ver} Guard Alert:\n{alert}")
     return 0
 
 
