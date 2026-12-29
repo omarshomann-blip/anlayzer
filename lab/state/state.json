@@ -1,116 +1,17 @@
 {
   "schemaVersion": "8.0",
+  "version": "8.0",
   "scriptRev": 800,
-  "status": "ERROR_STOPPED",
-  "statusReason": "توقفت الحلقة بسبب خطأ تقني فادح.",
-  "commitSha": "3fb263cd36dee08b0116c382635dc2c3fe628466",
-  "analyzerHash": "1a6164219f22ec29b03c6ff90d5feb522c5bd5aacc04c1e65297e1b26813bc10",
-  "lockedCommitSha": null,
-  "lockedAnalyzerHash": null,
-  "lockedAtUtc": null,
-  "updateCycle": 6,
-  "gamesSinceLastPrompt": {
-    "total": 0,
-    "chesscom": 0,
-    "lichess": 0,
-    "stockfish": 0,
-    "edgeCase": 0
-  },
-  "totalGamesAllTime": 18,
-  "currentGame": null,
-  "lastGame": {
-    "id": "sf_1500v1500_2fae4950ee",
-    "source": "stockfish",
-    "rating": 1500,
-    "whiteRating": 1500,
-    "blackRating": 1500,
-    "ratingBand": "sf_mid",
-    "timeControl": "local_engine",
-    "category": "sparring_1500v1500",
-    "halfmoveClock": null,
-    "plies": 130,
-    "durationSec": 333.84,
-    "analyzerCaps": {
-      "white": null,
-      "black": null
-    },
-    "oracleCaps": 88.41,
-    "newDefectsCount": 2,
-    "geminiVerdict": "WARN",
-    "groqVerdict": "SKIPPED(priority)",
-    "openrouterVerdict": "SKIPPED(priority)"
-  },
-  "openDefectsCount": {
-    "blocker": 1,
-    "significant": 18,
-    "minor": 6
-  },
-  "lastPromptSent": {
-    "id": "3",
-    "promptSeq": 3,
-    "filename": "3.md",
-    "sentAtUtc": "2026-12-28T12:20:57Z",
-    "defectsCount": 8,
-    "reason": "اكتمال دفعة 7 عيوب مميزة مفتوحة",
-    "completenessPassed": true
-  },
-  "apiHealth": {
-    "gemini": {
-      "configuredCount": 6,
-      "okCount": 1,
-      "keys": [
-        {
-          "id": "k1",
-          "keyFormat": "AQ",
-          "httpStatus": 200,
-          "model": "gemini-3.1-flash-lite",
-          "apiVersion": "v1beta",
-          "finishReason": "STOP",
-          "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
-            "gemini-3.1-flash-lite"
-          ],
-          "status": "ok"
-        }
-      ],
-      "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-28T12:20:39Z"
-    },
-    "groq": {
-      "configured": true,
-      "skipped": true,
-      "quotaSource": "احتياطي (لم يُحتج إليه بعد نجاح Gemini)"
-    },
-    "openrouter": {
-      "configured": true,
-      "skipped": true,
-      "quotaSource": "احتياطي أخير (لم يُحتج إليه)"
-    },
-    "github": {
-      "configured": true,
-      "httpStatus": 200,
-      "remaining": 5000,
-      "limit": 5000,
-      "resetUtc": 1798543491,
-      "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T10:24:38Z"
-    }
-  },
-  "lastError": "NameError: name 'deep_nodes' is not defined",
-  "lastUpdatedUtc": "2026-12-29T10:24:57Z",
-  "lastUpdatedCairo": "2026-12-29 12:24:57 EET",
-  "promptSeq": 3,
-  "lastDefectSource": "stockfish",
-  "recentDefectBands": [
-    "sf_strong",
-    "high",
-    "sf_mid"
-  ],
   "epochId": "epoch-001",
-  "campaignTargetGames": 50,
+  "status": "PAUSED_MANUAL",
+  "statusReason": "Clean baseline reset (epoch-001)",
   "campaignGamesAnalyzed": 0,
-  "watchedBuckets": {},
-  "confirmedBuckets": {}
+  "campaignTargetGames": 50,
+  "totalGamesAnalyzed": 0,
+  "promptSeq": 3,
+  "updatedAtUtc": "2026-12-29T15:15:56Z",
+  "analyzerHash": null,
+  "commitSha": null,
+  "lastError": null,
+  "lastGame": null
 }

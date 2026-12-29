@@ -1,8 +1,6 @@
 {
-  "schemaVersion": "6.0",
   "command": "none",
   "commandId": null,
   "requestedAtUtc": null,
-  "requestedBy": null,
   "forcePromptRequested": false
 }
