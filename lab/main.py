@@ -26,7 +26,13 @@ from .core.ai_reviewer import run_triple_review
 from .core.analyzer_runner import run_real_analyzer
 from .core.game_factory import generate_next_game
 from .core.oracle_verifier import verify_game_with_oracle
-from .core.prompt_builder import emit_prompt_and_lock, evaluate_escalation, merge_defects
+from .core.prompt_builder import (
+    _hash_game_ids,
+    emit_prompt_and_lock,
+    evaluate_escalation,
+    is_legacy_or_incomplete_defect,
+    merge_defects,
+)
 from .core.storage import (
     CONTROL_PATH,
     DEFECTS_PATH,
@@ -110,6 +116,9 @@ def _check_github_rate_limit(state: Dict[str, Any]) -> None:
 def main() -> int:
     started = time.monotonic()
     config = load_config()
+    _raw_ver = str(config.get("schemaVersion") or "7.0").strip()
+    ver_label = _raw_ver if _raw_ver.startswith("v") else f"v{_raw_ver}"
+    rev_num = int(config.get("scriptRev") or 700)
     tz_name = str(config.get("timezone") or "Africa/Cairo")
     watch_paths = list(config.get("analyzerWatchPaths") or [])
     runner_cfg = config.get("runner") or {}
@@ -139,7 +148,7 @@ def main() -> int:
         save_state(state, tz_name=tz_name)
         ok, msg = commit_and_push(
             _state_commit_paths(),
-            "chore(chesslab): pause manually (rev 600)",
+            f"chore(chesslab): pause manually (rev {rev_num})",
             branch,
             min(2, max_retries),
             git_timeout=25,
@@ -167,7 +176,7 @@ def main() -> int:
         save_state(state, tz_name=tz_name)
         ok, msg = commit_and_push(
             _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
-            f"chore(chesslab): emit manual prompt {res['filename']} (rev 600)",
+            f"chore(chesslab): emit manual prompt {res['filename']} (rev {rev_num})",
             branch,
             min(2, max_retries),
             git_timeout=25,
@@ -196,7 +205,7 @@ def main() -> int:
             reset_control()
             save_state(state, tz_name=tz_name)
             send_telegram_text(
-                f"ChessLab v6.0 — تم قبول الاستئناف بعد التحقق من تحديث حقيقي في المحلل.\n"
+                f"ChessLab {ver_label} — تم قبول الاستئناف بعد التحقق من تحديث حقيقي في المحلل.\n"
                 f"commit: {(cur_sha or '-')[:10]} | analyzerHash: {cur_hash[:12]}…"
             )
         else:
@@ -208,7 +217,7 @@ def main() -> int:
 
     # Step 5: Stop quietly if not RUNNING
     if state["status"] != "RUNNING":
-        print(f"ChessLab v6.0 exiting quietly: status={state['status']} ({state.get('statusReason')})")
+        print(f"ChessLab {ver_label} exiting quietly: status={state['status']} ({state.get('statusReason')})")
         return 0
 
     gemini_cooldowns: Dict[str, float] = {}
@@ -224,7 +233,7 @@ def main() -> int:
                 save_state(state, tz_name=tz_name)
                 ok, msg = commit_and_push(
                     _state_commit_paths(),
-                    f"chore(chesslab): handoff after {games_this_run} games (rev 600)",
+                    f"chore(chesslab): handoff after {games_this_run} games (rev {rev_num})",
                     branch,
                     max_retries,
                 )
@@ -244,7 +253,7 @@ def main() -> int:
                 save_state(state, tz_name=tz_name)
                 commit_and_push(
                     _state_commit_paths(),
-                    "chore(chesslab): pause cleanly (rev 600)",
+                    f"chore(chesslab): pause cleanly (rev {rev_num})",
                     branch,
                     min(2, max_retries),
                     git_timeout=25,
@@ -269,7 +278,7 @@ def main() -> int:
                 save_state(state, tz_name=tz_name)
                 commit_and_push(
                     _state_commit_paths(include_prompt=True, numbered_prompt_path=res["path"]),
-                    f"chore(chesslab): manual prompt {res['filename']} (rev 600)",
+                    f"chore(chesslab): manual prompt {res['filename']} (rev {rev_num})",
                     branch,
                     min(2, max_retries),
                     git_timeout=25,
@@ -395,6 +404,21 @@ def main() -> int:
             should_escalate, esc_reason, esc_defects = evaluate_escalation(
                 defects, config, force_prompt=False, analyzer_hash=cur_hash
             )
+            # Defense-in-depth guard: never lock WAITING_FOR_UPDATE without a confirmed non-legacy blocker
+            # or a non-legacy significant defect with distinctGameIds >= sig_req on the current analyzerHash.
+            if should_escalate:
+                sig_req = int(((config.get("escalation") or {}).get("significantRepeatGames")) or 5)
+                has_valid_trigger = any(
+                    not is_legacy_or_incomplete_defect(d)[0]
+                    and d.get("status") in ("open", "reopened")
+                    and (
+                        (d.get("severity") == "blocker" and len(_hash_game_ids(d, cur_hash)) >= 1)
+                        or (d.get("severity") == "significant" and len(_hash_game_ids(d, cur_hash)) >= sig_req)
+                    )
+                    for d in esc_defects
+                )
+                if not has_valid_trigger:
+                    should_escalate = False
             if should_escalate:
                 p_res = emit_prompt_and_lock(
                     state,
@@ -412,7 +436,7 @@ def main() -> int:
                 save_state(state, tz_name=tz_name)
                 ok, msg = commit_and_push(
                     _state_commit_paths(include_prompt=True, numbered_prompt_path=p_res["path"]),
-                    f"chore(chesslab): game {game_id} escalated -> {p_res['filename']} (rev 600)",
+                    f"chore(chesslab): game {game_id} escalated -> {p_res['filename']} (rev {rev_num})",
                     branch,
                     min(2, max_retries),
                     git_timeout=25,
@@ -422,7 +446,7 @@ def main() -> int:
 
             ok, msg = commit_and_push(
                 _state_commit_paths(),
-                f"chore(chesslab): verified game {game_id} ({source}) total={state['totalGamesAllTime']} (rev 600)",
+                f"chore(chesslab): verified game {game_id} ({source}) total={state['totalGamesAllTime']} (rev {rev_num})",
                 branch,
                 max_retries,
             )
@@ -443,7 +467,7 @@ def main() -> int:
         state["lastError"] = err_text
         state["currentGame"] = None
         save_state(state, tz_name=tz_name)
-        commit_and_push(_state_commit_paths(), "chore(chesslab): fatal error stop (rev 600)", branch, max_retries, notify_on_failure=False)
+        commit_and_push(_state_commit_paths(), f"chore(chesslab): fatal error stop (rev {rev_num})", branch, max_retries, notify_on_failure=False)
         # Allowed silent-policy event #2: fatal technical error with ready-to-copy repair prompt
         send_telegram_text(
             format_repair_prompt_alert(
