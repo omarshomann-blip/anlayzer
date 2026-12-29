@@ -1513,10 +1513,20 @@ def run_analysis(
     )
 
     sf_path = find_stockfish()
-    # Deterministic benchmark execution: single thread (Threads=1), fixed Hash, pure fixed-node budget
-    threads = 1 if eff_benchmark_mode else max(2, os.cpu_count() or 2)
+    # Conservative sequential UCI defaults safe for GitHub Actions runners (review_config.json stays untouched)
+    env_threads = os.environ.get("STOCKFISH_THREADS", "").strip()
+    if env_threads.isdigit():
+        threads = max(1, min(2, int(env_threads)))
+    else:
+        threads = 1
     bench_cfg = eng_cfg.get("benchmark") if (eff_benchmark_mode and isinstance(eng_cfg.get("benchmark"), dict)) else {}
-    hash_mb = int(bench_cfg.get("hashMB", eng_cfg.get("hashMB", 256)))
+    env_hash = os.environ.get("STOCKFISH_HASH_MB", "").strip()
+    if env_hash.isdigit():
+        hash_mb = max(32, min(256, int(env_hash)))
+    elif eff_benchmark_mode:
+        hash_mb = int(bench_cfg.get("hashMB", eng_cfg.get("hashMB", 128)))
+    else:
+        hash_mb = min(128, int(eng_cfg.get("hashMB", 128)))
     arch = platform.machine() or "unknown"
 
     p1_nodes = int(bench_cfg.get("pass1Nodes", eng_cfg.get("pass1Nodes", 750000)))
@@ -1580,15 +1590,16 @@ def run_analysis(
         engine_author = engine.id.get("author")
         if owns_engine:
             engine.configure({"Threads": threads, "Hash": hash_mb})
-        if clear_hash_before_run or eff_benchmark_mode:
-            try:
-                engine.configure({"Clear Hash": None})
-            except Exception:
+        if owns_engine or clear_hash_before_run or eff_benchmark_mode:
+            if clear_hash_before_run or eff_benchmark_mode:
                 try:
-                    engine.protocol.send_line("setoption name Clear Hash")
-                    engine.ping()
+                    engine.configure({"Clear Hash": None})
                 except Exception:
-                    pass
+                    try:
+                        engine.protocol.send_line("setoption name Clear Hash")
+                        engine.ping()
+                    except Exception:
+                        pass
             try:
                 # Reset UCI game state strictly between distinct games (never between plies)
                 engine.protocol.send_line("ucinewgame")
@@ -1683,9 +1694,23 @@ def run_analysis(
                 if owns_engine:
                     try:
                         engine.ping()
-                    except Exception:
+                    except Exception as ping_exc:
+                        _log_engine_crash(
+                            stage="pass1_ping",
+                            game_id=job_id or "unknown",
+                            ply=idx,
+                            fen=b.fen(),
+                            last_move=moves[idx - 1].uci() if idx > 0 else None,
+                            stockfish_path=sf_path,
+                            threads=threads,
+                            hash_mb=hash_mb,
+                            engine=engine,
+                            exc=ping_exc,
+                            will_retry=True,
+                        )
                         _safe_quit_engine(engine)
-                        engine = _spawn_recovery_engine(sf_path)
+                        threads, hash_mb = 1, 64
+                        engine = _spawn_recovery_engine(sf_path, threads=threads, hash_mb=hash_mb)
                         engine_name = engine.id.get("name") or engine_name
                 pos, tb_status = analyse_position(
                     engine=engine,
@@ -1702,6 +1727,10 @@ def run_analysis(
                     stockfish_path=sf_path,
                     engine_call_stats=engine_call_stats,
                     deterministic_nodes_only=eff_benchmark_mode,
+                    game_id=job_id or "unknown",
+                    last_move_uci=moves[idx - 1].uci() if idx > 0 else None,
+                    threads_used=threads,
+                    hash_mb_used=hash_mb,
                 )
                 if tb_status is not None:
                     tb_checked_indices.add(idx)
@@ -1869,9 +1898,23 @@ def run_analysis(
                 if owns_engine:
                     try:
                         engine.ping()
-                    except Exception:
+                    except Exception as ping_exc:
+                        _log_engine_crash(
+                            stage="pass2_ping",
+                            game_id=job_id or "unknown",
+                            ply=idx,
+                            fen=boards[idx].fen(),
+                            last_move=moves[idx - 1].uci() if idx > 0 else None,
+                            stockfish_path=sf_path,
+                            threads=threads,
+                            hash_mb=hash_mb,
+                            engine=engine,
+                            exc=ping_exc,
+                            will_retry=True,
+                        )
                         _safe_quit_engine(engine)
-                        engine = _spawn_recovery_engine(sf_path)
+                        threads, hash_mb = 1, 64
+                        engine = _spawn_recovery_engine(sf_path, threads=threads, hash_mb=hash_mb)
                         engine_name = engine.id.get("name") or engine_name
                 p2_is_recap = bool(
                     played_mv is not None
@@ -1905,6 +1948,10 @@ def run_analysis(
                     deterministic_nodes_only=eff_benchmark_mode,
                     count_as_probe=True,
                     probe_tag=p2_probe_tag,
+                    game_id=job_id or "unknown",
+                    last_move_uci=moves[idx - 1].uci() if idx > 0 else None,
+                    threads_used=threads,
+                    hash_mb_used=hash_mb,
                 )
             if played_mv is not None and not deep_pos.get("isTerminal") and deep_pos.get("playedMoveEvalMethod") is None:
                 attach_played_move_eval(
@@ -1952,6 +1999,10 @@ def run_analysis(
                     deterministic_nodes_only=eff_benchmark_mode,
                     count_as_probe=True,
                     probe_tag="depth_recheck",
+                    game_id=job_id or "unknown",
+                    last_move_uci=moves[idx - 1].uci() if idx > 0 else None,
+                    threads_used=threads,
+                    hash_mb_used=hash_mb,
                 )
                 rc_d = recheck_pos.get("depth")
                 if is_sane_engine_depth(rc_d) and int(rc_d) >= int(p2_d_raw):
@@ -2790,6 +2841,7 @@ from .engine_io import (
     SCHEMA_VERSION,
     SCRIPT_REV,
     _env_flag_enabled,
+    _log_engine_crash,
     _safe_quit_engine,
     _spawn_recovery_engine,
     analyse_position,
