@@ -76,7 +76,7 @@ jobs:
         if: steps.debounce.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          scripts/git_safe_push.sh \
+          bash scripts/git_safe_push.sh \
             --message "chore: auto-sync ChessLab bundles [skip ci]" \
             --regen-cmd "python3 scripts/build_bundles.py" \
             -- src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts
