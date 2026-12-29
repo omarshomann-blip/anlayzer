@@ -1,4 +1,4 @@
-name: ChessLab AI Watchdog (20m)
+name: ChessLab AI Watchdog
 
 on:
   schedule:
@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Run 3-stage ChessLab Watchdog (rev 600)
+      - name: Run 3-stage ChessLab Watchdog
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_PAT: ${{ secrets.GITHUB_PAT || '' }}
