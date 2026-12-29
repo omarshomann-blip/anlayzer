@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import random
 import shutil
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -647,7 +649,8 @@ def _generate_stockfish_game(
     avoid_bands: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Generate a live Stockfish vs Stockfish game with diverse equal/unequal ratings."""
-    sf_path = shutil.which("stockfish")
+    env_sf = os.environ.get("STOCKFISH_PATH", "").strip()
+    sf_path = env_sf if (env_sf and os.path.isfile(env_sf) and os.access(env_sf, os.X_OK)) else shutil.which("stockfish")
     if not sf_path:
         return None
     try:
@@ -680,10 +683,22 @@ def _generate_stockfish_game(
     node = game
 
     engine = None
+    last_move_uci: Optional[str] = None
+    cur_ply = 0
+    sf_threads = 1
+    sf_hash_mb = 64
     try:
         engine = chess.engine.SimpleEngine.popen_uci(sf_path)
+        engine.configure({"Threads": sf_threads, "Hash": sf_hash_mb})
+        proto = getattr(engine, "protocol", None)
+        if proto is not None and callable(getattr(proto, "send_line", None)):
+            proto.send_line("ucinewgame")
+        ping_fn = getattr(engine, "ping", None)
+        if callable(ping_fn):
+            ping_fn()
         for ply in range(max_plies):
-            if board.is_game_over(claim_draw=True):
+            cur_ply = ply
+            if not board.is_valid() or board.is_game_over(claim_draw=True) or board.legal_moves.count() == 0:
                 break
             elo = w_elo if board.turn == chess.WHITE else b_elo
             clamped = max(1320, min(3190, int(elo)))
@@ -695,8 +710,19 @@ def _generate_stockfish_game(
             res = engine.play(board, limit)
             if res.move is None or res.move not in board.legal_moves:
                 break
+            last_move_uci = res.move.uci()
             board.push(res.move)
             node = node.add_variation(res.move)
+    except (chess.engine.EngineTerminatedError, OSError) as exc:
+        print(
+            f"[ENGINE_CRASH] stage=game_factory_sparring will_retry=False "
+            f"game_id=sf_{w_elo}v{b_elo} ply={cur_ply} last_move={last_move_uci or 'none'} "
+            f"stockfish_path={sf_path} Threads={sf_threads} Hash={sf_hash_mb} "
+            f"error={type(exc).__name__}: {exc} fen={board.fen()}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return None
     except Exception:
         return None
     finally:
@@ -705,6 +731,33 @@ def _generate_stockfish_game(
                 engine.quit()
             except Exception:
                 pass
+            try:
+                close_fn = getattr(engine, "close", None)
+                if callable(close_fn):
+                    close_fn()
+            except Exception:
+                pass
+            proto = getattr(engine, "protocol", None)
+            for obj in (
+                getattr(proto, "transport", None) if proto is not None else None,
+                getattr(engine, "transport", None),
+                getattr(proto, "process", None) if proto is not None else None,
+                getattr(engine, "process", None),
+            ):
+                if obj is None:
+                    continue
+                try:
+                    term_fn = getattr(obj, "terminate", None)
+                    if callable(term_fn):
+                        term_fn()
+                except Exception:
+                    pass
+                try:
+                    kill_fn = getattr(obj, "kill", None)
+                    if callable(kill_fn):
+                        kill_fn()
+                except Exception:
+                    pass
 
     if len(board.move_stack) < 2:
         return None
