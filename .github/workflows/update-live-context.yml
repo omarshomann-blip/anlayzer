@@ -56,7 +56,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           set -euo pipefail
-          scripts/git_safe_push.sh \
+          bash scripts/git_safe_push.sh \
             --message "chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci]" \
             --regen-cmd "python3 scripts/update_live_context.py" \
             -- lab/state/CURRENT_RELEASE_BRIEF.md
