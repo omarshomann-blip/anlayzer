@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 4,
+  "campaignGamesAnalyzed": 5,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -141,39 +141,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 4,
+    "total": 5,
     "chesscom": 1,
     "lichess": 1,
     "stockfish": 1,
-    "edgeCase": 1
+    "edgeCase": 2
   },
-  "totalGamesAllTime": 5,
+  "totalGamesAllTime": 6,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_191056036752",
-    "source": "chesscom",
-    "rating": 1871,
-    "whiteRating": 1908,
-    "blackRating": 1835,
-    "ratingBand": "advanced",
-    "lengthBucket": "mid_40_100",
-    "stratum": "chesscom:advanced:mid_40_100",
-    "timeControl": "bullet",
-    "category": "online_real",
+    "id": "edge_castling_both_sides",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "castling_both_sides",
     "halfmoveClock": null,
-    "plies": 94,
-    "durationSec": 237.78,
-    "movesFingerprint": "6edc8127eb5dc8c30de5e0db",
+    "plies": 10,
+    "durationSec": 51.18,
+    "movesFingerprint": "bbe55bf24cd0874c54837594",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 88.75,
-    "newDefectsCount": 2,
+    "oracleCaps": 34.47,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، مع وجود عيوب تصنيفية وتكتيكية مسجلة من الكود الحتمي."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية (winLoss و cpLoss) المستخرجة من المحلل الحتمي."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -203,14 +203,15 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3-flash-preview",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T20:50:39Z"
+      "lastCheckedUtc": "2026-12-29T20:51:39Z"
     },
     "groq": {
       "configured": true,
@@ -224,8 +225,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T20:50:46Z",
-  "lastUpdatedCairo": "2026-12-29 22:50:46 EET",
+  "lastUpdatedUtc": "2026-12-29T20:51:41Z",
+  "lastUpdatedCairo": "2026-12-29 22:51:41 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "high",
