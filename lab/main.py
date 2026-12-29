@@ -229,7 +229,11 @@ def main() -> int:
     tz_name = str(config.get("timezone") or "Africa/Cairo")
     watch_paths = list(config.get("analyzerWatchPaths") or [])
     runner_cfg = config.get("runner") or {}
-    max_run_sec = max(60, int(runner_cfg.get("maxRunMinutes") or 48) * 60)
+    # Strictly stay below the 44m (2640s) workflow timeout so handoff/save always completes cleanly
+    configured_run_sec = max(60, int(runner_cfg.get("maxRunMinutes") or 36) * 60)
+    max_run_sec = min(configured_run_sec, 2340)
+    max_games_per_run = max(1, int(runner_cfg.get("maxGamesPerRun") or 8))
+    per_game_timeout_sec = max(60, int(runner_cfg.get("perGameTimeoutSec") or 240))
     sleep_sec = max(0, int(runner_cfg.get("sleepBetweenGamesSec") or 2))
     branch = os.environ.get("GITHUB_REF_NAME", "").strip() or str(runner_cfg.get("branch") or "main")
     max_retries = int(runner_cfg.get("maxGitPushRetries") or 5)
@@ -253,7 +257,7 @@ def main() -> int:
         state = arch["state"]
         defects = load_defects()
         seen = load_seen_hashes(limit=seen_limit)
-        print(f"Auto-archived {old_epoch} -> {arch['archivedTo']}; started {arch['newEpochId']}")
+        print(f"Auto-archived {old_epoch} -> {arch['archivedTo']}; started {arch['newEpochId']}", flush=True)
 
     epoch_id = str(state.get("epochId") or "epoch-001")
     state["commitSha"] = cur_sha
@@ -351,11 +355,22 @@ def main() -> int:
     games_this_run = 0
     _check_github_rate_limit(state)
 
+    print(
+        f"ChessLab {ver_label} ({epoch_id}) loop started: status={state['status']} "
+        f"maxRunSec={max_run_sec}s maxGamesPerRun={max_games_per_run} perGameBudget={per_game_timeout_sec}s",
+        flush=True,
+    )
+
     try:
         while True:
             elapsed = time.monotonic() - started
+            stop_reason: str | None = None
             if elapsed >= max_run_sec:
-                print(f"Approaching maxRunMinutes ({elapsed:.0f}s); dispatching safe handoff.")
+                stop_reason = f"maxRunMinutes ({elapsed:.0f}s >= {max_run_sec}s)"
+            elif games_this_run >= max_games_per_run:
+                stop_reason = f"maxGamesPerRun ({games_this_run}/{max_games_per_run})"
+            if stop_reason is not None:
+                print(f"Safe checkpoint & handoff triggered: {stop_reason}.", flush=True)
                 state["currentGame"] = None
                 save_state(state, tz_name=tz_name)
                 ok, msg = commit_and_push(
@@ -367,7 +382,7 @@ def main() -> int:
                 if not ok:
                     return 1
                 h_ok, h_msg = trigger_workflow_handoff(workflow_file=workflow_file, branch=branch)
-                print(f"Handoff result: ok={h_ok} {h_msg}")
+                print(f"Handoff result: ok={h_ok} {h_msg}", flush=True)
                 return 0
 
             control = load_control()
@@ -444,14 +459,33 @@ def main() -> int:
             save_state(state, tz_name=tz_name)
 
             # Run real analyzer -> deterministic oracle -> read-only AI summary (ZERO defects from AI)
+            print(
+                f"[{epoch_id} run#{games_this_run + 1}/{max_games_per_run} t={time.monotonic() - started:.0f}s] "
+                f"START game_id={game_id} source={source} band={rating_band}",
+                flush=True,
+            )
             t0 = time.monotonic()
             analyzer_result, analyzer_defects, _ = run_real_analyzer(
                 game_meta["pgn"], game_id, config, repo_root=REPO_ROOT
             )
+            t_an = time.monotonic() - t0
+            print(
+                f"[{epoch_id} {game_id}] analyzer done in {t_an:.1f}s "
+                f"(plies={(analyzer_result or {}).get('plies')}, defects={len(analyzer_defects)})",
+                flush=True,
+            )
+            t_or0 = time.monotonic()
             oracle_result, oracle_defects = verify_game_with_oracle(
                 game_meta["pgn"], game_id, analyzer_result, config, game_meta=game_meta
             )
+            t_or = time.monotonic() - t_or0
+            print(
+                f"[{epoch_id} {game_id}] oracle done in {t_or:.1f}s "
+                f"(ran={oracle_result.get('oracleRan')}, timedOut={oracle_result.get('oracleTimedOut')}, defects={len(oracle_defects)})",
+                flush=True,
+            )
             det_defects = analyzer_defects + oracle_defects
+            t_ai0 = time.monotonic()
             review = run_triple_review(
                 game_meta=game_meta,
                 analyzer_result=analyzer_result,
@@ -461,7 +495,18 @@ def main() -> int:
                 config=config,
                 cooldowns=gemini_cooldowns,
             )
+            t_ai = time.monotonic() - t_ai0
             duration_sec = round(time.monotonic() - t0, 2)
+            if duration_sec > per_game_timeout_sec:
+                print(
+                    f"[{epoch_id} {game_id}] WARNING: game exceeded perGameTimeoutSec "
+                    f"({duration_sec:.1f}s > {per_game_timeout_sec}s)",
+                    flush=True,
+                )
+            print(
+                f"[{epoch_id} {game_id}] review done in {t_ai:.1f}s (total={duration_sec:.1f}s)",
+                flush=True,
+            )
 
             plies_count = (analyzer_result or {}).get("plies")
             len_bucket = _length_bucket(plies_count)
@@ -589,6 +634,11 @@ def main() -> int:
                 save_state(state, tz_name=tz_name)
                 return 1
 
+            print(
+                f"[{epoch_id} {game_id}] SAVED & PUSHED campaign={campaign_analyzed}/{campaign_target} "
+                f"run={games_this_run}/{max_games_per_run} t={time.monotonic() - started:.0f}s",
+                flush=True,
+            )
             if sleep_sec > 0:
                 time.sleep(sleep_sec)
 
@@ -613,7 +663,7 @@ def main() -> int:
                 "أصلح سبب توقف الحلقة (ERROR_STOPPED) مع الحفاظ على حماية ملفات lab/state وlab/archive وعدم فقدان أوامر control.json.",
             )
         )
-        print(f"FATAL ERROR: {err_text}", file=sys.stderr)
+        print(f"FATAL ERROR: {err_text}", file=sys.stderr, flush=True)
         return 1
 
 
