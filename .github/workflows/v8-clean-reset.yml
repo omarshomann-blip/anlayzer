@@ -1,0 +1,117 @@
+name: ChessLab Clean Reset
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DELETE_PRE_V8 to allow destructive cleanup'
+        required: true
+        type: string
+      dry_run:
+        description: 'Preview deletions only (recommended first)'
+        required: false
+        default: true
+        type: boolean
+      delete_archive:
+        description: 'Delete lab/archive/ pre-v8 history'
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: chesslab-clean-reset
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  clean_reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Validate confirmation phrase
+        env:
+          CONFIRM_PHRASE: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          if [ "${CONFIRM_PHRASE}" != "DELETE_PRE_V8" ]; then
+            echo "ERROR: confirm input must equal DELETE_PRE_V8" >&2
+            exit 1
+          fi
+
+      - name: Execute clean reset (dry-run or apply)
+        id: reset
+        env:
+          CONFIRM_PHRASE: ${{ inputs.confirm }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DELETE_ARCHIVE: ${{ inputs.delete_archive }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=""
+          if [ "${DELETE_ARCHIVE}" != "true" ]; then
+            EXTRA_ARGS="--keep-archive"
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            python3 scripts/reset_to_v8_clean.py --dry-run ${EXTRA_ARGS} | tee /tmp/clean_reset.log
+            echo "mode=dry_run" >> "$GITHUB_OUTPUT"
+          else
+            scripts/git_safe_push.sh \
+              --message "chore(clean): reset to v8 clean baseline [skip ci]" \
+              --regen-cmd "python3 scripts/reset_to_v8_clean.py --apply --confirm DELETE_PRE_V8 ${EXTRA_ARGS} | tee /tmp/clean_reset.log" \
+              -- lab/state lab/archive lab/prompts
+            echo "mode=apply" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Send short Arabic Telegram summary
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESET_MODE: ${{ steps.reset.outputs.mode || 'unknown' }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.error, urllib.request
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              print("TELEGRAM_NOTIFY_SKIPPED=missing_credentials")
+              raise SystemExit(0)
+          mode = os.environ.get("RESET_MODE", "unknown")
+          status = os.environ.get("JOB_STATUS", "unknown")
+          log_p = pathlib.Path("/tmp/clean_reset.log")
+          tail = ""
+          if log_p.is_file():
+              lines = log_p.read_text(encoding="utf-8", errors="replace").splitlines()
+              tail = "\n".join(lines[:10])
+          text = f"🧹 ChessLab Clean Reset\nالوضع: {mode} | الحالة: {status}\n{tail}"[:3500]
+          payload = json.dumps({
+              "chat_id": chat_id,
+              "text": text,
+              "disable_web_page_preview": True,
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  print(f"TELEGRAM_NOTIFY_HTTP={resp.status}")
+          except urllib.error.HTTPError as exc:
+              print(f"TELEGRAM_NOTIFY_HTTP={exc.code}")
+              raise SystemExit(1)
+          PY
