@@ -3,8 +3,8 @@
   "scriptRev": 800,
   "epochId": "epoch-002",
   "promptSeq": 4,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت 4.md: اكتمال حملة الضغط الميداني (50 / 50 مباراة) — جاهز لإصدار الدفعة",
+  "status": "PAUSED_MANUAL",
+  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
   "campaignGamesAnalyzed": 50,
   "watchedBuckets": {
@@ -792,7 +792,7 @@
       "confirmed": true
     }
   },
-  "commitSha": "3dc4425b6e577970d1b017de90df4a9621b78bb2",
+  "commitSha": "315a54b87f007ded0c9505fff8d63200ee4c4d8e",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedCommitSha": "3dc4425b6e577970d1b017de90df4a9621b78bb2",
   "lockedAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
@@ -893,8 +893,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:53:13Z",
-  "lastUpdatedCairo": "2026-12-30 00:53:13 EET",
+  "lastUpdatedUtc": "2026-12-29T23:34:34Z",
+  "lastUpdatedCairo": "2026-12-30 01:34:34 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_strong",
