@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 24,
+  "campaignGamesAnalyzed": 25,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -345,39 +345,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 24,
+    "total": 25,
     "chesscom": 5,
     "lichess": 5,
     "stockfish": 5,
-    "edgeCase": 9
+    "edgeCase": 10
   },
-  "totalGamesAllTime": 25,
+  "totalGamesAllTime": 26,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_186657825294",
-    "source": "chesscom",
-    "rating": 2540,
-    "whiteRating": 2481,
-    "blackRating": 2599,
-    "ratingBand": "high",
+    "id": "edge_underpromotion_bishop",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
     "lengthBucket": "short_lt40",
-    "stratum": "chesscom:high:short_lt40",
-    "timeControl": "blitz",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 39,
-    "durationSec": 49.51,
-    "movesFingerprint": "d855898f485dfc8044868620",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "underpromotion_bishop",
+    "halfmoveClock": 0,
+    "plies": 2,
+    "durationSec": 19.56,
+    "movesFingerprint": "fc34dbe7e675f0f2373e893a",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.36,
+    "oracleCaps": 100.0,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية (cpLoss) في JSON."
+    "advisorySummary": "تناقض دلالي في وصف النقلة الثانية (ply 2)"
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -403,17 +403,19 @@
           "id": "k1",
           "keyFormat": "AQ",
           "httpStatus": 200,
-          "model": "gemini-3.1-flash-lite",
+          "model": "gemini-3.1-flash-lite-preview",
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3.1-flash-lite"
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-flash-lite-preview"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:10:46Z"
+      "lastCheckedUtc": "2026-12-29T22:10:52Z"
     },
     "groq": {
       "configured": true,
@@ -427,8 +429,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:10:48Z",
-  "lastUpdatedCairo": "2026-12-30 00:10:48 EET",
+  "lastUpdatedUtc": "2026-12-29T22:11:11Z",
+  "lastUpdatedCairo": "2026-12-30 00:11:11 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "intermediate",
