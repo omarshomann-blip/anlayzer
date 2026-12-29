@@ -80,6 +80,9 @@ LAB_PATHS: List[Tuple[str, bool]] = [
     ("scripts/build_bundles.py", False),
     ("scripts/update_live_context.py", False),
     ("scripts/pr_guard.py", False),
+    ("scripts/git_safe_push.sh", False),
+    ("scripts/reset_to_v8_clean.py", False),
+    ("scripts/repo_hygiene.py", False),
     ("AGENTS.md", False),
     ("src/review/math.ts", False),
     ("src/review/classifier.ts", False),
@@ -93,6 +96,7 @@ LAB_PATHS: List[Tuple[str, bool]] = [
     (".github/workflows/build-bundles.yml", False),
     (".github/workflows/update-live-context.yml", False),
     (".github/workflows/pr-guard.yml", False),
+    (".github/workflows/v8-clean-reset.yml", False),
 ]
 
 
@@ -192,6 +196,7 @@ def build_workflow_templates() -> None:
         f"export const BUILD_BUNDLES_YML_V7 = {_js_str(_read('.github/workflows/build-bundles.yml'))};",
         f"export const UPDATE_LIVE_CONTEXT_YML_V8 = {_js_str(_read('.github/workflows/update-live-context.yml'))};",
         f"export const PR_GUARD_YML_V8 = {_js_str(_read('.github/workflows/pr-guard.yml'))};",
+        f"export const V8_CLEAN_RESET_YML = {_js_str(_read('.github/workflows/v8-clean-reset.yml'))};",
         "",
     ]
     target = REPO_ROOT / "src/components/lab/workflowTemplates.ts"
