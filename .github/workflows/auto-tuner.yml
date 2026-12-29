@@ -1,4 +1,4 @@
-name: ChessLab Daily Mathematical Tuner (v7.0)
+name: ChessLab Daily Tuner
 
 on:
   schedule:
@@ -10,6 +10,10 @@ on:
         required: false
         default: 'false'
         type: string
+
+concurrency:
+  group: chesslab-daily-tuner
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -91,7 +95,7 @@ jobs:
         id: math
         run: python3 -m lab.core.math_checks
 
-      - name: Run golden_test.py acceptance suite (34/34)
+      - name: Run golden_test.py acceptance suite (core + regressions)
         id: golden
         run: python3 scripts/golden_test.py
 
