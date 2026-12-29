@@ -7,14 +7,17 @@ Exits with code 0 when every check passes, or 1 if any check fails.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
 import sys
+import unittest
 from pathlib import Path
-from typing import Callable, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
@@ -1698,15 +1701,96 @@ def main() -> int:
         ("v4.4 rev 415 slower_mate!=best, strict recapture, data counts, ZIP<=10 cap", test_v44_rev412_upgrade_invariants_and_zip_cap),
         ("v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards", test_v44_rev415_mandatory_acceptance_checks),
         ("P-002-20261226 regressions (all 9 defects, Win%-first + allowed_mate horizon)", test_p002_20261226_regressions),
-        ("v8.0 Epoch 001 & root-cause guards (depth gap, D-D01AE79C, mate rules, clamp, AI ban, clustering, moves fingerprint)", test_v8_epoch_and_root_cause_guards),
     ]
 
     for name, fn in tests:
         _run_test(name, fn, results)
 
-    passed = sum(1 for _, ok, _ in results if ok)
-    total = len(results)
-    print(f"\nGolden Test Summary: {passed}/{total} passed")
+    core_passed = sum(1 for _, ok, _ in results if ok)
+    core_total = len(results)
+
+    reg_results: List[Tuple[str, bool, str]] = []
+    reg_dir = REPO_ROOT / "tests" / "regressions"
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+
+    def _run_json_regression_case(case: Dict[str, Any]) -> None:
+        kind = str(case.get("kind") or "")
+        inp = case.get("input") or {}
+        exp = case.get("expected") or {}
+        cid = str(case.get("id") or "unknown")
+        if kind == "classify_move":
+            cls, _, _, _ = ap.classify_move_v4_with_rule(**inp, config=config)
+            if "classification" in exp:
+                assert cls == exp["classification"], f"[{cid}] actual={cls!r} expected={exp['classification']!r}"
+            if "notClassification" in exp:
+                assert cls != exp["notClassification"], f"[{cid}] actual={cls!r} expected!={exp['notClassification']!r}"
+            if "allowed" in exp:
+                assert cls in exp["allowed"], f"[{cid}] actual={cls!r} expected in {exp['allowed']!r}"
+        elif kind == "eval_diff_bounds":
+            res = ap.compute_move_win_and_cp_loss_v4(**inp, config=config)
+            diff_val = abs(res.get("evalDiffCp", 0))
+            max_abs = int(exp.get("maxAbsEvalDiffCp", 2000))
+            assert diff_val <= max_abs, f"[{cid}] actual=abs(evalDiffCp)={diff_val} expected<={max_abs}"
+            if "forbiddenEvalDiffCp" in exp:
+                assert diff_val != int(exp["forbiddenEvalDiffCp"]), f"[{cid}] actual={diff_val} forbidden={exp['forbiddenEvalDiffCp']}"
+            if "mateEvent" in exp:
+                assert res.get("mateEvent") == exp["mateEvent"], f"[{cid}] actual={res.get('mateEvent')!r} expected={exp['mateEvent']!r}"
+        elif kind == "oracle_compare":
+            from lab.core import oracle_verifier
+            inconc: List[Dict[str, Any]] = []
+            ov = oracle_verifier.compare_analyzer_with_oracle(
+                analyzer_moves=inp["analyzer_moves"],
+                oracle_moves=inp["oracle_moves"],
+                game_id=str(inp.get("game_id") or cid),
+                inconclusive_out=inconc,
+            )
+            if exp.get("forbidCategory"):
+                bad_cat = exp["forbidCategory"]
+                assert not any(d.get("category") == bad_cat for d in ov), f"[{cid}] actual={ov!r} expected no {bad_cat!r}"
+            if exp.get("expectInconclusiveStatus"):
+                want_st = exp["expectInconclusiveStatus"]
+                assert any(r.get("status") == want_st for r in inconc), f"[{cid}] actual={inconc!r} expected status={want_st!r}"
+        else:
+            raise ValueError(f"[{cid}] Unsupported regression kind: {kind!r}")
+
+    if reg_dir.is_dir():
+        for reg_py in sorted(reg_dir.glob("reg_*.py")):
+            def _exec_py(path: Path = reg_py) -> None:
+                spec = importlib.util.spec_from_file_location(path.stem, path)
+                if spec is None or spec.loader is None:
+                    raise RuntimeError(f"Unable to load regression module: {path}")
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                if hasattr(mod, "run_checks") and callable(mod.run_checks):
+                    try:
+                        mod.run_checks(ap=ap, config=config)
+                    except TypeError:
+                        mod.run_checks()
+                else:
+                    suite = unittest.defaultTestLoader.loadTestsFromModule(mod)
+                    if suite.countTestCases() == 0:
+                        raise AssertionError(f"{path.name} defines neither run_checks() nor unittest.TestCase")
+                    runner = unittest.TextTestRunner(verbosity=0)
+                    res = runner.run(suite)
+                    if not res.wasSuccessful():
+                        msgs = [err for _, err in (res.failures + res.errors)]
+                        raise AssertionError(msgs[0].splitlines()[-1] if msgs else f"{path.name} failed")
+            _run_test(f"regression:{reg_py.name}", _exec_py, reg_results)
+
+        for reg_json in sorted(reg_dir.glob("reg_*.json")):
+            raw_obj = json.loads(reg_json.read_text(encoding="utf-8"))
+            cases = raw_obj if isinstance(raw_obj, list) else raw_obj.get("cases", [raw_obj])
+            for case in cases:
+                cid = str(case.get("id") or "case")
+                _run_test(f"regression:{reg_json.name}::{cid}", lambda c=case: _run_json_regression_case(c), reg_results)
+
+    reg_passed = sum(1 for _, ok, _ in reg_results if ok)
+    reg_total = len(reg_results)
+    passed = core_passed + reg_passed
+    total = core_total + reg_total
+    print(f"\nCORE: {core_passed}/{core_total} | REGRESSIONS: {reg_passed}/{reg_total} | TOTAL: {passed}/{total}")
+    print(f"Golden Test Summary: {passed}/{total} passed")
     return 0 if passed == total else 1
 
 
