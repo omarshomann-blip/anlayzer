@@ -1,4 +1,4 @@
-"""Graduated 20-minute self-healing watchdog for ChessLab v6.0 (rev 600).
+"""Graduated 20-minute self-healing watchdog for ChessLab.
 
 Three-stage architecture (strictly respects the 4-file `lab/state/` contract):
 - Stage 1 (Free deterministic checks, zero AI, zero Telegram when healthy):
@@ -882,7 +882,7 @@ def apply_constrained_ai_patch(
             snippet_context = file_text[lo:hi]
 
     prompt = (
-        "أنت مُصلح ذاتي مقيّد لمشروع ChessLab v6.0. أعد JSON فقط بدون أي نص خارجي:\n"
+        "أنت مُصلح ذاتي مقيّد لمشروع ChessLab. أعد JSON فقط بدون أي نص خارجي:\n"
         '{"diagnosis":"تشخيص عربي موجز","targetFile":"' + target_rel + '","search":"نص حرفي فريد من الملف","replace":"النص البديل الدقيق"}\n'
         "يُمنع أي تغيير غير لازم أو تعديل أي ملف آخر.\n"
         f"ERROR:\n{redact_secrets(issue.get('detail', ''))[:500]}\n"
