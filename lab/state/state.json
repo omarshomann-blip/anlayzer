@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 23,
+  "campaignGamesAnalyzed": 24,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -345,39 +345,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 23,
-    "chesscom": 4,
+    "total": 24,
+    "chesscom": 5,
     "lichess": 5,
     "stockfish": 5,
     "edgeCase": 9
   },
-  "totalGamesAllTime": 24,
+  "totalGamesAllTime": 25,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_700v700_a7c5ca18b9",
-    "source": "stockfish",
-    "rating": 700,
-    "whiteRating": 700,
-    "blackRating": 700,
-    "ratingBand": "sf_mid",
-    "lengthBucket": "mid_40_100",
-    "stratum": "stockfish:sf_mid:mid_40_100",
-    "timeControl": "local_engine",
-    "category": "sparring_700v700",
+    "id": "cc_186657825294",
+    "source": "chesscom",
+    "rating": 2540,
+    "whiteRating": 2481,
+    "blackRating": 2599,
+    "ratingBand": "high",
+    "lengthBucket": "short_lt40",
+    "stratum": "chesscom:high:short_lt40",
+    "timeControl": "blitz",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 51,
-    "durationSec": 78.53,
-    "movesFingerprint": "a7c5ca18b9e9e5c714821597",
+    "plies": 39,
+    "durationSec": 49.51,
+    "movesFingerprint": "d855898f485dfc8044868620",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 92.34,
+    "oracleCaps": 93.36,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقض دلالي في وصف النقلات بين المحلل وOracle، مع وجود عيب تصنيفي مسجل مسبقاً."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية (cpLoss) في JSON."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -407,16 +407,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:09:47Z"
+      "lastCheckedUtc": "2026-12-29T22:10:46Z"
     },
     "groq": {
       "configured": true,
@@ -430,8 +427,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:09:54Z",
-  "lastUpdatedCairo": "2026-12-30 00:09:54 EET",
+  "lastUpdatedUtc": "2026-12-29T22:10:48Z",
+  "lastUpdatedCairo": "2026-12-30 00:10:48 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "intermediate",

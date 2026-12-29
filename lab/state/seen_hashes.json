@@ -25,7 +25,8 @@
     "f06088de4393f9cb78cdd348",
     "4c3e1ac956ea4a54d1f2bd07",
     "f17814549f63829135ac185a",
-    "a7c5ca18b9e9e5c714821597"
+    "a7c5ca18b9e9e5c714821597",
+    "d855898f485dfc8044868620"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -50,7 +51,8 @@
     "edge_real_stalemate",
     "edge_missed_mate_collapse",
     "li_f17814549f63",
-    "sf_700v700_a7c5ca18b9"
+    "sf_700v700_a7c5ca18b9",
+    "cc_186657825294"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -75,6 +77,7 @@
     "f06088de4393f9cb78cdd348",
     "4c3e1ac956ea4a54d1f2bd07",
     "f17814549f63829135ac185a",
-    "a7c5ca18b9e9e5c714821597"
+    "a7c5ca18b9e9e5c714821597",
+    "d855898f485dfc8044868620"
   ]
 }
