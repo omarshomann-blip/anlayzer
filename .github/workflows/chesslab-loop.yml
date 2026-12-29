@@ -229,7 +229,20 @@ jobs:
           PYTHONUNBUFFERED: '1'
         run: |
           set -o pipefail
-          timeout --kill-after=30 2640 python3 -m lab.main 2>&1 | tee /tmp/chesslab_loop.log
+          rm -f /tmp/chesslab_loop.log /tmp/chesslab_loop_meta.env
+          RC=0
+          if timeout --kill-after=30 2640 python3 -u -m lab.main 2>&1 | tee /tmp/chesslab_loop.log; then
+            RC=0
+          else
+            RC=$?
+          fi
+          echo "EXIT_CODE=$RC" > /tmp/chesslab_loop_meta.env
+          if [ "$RC" -eq 124 ]; then
+            echo "Error: Process completed with exit code 124 (timeout after 44m / 2640s)." | tee -a /tmp/chesslab_loop.log
+          elif [ "$RC" -ne 0 ]; then
+            echo "Error: Process completed with exit code $RC." | tee -a /tmp/chesslab_loop.log
+          fi
+          exit "$RC"
 
       - name: Notify Telegram on fatal workflow failure only
         if: failure()
@@ -240,18 +253,55 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           python3 - <<'PY'
-          import os, pathlib, sys
+          import os, pathlib, re, sys
           sys.path.insert(0, ".")
           from lab.core.storage import format_repair_prompt_alert, send_telegram_text
+
+          meta_p = pathlib.Path("/tmp/chesslab_loop_meta.env")
+          exit_code = ""
+          if meta_p.is_file():
+              for line in meta_p.read_text("utf-8", errors="replace").splitlines():
+                  if line.startswith("EXIT_CODE="):
+                      exit_code = line.split("=", 1)[1].strip()
+
           log_p = pathlib.Path("/tmp/chesslab_loop.log")
-          tail = ""
-          if log_p.is_file():
-              lines = log_p.read_text("utf-8", errors="replace").splitlines()
-              tail = "\n".join(lines[-20:])
+          lines = log_p.read_text("utf-8", errors="replace").splitlines() if log_p.is_file() else []
+
+          err_lines = [
+              ln for ln in lines
+              if re.search(r"^(Error:|FATAL ERROR:|\[ENGINE_CRASH\]|.*ENGINE CRASH)", ln)
+          ]
+          tb_summary = ""
+          for idx in range(len(lines) - 1, -1, -1):
+              if "Traceback (most recent call last):" in lines[idx]:
+                  tb_summary = "\n".join(lines[idx : idx + 15])
+                  break
+
+          parts = []
+          if exit_code == "124":
+              parts.append("Exit code: 124 (تجاوز مهلة timeout بعد 44 دقيقة / 2640s)")
+          elif exit_code:
+              parts.append(f"Exit code: {exit_code}")
+
+          if err_lines:
+              parts.append("Error lines:\n" + "\n".join(err_lines[-5:]))
+          if tb_summary:
+              parts.append("Last Traceback:\n" + tb_summary)
+
+          non_info_tail = [
+              ln for ln in lines
+              if ln.strip() and not ln.startswith("Auto-archived ")
+          ]
+          if non_info_tail:
+              parts.append("Last log lines:\n" + "\n".join(non_info_tail[-8:]))
+          elif lines:
+              parts.append("Last log lines:\n" + "\n".join(lines[-5:]))
+
+          summary = "\n\n".join(parts).strip()
           msg = format_repair_prompt_alert(
               ".github/workflows/chesslab-loop.yml",
-              tail or "فشل تشغيل chesslab-loop.yml دون تفاصيل إضافية.",
-              "افحص سبب الفشل أعلاه في lab/main.py أو lab/core/storage.py وأصلح السبب الجذري مع الحفاظ على حماية ملفات lab/state الأربعة.",
+              summary or "فشل تشغيل chesslab-loop.yml دون تفاصيل إضافية.",
+              "افحص سبب الفشل أعلاه (إن كان exit code 124 فراجع آخر نقطة START/done في السجل ومهلة Stockfish/المباراة) مع الحفاظ على حماية ملفات lab/state الأربعة وعدم حذف lab/archive.",
               run_id=os.environ.get("RUN_ID", ""),
           )
           ok, detail = send_telegram_text(msg)
