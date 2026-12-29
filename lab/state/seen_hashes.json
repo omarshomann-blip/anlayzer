@@ -4,14 +4,17 @@
   "limit": 5000,
   "hashes": [
     "bab07772478242d98e9b587e",
-    "bccbd04a44f2e7a60d2a5771"
+    "bccbd04a44f2e7a60d2a5771",
+    "2db4257428ed506b67ffbab6"
   ],
   "gameIds": [
     "edge_en_passant_legal",
-    "li_bccbd04a44f2"
+    "li_bccbd04a44f2",
+    "sf_1500v1500_2db4257428"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
-    "bccbd04a44f2e7a60d2a5771"
+    "bccbd04a44f2e7a60d2a5771",
+    "2db4257428ed506b67ffbab6"
   ]
 }

@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 2,
+  "campaignGamesAnalyzed": 3,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -55,39 +55,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 2,
+    "total": 3,
     "chesscom": 0,
     "lichess": 1,
-    "stockfish": 0,
+    "stockfish": 1,
     "edgeCase": 1
   },
-  "totalGamesAllTime": 3,
+  "totalGamesAllTime": 4,
   "currentGame": null,
   "lastGame": {
-    "id": "li_bccbd04a44f2",
-    "source": "lichess",
-    "rating": 3057,
-    "whiteRating": 2902,
-    "blackRating": 3213,
-    "ratingBand": "high",
+    "id": "sf_1500v1500_2db4257428",
+    "source": "stockfish",
+    "rating": 1500,
+    "whiteRating": 1500,
+    "blackRating": 1500,
+    "ratingBand": "sf_mid",
     "lengthBucket": "mid_40_100",
-    "stratum": "lichess:high:mid_40_100",
-    "timeControl": "bullet",
-    "category": "online_real",
+    "stratum": "stockfish:sf_mid:mid_40_100",
+    "timeControl": "local_engine",
+    "category": "sparring_1500v1500",
     "halfmoveClock": null,
-    "plies": 66,
-    "durationSec": 171.93,
-    "movesFingerprint": "bccbd04a44f2e7a60d2a5771",
+    "plies": 55,
+    "durationSec": 141.56,
+    "movesFingerprint": "2db4257428ed506b67ffbab6",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.34,
-    "newDefectsCount": 1,
-    "geminiVerdict": "PASS",
+    "oracleCaps": 85.52,
+    "newDefectsCount": 0,
+    "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تمت مراجعة البيانات، لا توجد تناقضات دلالية بين النصوص العربية والقيم الرقمية في JSON المرفق."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -117,6 +117,8 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -124,7 +126,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T20:44:10Z"
+      "lastCheckedUtc": "2026-12-29T20:46:38Z"
     },
     "groq": {
       "configured": true,
@@ -138,8 +140,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T20:44:15Z",
-  "lastUpdatedCairo": "2026-12-29 22:44:15 EET",
+  "lastUpdatedUtc": "2026-12-29T20:46:44Z",
+  "lastUpdatedCairo": "2026-12-29 22:46:44 EET",
   "lastDefectSource": "lichess",
   "recentDefectBands": [
     "high"
