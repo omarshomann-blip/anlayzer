@@ -1,18 +1,13 @@
 """Zero-edit triple AI reviewer & advisory router.
 
-ChessLab v6.0 (rev 600):
-- ZERO self-modification authority: AI NEVER edits files, tunes params, opens PRs, or merges.
+ChessLab v8.0:
+- ZERO defect-creation/write/promotion authority: AI NEVER creates, edits, or promotes defects in `defects.json`.
+- AI returns advisory summary ONLY for `CURRENT_RELEASE_BRIEF.md` (strictly read-only).
 - Unified priority across ALL tasks:
-  1. Gemini FIRST (all unique keys from GEMINI_API_KEYS + GEMINI_API_KEY + GEMINI_API_KEY_1..9,
-     comma/newline/JSON array supported, trimmed, per-key cooldown on 429/transient errors,
-     x-goog-api-key header + v1beta/v1 endpoint fallback, per-key live model discovery cached).
-  2. Groq FALLBACK ONLY when all Gemini keys fail or are exhausted (live /openai/v1/models
-     discovery cached, automatic fallback across ranked models on 404, redacted error snippets).
-  3. OpenRouter FINAL FALLBACK (multi-key support via OPENROUTER_API_KEYS + OPENROUTER_API_KEY,
-     auto-restricts to :free / zero-cost models when measured balance <= 0, cached model discovery).
-- Exports `call_advisory_ai` for prompt_builder advisory roles (`oracle_trial`, `root_cause_plan`).
-- Performs Arabic semantic consistency checks (`arabic_semantic_audit`) without inventing numbers.
-- Strict evidence-first validator rejects any defect claim without ply/fen/field+actual evidence.
+  1. Gemini FIRST (all unique keys from GEMINI_API_KEYS + GEMINI_API_KEY + GEMINI_API_KEY_1..12).
+  2. Groq FALLBACK ONLY when all Gemini keys fail or are exhausted.
+  3. OpenRouter FINAL FALLBACK (auto-restricts to :free models when measured balance <= 0).
+- Keeps strict Fact-Check Gate stripping claims denying present depths or blaming CAPS without numeric evidence.
 - Zero secret leakage anywhere (including AIza... and AQ.... keys).
 """
 
@@ -301,7 +296,7 @@ def _lab_version_label(config: Optional[Dict[str, Any]] = None) -> str:
             except Exception:
                 ver = ""
     if not ver:
-        ver = "7.0"
+        ver = "8.0"
     return ver if ver.startswith("v") else f"v{ver}"
 
 
@@ -375,105 +370,15 @@ def validate_ai_defects(
     game_id: str,
     valid_plies: set[int],
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Strict read-only semantic validator.
+    """ChessLab v8.0 hard constitution gate: AI defect creation is COMPLETELY REVOKED.
 
-    AI NEVER creates `blocker`, `significant`, `classification_mismatch`, `tactical_mate_error`,
-    or `logic_error` defects. Only `minor` textual contradictions in `reasonAr` tied to a real
-    numeric JSON field (with canonical `expected` if provided) are accepted.
+    AI may ONLY return read-only advisory summaries for `CURRENT_RELEASE_BRIEF.md`.
+    Any defect emitted by Gemini/Groq/OpenRouter is unconditionally rejected and counted.
     """
+    _ = (game_id, valid_plies)
     if not isinstance(raw_defects, list):
         return [], 0
-    accepted: List[Dict[str, Any]] = []
-    rejected = 0
-    for item in raw_defects:
-        if not isinstance(item, dict):
-            rejected += 1
-            continue
-        sev = str(item.get("severity") or "").strip().lower()
-        fp = str(item.get("fingerprint") or "").strip()
-        cat = str(item.get("category") or "arabic_semantic_note").strip()
-        ev = item.get("evidence")
-        hyp = str(item.get("rootCauseHypothesis") or "").strip()
-
-        # Hard constitution gate: AI may ONLY emit minor semantic text notes
-        if (
-            sev not in _ALLOWED_AI_SEVERITIES
-            or cat.lower() in _FORBIDDEN_AI_CATEGORIES
-            or fp.lower().startswith("oracle_")
-            or fp.upper().startswith("ERR_")
-            or not fp
-            or not hyp
-            or not isinstance(ev, dict)
-        ):
-            rejected += 1
-            continue
-
-        field_name = str(ev.get("field") or "").strip()
-        if field_name not in _ALLOWED_AI_TEXT_FIELDS:
-            rejected += 1
-            continue
-        if "actual" not in ev or ev.get("actual") in (None, ""):
-            rejected += 1
-            continue
-
-        # Must be tied to a real numeric JSON field present in evidence
-        has_numeric_ref = any(
-            (ev.get(nk) is not None and isinstance(ev.get(nk), (int, float)) and not isinstance(ev.get(nk), bool))
-            for nk in _ALLOWED_AI_NUMERIC_KEYS
-        ) or (
-            bool(str(ev.get("numericField") or "").strip())
-            and isinstance(ev.get("numericValue"), (int, float))
-            and not isinstance(ev.get("numericValue"), bool)
-        )
-        if not has_numeric_ref:
-            rejected += 1
-            continue
-
-        # Programmatically reject minor arabic_note defects whose `%`/`cp` numbers literally match JSON
-        if (
-            "arabic" in cat.lower()
-            or fp.lower().startswith("arabic_note")
-            or field_name in _ALLOWED_AI_TEXT_FIELDS
-        ) and _arabic_numbers_match_evidence(ev):
-            rejected += 1
-            continue
-
-        # Canonical expected lock (no free-text invented values)
-        if "expected" in ev and ev.get("expected") not in (None, ""):
-            if not is_canonical_expected(ev.get("expected"), field=str(ev.get("numericField") or field_name)):
-                rejected += 1
-                continue
-
-        ply_val = ev.get("ply")
-        has_valid_ply = False
-        if isinstance(ply_val, int):
-            has_valid_ply = (not valid_plies) or (ply_val in valid_plies)
-        elif isinstance(ply_val, str) and ply_val.isdigit():
-            has_valid_ply = (not valid_plies) or (int(ply_val) in valid_plies)
-            if has_valid_ply:
-                ev["ply"] = int(ply_val)
-        if ply_val is not None and not has_valid_ply:
-            rejected += 1
-            continue
-        if not (has_valid_ply or bool(str(ev.get("fen") or "").strip())):
-            rejected += 1
-            continue
-
-        ev_clean = dict(ev)
-        ev_clean["gameId"] = game_id
-        affected = item.get("affectedFiles")
-        if not isinstance(affected, list) or not affected:
-            affected = ["scripts/analyze_pgn.py"]
-        accepted.append({
-            "fingerprint": fp[:120],
-            "severity": "minor",
-            "category": cat[:64],
-            "source": "ai_semantic_audit",
-            "affectedFiles": [str(p)[:120] for p in affected[:6]],
-            "evidence": ev_clean,
-            "rootCauseHypothesis": redact_secrets(hyp)[:400],
-        })
-    return accepted, rejected
+    return [], len(raw_defects)
 
 
 def _discover_gemini_models(
@@ -493,7 +398,7 @@ def _discover_gemini_models(
     url = f"https://generativelanguage.googleapis.com/{api_version}/models"
     status, data, err, _ = _http_json(
         url,
-        {"x-goog-api-key": api_key, "User-Agent": "ChessLab/6.0"},
+        {"x-goog-api-key": api_key, "User-Agent": f"ChessLab/{_lab_version_label().lstrip('v')}"},
         timeout_sec=min(8, max(4, timeout_sec)),
     )
     if status != 200 or not isinstance(data, dict):
@@ -997,7 +902,7 @@ def _call_gemini(
                     {
                         "Content-Type": "application/json",
                         "x-goog-api-key": key,
-                        "User-Agent": "ChessLab/6.0",
+                        "User-Agent": f"ChessLab/{_lab_version_label().lstrip('v')}",
                     },
                     payload=body,
                     timeout_sec=req_timeout,
@@ -1697,7 +1602,7 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
     reset_model_cache()
     ai_cfg = config.get("ai") or {}
     ttl_sec = int(ai_cfg.get("modelCacheTtlSec") or 1800)
-    ua = str(ai_cfg.get("groqUserAgent") or "Mozilla/5.0 ChessLab/6.0")
+    ua = str(ai_cfg.get("groqUserAgent") or f"Mozilla/5.0 ChessLab/{_lab_version_label().lstrip('v')}")
     g_fallback = list(
         ai_cfg.get("geminiModelsFallback")
         or ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest", "gemini-1.5-flash"]
@@ -1752,7 +1657,7 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
                     {
                         "Content-Type": "application/json",
                         "x-goog-api-key": key,
-                        "User-Agent": "ChessLab/6.0",
+                        "User-Agent": f"ChessLab/{_lab_version_label().lstrip('v')}",
                     },
                     payload={
                         "contents": [{"parts": [{"text": "ok"}]}],
@@ -1831,7 +1736,7 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
                 {
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "ChessLab/6.0",
+                    "User-Agent": f"ChessLab/{_lab_version_label().lstrip('v')}",
                 },
                 payload={
                     "model": model,
@@ -2101,12 +2006,13 @@ def run_triple_review(
             )
             or_obj = _extract_json_block(openrouter_raw or "") or {}
 
-    ai_defects: List[Dict[str, Any]] = []
+    # ChessLab v8.0: AI has ZERO authority to create, write, or promote defects.
+    # Count and discard any defect objects returned by any LLM provider.
     rejected_count = 0
     for src_obj in (gemini_obj, groq_obj, or_obj):
-        acc, rej = validate_ai_defects(src_obj.get("defects"), str(game_meta.get("id")), valid_plies)
-        ai_defects.extend(acc)
+        _, rej = validate_ai_defects(src_obj.get("defects"), str(game_meta.get("id")), valid_plies)
         rejected_count += rej
+    ai_defects: List[Dict[str, Any]] = []
 
     def _verdict_label(parsed_obj: Dict[str, Any], raw_text: Optional[str], health_obj: Dict[str, Any], ok_fallback: str, is_gem: bool = False) -> str:
         if health_obj.get("skipped"):
