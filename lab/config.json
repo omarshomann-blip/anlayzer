@@ -1,6 +1,7 @@
 {
-  "schemaVersion": "7.0",
-  "scriptRev": 700,
+  "schemaVersion": "8.0",
+  "scriptRev": 800,
+  "campaignTargetGames": 50,
   "timezone": "Africa/Cairo",
   "stockfish": {
     "pinnedVersion": "19",
@@ -151,10 +152,17 @@
     "httpTimeoutSec": 18,
     "keyCooldownSec": 900,
     "modelCacheTtlSec": 1800,
-    "groqUserAgent": "Mozilla/5.0 ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"
+    "groqUserAgent": "Mozilla/5.0 ChessLab/8.0 (+https://github.com/omarshomann-blip/anlayzer)"
   },
   "analyzerWatchPaths": [
     "scripts/analyze_pgn.py",
+    "scripts/analyzer_core/__init__.py",
+    "scripts/analyzer_core/engine_io.py",
+    "scripts/analyzer_core/scoring.py",
+    "scripts/analyzer_core/mate_rules.py",
+    "scripts/analyzer_core/tactics_meta.py",
+    "scripts/analyzer_core/classifier.py",
+    "scripts/analyzer_core/reporting.py",
     "scripts/review_config.json",
     "src/review/reviewPipeline.ts",
     "src/review/classifier.ts",
