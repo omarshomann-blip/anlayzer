@@ -1,4 +1,4 @@
-"""Frozen corpus builder & stratified 70/30 train/holdout splitter for ChessLab v7.0 tuner.
+"""Frozen corpus builder & stratified 70/30 train/holdout splitter for ChessLab tuner.
 
 - Validates rows cleanly (excluding `lab/data/anchor83.sha256` / `anchor83` completely).
 - Filters/marks depth-flipping positions as `unstable` so they do NOT pollute ground truth.
