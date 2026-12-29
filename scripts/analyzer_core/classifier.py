@@ -467,6 +467,9 @@ def classify_move_v4(
     prev_opp_win_loss: float = 0.0,
     prev_opp_cp_loss: int = 0,
     win_after: Optional[float] = None,
+    mate_before_white: Optional[int] = None,
+    mate_after_white: Optional[int] = None,
+    canonical_mate_tag: Optional[str] = None,
 ) -> Tuple[str, str, bool]:
     """Backward-compatible wrapper returning (classification, reason_ar, forced)."""
     cls, reason_ar, forced, _ = classify_move_v4_with_rule(
@@ -490,6 +493,9 @@ def classify_move_v4(
         prev_opp_win_loss=prev_opp_win_loss,
         prev_opp_cp_loss=prev_opp_cp_loss,
         win_after=win_after,
+        mate_before_white=mate_before_white,
+        mate_after_white=mate_after_white,
+        canonical_mate_tag=canonical_mate_tag,
     )
     return cls, reason_ar, forced
 
