@@ -1,6 +1,6 @@
 """Syzygy endgame tablebase client (local 3-5 pieces + Lichess API up to 7 pieces).
 
-ChessLab v7.0:
+ChessLab:
 - Uses local Syzygy files when present via `python-chess.syzygy`.
 - Falls back cleanly to Lichess Tablebase API (<= 7 pieces) with timeout, in-memory cache,
   and HTTP 429 rate-limit circuit breaker.
