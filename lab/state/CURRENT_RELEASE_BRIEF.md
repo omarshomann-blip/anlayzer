@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2026-12-29T23:35:36Z` | Cairo: `2026-12-30 01:35:36 EET`
-- HEAD: `fee6f29 | chore(chesslab): pause manually (rev 800) [skip ci] | 2026-12-29T23:34:35Z`
+- Generated UTC: `2026-12-29T23:51:00Z` | Cairo: `2026-12-30 01:51:00 EET`
+- HEAD: `d072d96 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-29T23:35:39Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=PAUSED_MANUAL`
 - Campaign: `50 / 50` games | WATCHLIST: `8` | CONFIRMED: `3`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- d072d96 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - fee6f29 chore(chesslab): pause manually (rev 800) [skip ci] (2026-12-29)
 - 315a54b chore(control): pause [skip ci] (2026-12-30)
 - 5028759 chore(chesslab): batch release 4.md (epoch-002, 50/50, rev 800) [skip ci] (2026-12-29)
 - ad5aedf chore(chesslab): campaign 49/50 edge_early_resign_single_move (edgeCase:edgeCase:short_lt40, epoch-002, rev 800) [skip ci] (2026-1
-- 1e6c031 chore(chesslab): campaign 48/50 cc_185785144286 (chesscom:intermediate:short_lt40, epoch-002, rev 800) [skip ci] (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -62,11 +62,11 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52619549742`, sha `e18ed08a`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `success` (run `52637829144`, sha `315a54b8`)
+- `chesslab-loop.yml`: `success` (run `52640162405`, sha `d072d96d`)
 - `deploy-worker.yml`: `success` (run `52619949728`, sha `bdf31377`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52637914256`, sha `fee6f29d`)
+- `update-live-context.yml`: `in_progress` (run `52640208362`, sha `d072d96d`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
