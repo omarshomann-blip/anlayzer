@@ -136,21 +136,71 @@ jobs:
         if: steps.gate.outputs.should_run == 'true'
         run: pip install --no-cache-dir python-chess
 
-      - name: Install Stockfish 19
+      - name: Install and verify Stockfish
         if: steps.gate.outputs.should_run == 'true'
         run: |
-          SF_URL="https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-avx2.tar"
-          if curl -fsSL --retry 2 --max-time 60 "$SF_URL" -o /tmp/sf19.tar; then
-            tar -xf /tmp/sf19.tar -C /tmp
-            SF_BIN=$(find /tmp/stockfish -type f -name 'stockfish*' -executable | head -n 1)
-            if [ -n "$SF_BIN" ]; then
-              sudo install -m 755 "$SF_BIN" /usr/local/bin/stockfish
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          echo "Runner arch: $ARCH"
+          CANDIDATES=()
+          if [ "$ARCH" = "x86_64" ]; then
+            if grep -qw avx2 /proc/cpuinfo; then
+              echo "CPU feature detected: avx2"
+              CANDIDATES+=("https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-avx2.tar")
             fi
+            if grep -qw sse4_1 /proc/cpuinfo && grep -qw popcnt /proc/cpuinfo; then
+              echo "CPU feature detected: sse4_1+popcnt"
+              CANDIDATES+=("https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-sse41-popcnt.tar")
+            fi
+            CANDIDATES+=("https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64.tar")
           fi
-          if ! command -v stockfish >/dev/null 2>&1; then
+          smoke_test_sf() {
+            local bin="$1"
+            [ -n "$bin" ] && [ -x "$bin" ] || return 1
+            local out
+            out="$(printf 'uci\nisready\nquit\n' | timeout 15 "$bin" 2>&1)" || return 1
+            echo "$out" | grep -q '^uciok$' && echo "$out" | grep -q '^readyok$' || return 1
+            return 0
+          }
+          SF_PATH=""
+          for SF_URL in "${CANDIDATES[@]}"; do
+            echo "Trying Stockfish archive: $SF_URL"
+            rm -rf /tmp/sf19.tar /tmp/stockfish
+            if curl -fsSL --retry 2 --max-time 60 "$SF_URL" -o /tmp/sf19.tar; then
+              tar -xf /tmp/sf19.tar -C /tmp
+              SF_BIN="$(find /tmp/stockfish -type f -name 'stockfish*' -executable | sed -n '1p')"
+              if [ -n "$SF_BIN" ]; then
+                sudo install -m 755 "$SF_BIN" /usr/local/bin/stockfish
+                if smoke_test_sf /usr/local/bin/stockfish; then
+                  SF_PATH="/usr/local/bin/stockfish"
+                  break
+                else
+                  echo "Smoke test failed for $SF_URL; trying fallback."
+                  sudo rm -f /usr/local/bin/stockfish
+                fi
+              fi
+            fi
+          done
+          if [ -z "$SF_PATH" ]; then
+            echo "Falling back to apt stockfish package"
             sudo apt-get update
             sudo apt-get install -y stockfish
+            APT_SF="$(command -v stockfish)"
+            if smoke_test_sf "$APT_SF"; then
+              SF_PATH="$APT_SF"
+            fi
           fi
+          if [ -z "$SF_PATH" ]; then
+            echo "FATAL: No working Stockfish binary passed uci/isready smoke test." >&2
+            exit 1
+          fi
+          echo "Verified STOCKFISH_PATH=$SF_PATH"
+          if command -v file >/dev/null 2>&1; then
+            file "$SF_PATH"
+          fi
+          sha256sum "$SF_PATH"
+          printf 'uci\nquit\n' | timeout 15 "$SF_PATH" | grep '^id '
+          echo "STOCKFISH_PATH=$SF_PATH" >> "$GITHUB_ENV"
 
       - name: Run ChessLab orchestrator (read-only AI summary)
         if: steps.gate.outputs.should_run == 'true'
