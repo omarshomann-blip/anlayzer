@@ -142,6 +142,8 @@ def compute_safe_delta(
     after_mate: Optional[int],
     mate_cap: int = DEFAULT_MATE_CAP_CP,
     scale: float = DEFAULT_WIN_SCALE,
+    delayed_min_delta: int = 4,
+    is_best: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Compute strictly separated capped CP loss and Win%/EP loss (never unbounded mate jumps)."""
     wb = win_prob_from_score(before_cp, before_mate, scale=scale)
@@ -171,8 +173,22 @@ def compute_safe_delta(
         elif after_mate == 0:
             mate_event = None
         elif after_mate > before_mate:
-            mate_event = "delayed_mate"
-    elif (before_mate is None or before_mate >= 0) and after_mate is not None and after_mate < 0:
+            # Unified with scripts/analyze_pgn.py resolve_canonical_mate_info:
+            # delta >= delayed_min_delta (4) -> delayed_mate; delta 1..3 -> slower_mate.
+            delta = int(after_mate) - int(before_mate)
+            if delta >= int(delayed_min_delta):
+                mate_event = "delayed_mate"
+            elif delta >= 1:
+                mate_event = "slower_mate"
+    elif before_mate is not None and before_mate < 0:
+        # D-D01AE79C fix: facing forced mate against.
+        # Faster forced mate against (|after| < |before|) is ALWAYS allowed_mate.
+        # Any move disagreeing with oracleBestSan (is_best=False) while remaining in
+        # forced mate against must NEVER report mateEvent=None.
+        if after_mate is not None and after_mate < 0:
+            if abs(int(after_mate)) < abs(int(before_mate)) or is_best is False:
+                mate_event = "allowed_mate"
+    elif before_mate is None and after_mate is not None and after_mate < 0:
         mate_event = "allowed_mate"
 
     return {
@@ -228,6 +244,8 @@ def classify_from_win_loss(
     is_legal_draw_hold: bool = False,
     thresholds: Optional[Dict[str, float]] = None,
     cp_loss: Optional[float] = None,
+    before_mate: Optional[int] = None,
+    after_mate: Optional[int] = None,
 ) -> str:
     """Deterministic classification from unified Win% + CP loss with legal exemptions."""
     if is_book:
@@ -260,6 +278,24 @@ def classify_from_win_loss(
     # D-25E5B3AD fix: a non-best move with `delayed_mate` (disagreeing with oracleBestSan) is NEVER `best`
     if mate_event == "delayed_mate":
         return "inaccuracy"
+
+    # D-D01AE79C & analyze_pgn.py parity:
+    # - A non-best move with slower_mate is NEVER best (matches analyze_pgn.py).
+    # - A non-best move facing forced mate against is NEVER best.
+    facing_forced_mate_against = (
+        (before_mate is not None and before_mate < 0)
+        or (after_mate is not None and after_mate < 0)
+    )
+    if mate_event == "slower_mate":
+        if win_loss >= mist_max:
+            return "blunder"
+        if win_loss >= inacc_max or (cp_val >= mist_min_cp and win_loss >= sub_mist_floor):
+            return "mistake"
+        if win_loss >= good_max or (cp_val >= inacc_min_cp and win_loss >= sub_inacc_floor):
+            return "inaccuracy"
+        return "excellent" if win_loss <= exc_max else "good"
+    if facing_forced_mate_against:
+        return "blunder" if win_loss >= mist_max else ("mistake" if win_loss >= inacc_max else "good")
 
     if win_loss <= best_max and cp_val <= 0.0:
         return "best" if win_loss == 0.0 else "excellent"
@@ -561,15 +597,24 @@ def compare_analyzer_with_oracle(
         a_wl_pct = a_wl if a_wl is not None else 0.0
         o_wl_pct = (o_wl * 100.0) if (o_wl is not None and o_wl <= 1.0) else (o_wl if o_wl is not None else 0.0)
 
-        a_eval_before = _first_present(mv, "evalBefore", "cpBeforeWhite", "bestCpMover", "bestScoreCpWhite")
-        a_eval_after = _first_present(mv, "evalAfter", "cpAfterWhite", "playedCpMover", "playedMoveScoreCpWhite")
+        # D-262C8B80 fix: strictly align evalBefore/evalAfter sign perspective to White-POV
+        # matching scripts/analyze_pgn.py (`evalPerspective: "white"`). Never mix bestCpMover/playedCpMover.
+        a_eval_before = _first_present(mv, "cpBeforeWhite", "evalBefore", "bestScoreCpWhite")
+        a_eval_after = _first_present(mv, "cpAfterWhite", "evalAfter", "playedMoveScoreCpWhite")
         a_depth = _first_present(mv, "depth", "depthBefore", "pass2Depth", "pass1Depth")
         a_depth_after = _first_present(mv, "depthAfter")
         a_mate_in = _first_present(mv, "mateMoves", "mateIn", "mateBeforeWhite")
-        o_eval_before = _first_present(om, "evalBefore", "cpBeforeCapped")
-        o_eval_after = _first_present(om, "evalAfter", "cpAfterCapped")
+        o_eval_before = _first_present(om, "evalBeforeWhite", "evalBefore", "cpBeforeCapped")
+        o_eval_after = _first_present(om, "evalAfterWhite", "evalAfter", "cpAfterCapped")
         o_depth = _first_present(om, "depth")
         o_mate_in = _first_present(om, "mateIn")
+
+        # Never record classification_mismatch or tactical_mate_error when oracleDepth < analyzerDepth.
+        # Record such moves outside defects as a depth-gap skip.
+        a_depth_num = _to_float_or_none(a_depth)
+        o_depth_num = _to_float_or_none(o_depth)
+        if a_depth_num is not None and o_depth_num is not None and int(o_depth_num) < int(a_depth_num):
+            continue
 
         if _is_severity_gap(a_cls, o_cls) and not om.get("horizonProtected"):
             sev = "significant"
@@ -616,6 +661,7 @@ def compare_analyzer_with_oracle(
                 "actual": a_cls,
                 "expected": o_cls,
                 "divergenceType": divergence_type,
+                "evalPerspective": "white",
                 "oracleWinLoss": om.get("winLoss"),
                 "oracleCpLossCapped": om.get("cpLossCapped"),
                 "oracleEvalBefore": o_eval_before,
@@ -829,6 +875,7 @@ def verify_game_with_oracle(
                 if ply_idx + 1 < len(sweep_infos)
                 else final_list
             )
+            is_best = best_uci == mv.uci()
             if board.is_checkmate():
                 a_cp, a_mate = None, 0
                 # Mover just delivered mate: win prob is 1.0 for mover
@@ -843,7 +890,9 @@ def verify_game_with_oracle(
                 }
             elif board.is_stalemate() or board.is_insufficient_material() or board.is_seventyfive_moves():
                 a_cp, a_mate = 0.0, None
-                deltas = compute_safe_delta(b_cp, b_mate, 0.0, None, mate_cap=mate_cap, scale=win_scale)
+                deltas = compute_safe_delta(
+                    b_cp, b_mate, 0.0, None, mate_cap=mate_cap, scale=win_scale, is_best=is_best
+                )
             else:
                 after_top = after_lines[0] if after_lines else None
                 a_cp, a_mate = (
@@ -851,11 +900,13 @@ def verify_game_with_oracle(
                     if after_top and after_top.get("score")
                     else (0.0, None)
                 )
-                deltas = compute_safe_delta(b_cp, b_mate, a_cp, a_mate, mate_cap=mate_cap, scale=win_scale)
+                deltas = compute_safe_delta(
+                    b_cp, b_mate, a_cp, a_mate, mate_cap=mate_cap, scale=win_scale, is_best=is_best
+                )
 
-            is_best = best_uci == mv.uci()
             a_mv = analyzer_by_ply.get(ply) or {}
             a_cls = str(a_mv.get("classification") or "")
+            a_depth_hint = _to_float_or_none(_first_present(a_mv, "depth", "depthBefore", "pass2Depth", "pass1Depth"))
             p1_cls = classify_from_win_loss(
                 deltas["winLoss"],
                 deltas["mateEvent"],
@@ -864,6 +915,8 @@ def verify_game_with_oracle(
                 is_legal_draw_hold=is_legal_draw_hold,
                 thresholds=thresholds,
                 cp_loss=deltas.get("cpLossCapped"),
+                before_mate=b_mate,
+                after_mate=a_mate,
             )
 
             # Decide whether Pass 2 adaptive deepening is warranted
@@ -885,17 +938,26 @@ def verify_game_with_oracle(
             eff_b_cp, eff_b_mate = b_cp, b_mate
             eff_a_cp, eff_a_mate = a_cp, a_mate
             if is_critical and not board.is_game_over(claim_draw=True) and time.monotonic() < deadline_monotonic:
+                # Match analyzerDepth when analyzer searched deeper than default deep_depth (bounded for safety)
+                target_deep = deep_depth
+                if a_depth_hint is not None and int(a_depth_hint) > target_deep:
+                    target_deep = min(int(a_depth_hint), deep_depth + 4)
+                move_deep_limit = (
+                    chess.engine.Limit(depth=target_deep, nodes=deep_nodes)
+                    if deep_nodes > 0 and target_deep == deep_depth
+                    else chess.engine.Limit(depth=target_deep)
+                )
                 prev_board = chess.Board(fen_b)
                 d_info = engine.analyse(
                     prev_board,
-                    deep_limit,
+                    move_deep_limit,
                     multipv=min(deep_mpv, max(1, prev_board.legal_moves.count())),
                 )
                 d_lines = d_info if isinstance(d_info, list) else [d_info]
                 if d_lines and d_lines[0].get("score"):
                     db_cp, db_mate = _score_to_cp_mate(d_lines[0]["score"], pov_white=mover_white)
                     eff_b_cp, eff_b_mate = db_cp, db_mate
-                    oracle_depth_used = int(d_lines[0].get("depth") or deep_depth)
+                    oracle_depth_used = int(d_lines[0].get("depth") or target_deep)
                     if d_lines[0].get("pv"):
                         best_uci = d_lines[0]["pv"][0].uci()
                         best_san = prev_board.san(d_lines[0]["pv"][0])
@@ -906,7 +968,7 @@ def verify_game_with_oracle(
                             if pvm in tmp.legal_moves:
                                 pv_san.append(tmp.san(pvm))
                                 tmp.push(pvm)
-                    da_info = engine.analyse(board, deep_limit, multipv=1)
+                    da_info = engine.analyse(board, move_deep_limit, multipv=1)
                     da_top = da_info[0] if isinstance(da_info, list) else da_info
                     da_cp, da_mate = (
                         _score_to_cp_mate(da_top["score"], pov_white=mover_white)
@@ -915,7 +977,7 @@ def verify_game_with_oracle(
                     )
                     eff_a_cp, eff_a_mate = da_cp, da_mate
                     deep_deltas = compute_safe_delta(
-                        db_cp, db_mate, da_cp, da_mate, mate_cap=mate_cap, scale=win_scale
+                        db_cp, db_mate, da_cp, da_mate, mate_cap=mate_cap, scale=win_scale, is_best=is_best
                     )
                     if abs(deep_deltas["cpLossCapped"] - deltas["cpLossCapped"]) >= horizon_diff:
                         horizon_protected = True
@@ -928,6 +990,8 @@ def verify_game_with_oracle(
                         is_legal_draw_hold=is_legal_draw_hold,
                         thresholds=thresholds,
                         cp_loss=deltas.get("cpLossCapped"),
+                        before_mate=db_mate,
+                        after_mate=da_mate,
                     )
 
             # Zero out non-mate residual search noise when played move == #1 engine move
@@ -937,6 +1001,15 @@ def verify_game_with_oracle(
                     "winLoss": 0.0,
                     "cpLossCapped": 0.0,
                 }
+
+            # D-262C8B80 fix: store evalBefore/evalAfter strictly in White-POV to match scripts/analyze_pgn.py
+            sign_w = 1.0 if mover_white else -1.0
+            eval_before_mover = round(eff_b_cp, 1) if eff_b_cp is not None else deltas.get("cpBeforeCapped")
+            eval_after_mover = round(eff_a_cp, 1) if eff_a_cp is not None else deltas.get("cpAfterCapped")
+            eval_before_white = round(float(eval_before_mover) * sign_w, 1) if eval_before_mover is not None else None
+            eval_after_white = round(float(eval_after_mover) * sign_w, 1) if eval_after_mover is not None else None
+            mate_before_white = (int(eff_b_mate) * (1 if mover_white else -1)) if eff_b_mate is not None else None
+            mate_after_white = (int(eff_a_mate) * (1 if mover_white else -1)) if eff_a_mate is not None else None
 
             oracle_moves.append({
                 "ply": ply,
@@ -952,8 +1025,15 @@ def verify_game_with_oracle(
                 "isForced": is_forced,
                 "horizonProtected": horizon_protected,
                 "depth": oracle_depth_used,
-                "evalBefore": round(eff_b_cp, 1) if eff_b_cp is not None else deltas.get("cpBeforeCapped"),
-                "evalAfter": round(eff_a_cp, 1) if eff_a_cp is not None else deltas.get("cpAfterCapped"),
+                "evalPerspective": "white",
+                "evalBefore": eval_before_white,
+                "evalAfter": eval_after_white,
+                "evalBeforeWhite": eval_before_white,
+                "evalAfterWhite": eval_after_white,
+                "evalBeforeMover": eval_before_mover,
+                "evalAfterMover": eval_after_mover,
+                "mateBeforeWhite": mate_before_white,
+                "mateAfterWhite": mate_after_white,
                 "mateIn": eff_a_mate if (eff_a_mate is not None and eff_a_mate != 0) else eff_b_mate,
                 **deltas,
             })
