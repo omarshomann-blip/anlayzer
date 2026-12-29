@@ -1,5 +1,5 @@
 /**
- * ChessLab v7.0 (rev 700) — Pure Telegram Proxy Cloudflare Worker (zero AI secrets).
+ * ChessLab v8.0 (rev 800) — Pure Telegram Proxy Cloudflare Worker (zero AI secrets).
  *
  * Production secrets required in Cloudflare Worker ONLY:
  * - GITHUB_PAT (fallback: GH_PAT, then GITHUB_TOKEN)
@@ -15,9 +15,9 @@
  * using Repository Secrets directly.
  *
  * Guarantees:
- * - Exact 6 main Reply Keyboard buttons + 4th tuner row ("تشغيل المُحسّن", "حالة المُحسّن").
- * - Secure callback_query handler for tuner PR Approve/Reject/Revert (tuned_params.json ONLY).
- * - Free-text messages return a fixed concise Arabic message guiding the user to the keyboard buttons.
+ * - Exact 6 main Reply Keyboard buttons + 4th tuner row + 5th release row ("ملخص التحديث", "تحديث كبير الآن").
+ * - Secure callback_query handler for BOTH Tuner PR (`tuner_*`) and Major Release PR (`release_*`).
+ * - `/brief` & `/context` read `lab/state/CURRENT_RELEASE_BRIEF.md` from GitHub API without cache.
  * - Strict no-cache reads (`Cache-Control: no-cache`, `Pragma: no-cache`,
  *   `cf: { cacheTtl: 0, cacheEverything: false }`, unique `?t=${Date.now()}` query param)
  *   — NEVER uses `cache:` inside fetch options (unsupported in Cloudflare Workers).
@@ -30,8 +30,16 @@ const STATE_PATH = "lab/state/state.json";
 const CONTROL_PATH = "lab/state/control.json";
 const DEFECTS_PATH = "lab/state/defects.json";
 const CONFIG_PATH = "lab/config.json";
+const BRIEF_PATH = "lab/state/CURRENT_RELEASE_BRIEF.md";
 const DEFAULT_WATCH_PATHS = [
   "scripts/analyze_pgn.py",
+  "scripts/analyzer_core/__init__.py",
+  "scripts/analyzer_core/engine_io.py",
+  "scripts/analyzer_core/scoring.py",
+  "scripts/analyzer_core/mate_rules.py",
+  "scripts/analyzer_core/tactics_meta.py",
+  "scripts/analyzer_core/classifier.py",
+  "scripts/analyzer_core/reporting.py",
   "scripts/review_config.json",
   "src/review/reviewPipeline.ts",
   "src/review/classifier.ts",
@@ -48,6 +56,7 @@ export const REPLY_KEYBOARD = {
     ["الحالة الحية", "فحص المفاتيح"],
     ["اصنع برومبت الآن", "الأخطاء الحالية"],
     ["تشغيل المُحسّن", "حالة المُحسّن"],
+    ["ملخص التحديث", "تحديث كبير الآن"],
   ],
   resize_keyboard: true,
   is_persistent: true,
@@ -81,6 +90,8 @@ function normalizeButtonKey(text) {
   if (cmd === "الأخطاء الحالية" || cmd === "/defects") return { key: "defects", kind: "read" };
   if (cmd === "تشغيل المُحسّن" || cmd === "تشغيل المُحسِّن" || cmd === "/tuner_run") return { key: "tuner_run", kind: "control" };
   if (cmd === "حالة المُحسّن" || cmd === "حالة المُحسِّن" || cmd === "/tuner_status") return { key: "tuner_status", kind: "read" };
+  if (cmd === "ملخص التحديث" || cmd === "/brief" || cmd === "/context") return { key: "brief", kind: "read" };
+  if (cmd === "تحديث كبير الآن" || cmd === "/release") return { key: "release", kind: "control" };
   return null;
 }
 
@@ -234,7 +245,7 @@ function noCacheHeaders(token, extra = {}) {
     Accept: "application/vnd.github+json",
     "Cache-Control": "no-cache",
     Pragma: "no-cache",
-    "User-Agent": "ChessLab-Worker/6.0",
+    "User-Agent": "ChessLab-Worker/8.0",
     ...extra,
   };
   if (token) h.Authorization = `Bearer ${token}`;
@@ -264,6 +275,26 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
   const meta = await res.json();
   const text = decodeBase64Utf8(meta.content || "");
   return { ok: true, status: res.status, data: JSON.parse(text), sha: meta.sha || null, error: null };
+}
+
+async function readRepoText(env, path, fetchImpl = fetch) {
+  const cfg = getRepoConfig(env);
+  if (!cfg.token) {
+    return { ok: false, status: 0, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker.", text: "" };
+  }
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
+  const res = await fetchImpl(url, {
+    method: "GET",
+    headers: noCacheHeaders(cfg.token, { Accept: "application/vnd.github.raw+json" }),
+    cf: { cacheTtl: 0, cacheEverything: false },
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${body.slice(0, 120)}`, env), text: "" };
+  }
+  const text = await res.text();
+  return { ok: true, status: res.status, text, error: null };
 }
 
 function concatUint8Arrays(chunks) {
@@ -300,7 +331,7 @@ export async function computeLiveAnalyzerHash(env, watchPaths, fetchImpl = fetch
   const list = Array.isArray(watchPaths) && watchPaths.length > 0 ? watchPaths : DEFAULT_WATCH_PATHS;
   const sortedPaths = list
     .map((p) => String(p || "").trim())
-    .filter((p) => p && !p.startsWith("lab/state/"))
+    .filter((p) => p && !p.startsWith("lab/state/") && !p.startsWith("lab/archive/"))
     .sort();
 
   const encoder = new TextEncoder();
@@ -344,7 +375,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   }
   const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   const payload = {
-    schemaVersion: "6.0",
+    schemaVersion: "8.0",
     command: commandObj.command,
     commandId: `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     requestedAtUtc: nowIso,
@@ -360,7 +391,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const cur = await readRepoJson(env, CONTROL_PATH, fetchImpl);
     const putBody = {
-      message: `chore(control): ${payload.command} (rev 700) [skip ci]`,
+      message: `chore(control): ${payload.command} (rev 800) [skip ci]`,
       content: encodeUtf8ToBase64(bodyStr),
       branch: cfg.branch,
     };
@@ -505,7 +536,14 @@ async function handleLiveStatus(env, fetchImpl = fetch) {
   const lg = s.lastGame || null;
   const lp = s.lastPromptSent || null;
 
-  const lines = [`الحالة الحية — ChessLab v7.0 (rev ${fmtVal(s.scriptRev)})`];
+  const versionLabel = s.version ? `v${String(s.version)}` : "v8.0";
+  const epochId = s.epochId || "epoch-001";
+  const campDone = s.campaignGamesAnalyzed !== undefined ? s.campaignGamesAnalyzed : gsp.total;
+  const campTarget = s.campaignTargetGames !== undefined ? s.campaignTargetGames : 50;
+  const watchCount = s.watchedBuckets && typeof s.watchedBuckets === "object" ? Object.keys(s.watchedBuckets).length : 0;
+  const confCount = s.confirmedBuckets && typeof s.confirmedBuckets === "object" ? Object.keys(s.confirmedBuckets).length : 0;
+
+  const lines = [`الحالة الحية — ChessLab ${versionLabel} (rev ${fmtVal(s.scriptRev)}) | ${epochId}`];
 
   if (runsRes && runsRes.activeRun) {
     const ar = runsRes.activeRun;
@@ -525,6 +563,7 @@ async function handleLiveStatus(env, fetchImpl = fetch) {
   lines.push(
     `الحالة: ${fmtVal(s.status)}`,
     `السبب: ${fmtVal(s.statusReason)}`,
+    `الحملة: ${fmtVal(campDone)} / ${fmtVal(campTarget)} مباراة | WATCHLIST=${watchCount} | CONFIRMED=${confCount}`,
     `آخر تحديث: ${fmtVal(s.lastUpdatedCairo || s.lastUpdatedUtc)}`,
     `المباريات منذ آخر برومبت: ${fmtVal(gsp.total)} (CC:${fmtVal(gsp.chesscom)} | Li:${fmtVal(gsp.lichess)} | SF:${fmtVal(gsp.stockfish)} | Edge:${fmtVal(gsp.edgeCase)})`,
     `إجمالي المباريات: ${fmtVal(s.totalGamesAllTime)}`,
@@ -569,6 +608,38 @@ async function handleOpenDefects(env, fetchImpl = fetch) {
   return lines.join("\n");
 }
 
+async function handleReleaseBrief(env, fetchImpl = fetch) {
+  const cfg = getRepoConfig(env);
+  const briefRes = await readRepoText(env, BRIEF_PATH, fetchImpl);
+  if (!briefRes.ok) {
+    if (briefRes.status === 404) {
+      return `لا يوجد ملخص تحديث منشور بعد في ${BRIEF_PATH}. سيُنشأ تلقائياً مع نهاية الدفعة أو بعد الضغط على "تحديث كبير الآن".`;
+    }
+    return `تعذر قراءة ${BRIEF_PATH} (بدون كاش): ${briefRes.error}`;
+  }
+  const safe = redactSecrets(briefRes.text.trim(), env);
+  if (!safe) return `الملف ${BRIEF_PATH} فارغ حالياً.`;
+  const url = `https://github.com/${cfg.owner}/${cfg.repo}/blob/${cfg.branch}/${BRIEF_PATH}`;
+  return safe.length > 3900 ? `${safe}\n\nالرابط الكامل:\n${url}` : safe;
+}
+
+function splitTelegramChunks(text, maxLen = 3900) {
+  const safe = String(text || "");
+  if (safe.length <= maxLen) return [safe];
+  const chunks = [];
+  let i = 0;
+  while (i < safe.length) {
+    let end = Math.min(safe.length, i + maxLen);
+    if (end < safe.length) {
+      const nl = safe.lastIndexOf("\n", end);
+      if (nl > i + 1000) end = nl;
+    }
+    chunks.push(safe.slice(i, end));
+    i = end;
+  }
+  return chunks;
+}
+
 async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
   const botToken = readEnv(env, "TELEGRAM_BOT_TOKEN");
   const targetChatId = String(chatId || "").trim() || readEnv(env, "TELEGRAM_CHAT_ID");
@@ -576,23 +647,28 @@ async function sendTelegramMessage(env, chatId, text, fetchImpl = fetch) {
     console.error("ChessLab Worker: Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID.");
     return { ok: false, status: 0 };
   }
-  const safeText = redactSecrets(text, env).slice(0, 3950);
-  const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: targetChatId,
-      text: safeText,
-      disable_web_page_preview: true,
-      reply_markup: REPLY_KEYBOARD,
-    }),
-  });
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    console.error(`ChessLab Worker: sendMessage failed HTTP ${res.status}: ${redactSecrets(errBody.slice(0, 200), env)}`);
-    return { ok: false, status: res.status };
+  const safeFull = redactSecrets(text, env);
+  const chunks = splitTelegramChunks(safeFull, 3900);
+  let lastStatus = 0;
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const res = await fetchImpl(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: targetChatId,
+        text: chunks[idx],
+        disable_web_page_preview: true,
+        reply_markup: REPLY_KEYBOARD,
+      }),
+    });
+    lastStatus = res.status;
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      console.error(`ChessLab Worker: sendMessage failed HTTP ${res.status}: ${redactSecrets(errBody.slice(0, 200), env)}`);
+      return { ok: false, status: res.status };
+    }
   }
-  return { ok: true, status: res.status };
+  return { ok: true, status: lastStatus };
 }
 
 export async function routeCommand(text, env, fromUser = "telegram", fetchImpl = fetch, chatId = "") {
@@ -733,6 +809,27 @@ export async function routeCommand(text, env, fromUser = "telegram", fetchImpl =
     if (btnInfo.key === "tuner_status") {
       markButtonUsed(effectiveChatId, btnInfo, nowMs);
       return await handleTunerStatus(env, fetchImpl);
+    }
+
+    if (btnInfo.key === "brief") {
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      return await handleReleaseBrief(env, fetchImpl);
+    }
+
+    if (btnInfo.key === "release") {
+      const ctrlRes = await readRepoJson(env, CONTROL_PATH, fetchImpl);
+      const ctrlData = ctrlRes.ok && ctrlRes.data ? ctrlRes.data : {};
+      const persistWaitSec = getPersistentControlCooldownSec(ctrlData, "release_now", nowMs);
+      if (persistWaitSec > 0) {
+        markButtonUsed(effectiveChatId, btnInfo, nowMs);
+        return `تم تجاهل طلب (تحديث كبير الآن) المكرر. انتظر ${persistWaitSec} ثانية قبل إعادة المحاولة.`;
+      }
+      markButtonUsed(effectiveChatId, btnInfo, nowMs);
+      const w = await writeControlJson(env, { command: "release_now", requestedBy: fromUser, forcePromptRequested: true }, fetchImpl);
+      if (!w.ok) return `تعذر تسجيل أمر التحديث الكبير: ${w.error}`;
+      const d = await dispatchWorkflow(env, WORKFLOW_FILE, { reason: "telegram_release_now" }, fetchImpl);
+      if (!d.ok) return `تم تسجيل release_now لكن تعذر إطلاق السلسلة: ${d.error}`;
+      return "تم تسجيل أمر (تحديث كبير الآن) وإطلاق إغلاق الدفعة وتجهيز ملخص التحديث.";
     }
   } catch (err) {
     const safeErr = redactSecrets(err && err.message ? err.message : String(err), env).slice(0, 260);
@@ -1028,9 +1125,108 @@ export async function handleTunerCallback(callbackData, env, fetchImpl = fetch, 
   }
 }
 
+export async function handleReleaseCallback(callbackData, env, fetchImpl = fetch, chatId = "", messageId = null) {
+  const cfg = getRepoConfig(env);
+  if (!cfg.token) {
+    return { text: "توكن GitHub (GITHUB_PAT) مفقود. يلزم Contents/Pull requests/Actions (Read & Write).", buttons: null };
+  }
+  try {
+    const raw = String(callbackData || "").trim();
+    const approveMatch = /^release_approve:(\d+)$/.exec(raw);
+    if (approveMatch) {
+      const prNum = approveMatch[1];
+      const prRes = await fetchImpl(
+        `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/pulls/${prNum}`,
+        { headers: noCacheHeaders(cfg.token) }
+      );
+      if (!prRes.ok) {
+        return { text: formatPatScopeHint(prRes.status, `تعذر قراءة PR #${prNum} (HTTP ${prRes.status}).`), buttons: null };
+      }
+      const pr = await prRes.json();
+      if (pr.state !== "open") {
+        await clearInlineButtons(env, chatId, messageId, fetchImpl);
+        return { text: `الطلب PR #${prNum} ليس مفتوحاً (state=${pr.state}).`, buttons: null };
+      }
+      if (!pr.base || pr.base.ref !== cfg.branch) {
+        return { text: `رُفض الدمج: PR #${prNum} لا يستهدف الفرع ${cfg.branch}.`, buttons: null };
+      }
+      const loopCheck = await isMainLoopActive(env, fetchImpl);
+      if (!loopCheck.ok) {
+        return { text: `تعذر التأكد من حالة chesslab-loop.yml: ${loopCheck.error}`, buttons: null };
+      }
+      if (loopCheck.active) {
+        return { text: `تم تأجيل الدمج: الحلقة chesslab-loop.yml تعمل حالياً (run ${loopCheck.runId}). أعد الضغط بعد انتهائها.`, buttons: null };
+      }
+      if (pr.head && pr.head.sha) {
+        const chkRes = await fetchImpl(
+          `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/commits/${pr.head.sha}/check-runs`,
+          { headers: noCacheHeaders(cfg.token) }
+        );
+        if (!chkRes.ok) {
+          return { text: formatPatScopeHint(chkRes.status, `تعذر التحقق من فحوص PR Guard (HTTP ${chkRes.status}).`), buttons: null };
+        }
+        const chkData = await chkRes.json();
+        const runs = Array.isArray(chkData.check_runs) ? chkData.check_runs : [];
+        const guardRun = runs.find((c) => c && /pr\s*guard/i.test(String(c.name || "")));
+        if (!guardRun || guardRun.status !== "completed" || guardRun.conclusion !== "success") {
+          return {
+            text: `رُفض الدمج: فحص PR Guard غير مكتمل بنجاح (${guardRun ? `${guardRun.status}/${guardRun.conclusion}` : "غير موجود"}).`,
+            buttons: null,
+          };
+        }
+        const bad = runs.find((c) => c && (c.conclusion === "failure" || c.conclusion === "cancelled" || c.conclusion === "timed_out"));
+        if (bad) {
+          return { text: `رُفض الدمج: فحص مطلوب (${bad.name}) غير أخضر (${bad.conclusion}).`, buttons: null };
+        }
+      }
+      const mergeRes = await fetchImpl(
+        `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/pulls/${prNum}/merge`,
+        {
+          method: "PUT",
+          headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
+          body: JSON.stringify({ merge_method: "squash", commit_title: `chore(release): approve PR #${prNum}` }),
+        }
+      );
+      if (!mergeRes.ok) {
+        return { text: formatPatScopeHint(mergeRes.status, `تعذر دمج PR #${prNum} (HTTP ${mergeRes.status}).`), buttons: null };
+      }
+      const merged = await mergeRes.json();
+      const sha = String(merged.sha || "");
+      await clearInlineButtons(env, chatId, messageId, fetchImpl);
+      return {
+        text: `✅ تم دمج تحديث الإصدار PR #${prNum} (squash) بعد نجاح PR Guard.\nCommit SHA: ${sha ? sha.slice(0, 12) : "unknown"}`,
+        buttons: null,
+      };
+    }
+
+    const rejectMatch = /^release_reject:(\d+)$/.exec(raw);
+    if (rejectMatch) {
+      const prNum = rejectMatch[1];
+      const closeRes = await fetchImpl(
+        `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/pulls/${prNum}`,
+        {
+          method: "PATCH",
+          headers: noCacheHeaders(cfg.token, { "Content-Type": "application/json" }),
+          body: JSON.stringify({ state: "closed" }),
+        }
+      );
+      if (!closeRes.ok) {
+        return { text: formatPatScopeHint(closeRes.status, `تعذر إغلاق PR #${prNum} (HTTP ${closeRes.status}).`), buttons: null };
+      }
+      await clearInlineButtons(env, chatId, messageId, fetchImpl);
+      return { text: `❌ تم رفض وإغلاق تحديث الإصدار PR #${prNum}.`, buttons: null };
+    }
+
+    return { text: "أمر callback غير مدعوم.", buttons: null };
+  } catch (err) {
+    const safeErr = redactSecrets(err && err.message ? err.message : String(err), env).slice(0, 260);
+    return { text: `حدث خطأ أثناء معالجة زر التحديث:\n${safeErr}`, buttons: null };
+  }
+}
+
 export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
   if (request.method === "GET") {
-    return new Response("ChessLab v7.0 Worker OK", { status: 200 });
+    return new Response("ChessLab v8.0 Worker OK", { status: 200 });
   }
   if (request.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
@@ -1096,6 +1292,17 @@ export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
     if (cb && typeof cb.data === "string" && cb.data.startsWith("tuner_")) {
       const msgId = cb.message && cb.message.message_id ? cb.message.message_id : null;
       const res = await handleTunerCallback(cb.data, env, fetchImpl, targetChatId, msgId);
+      if (res.buttons) {
+        await sendTelegramWithInline(env, targetChatId, res.text, res.buttons, fetchImpl);
+      } else {
+        await sendTelegramMessage(env, targetChatId, res.text, fetchImpl);
+      }
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cb && typeof cb.data === "string" && cb.data.startsWith("release_")) {
+      const msgId = cb.message && cb.message.message_id ? cb.message.message_id : null;
+      const res = await handleReleaseCallback(cb.data, env, fetchImpl, targetChatId, msgId);
       if (res.buttons) {
         await sendTelegramWithInline(env, targetChatId, res.text, res.buttons, fetchImpl);
       } else {
