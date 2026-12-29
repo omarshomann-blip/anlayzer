@@ -1,10 +1,10 @@
 {
   "schemaVersion": "8.0",
-  "command": "run",
-  "commandId": "cmd_1798563796027_0b3y",
-  "requestedAtUtc": "2026-12-29T17:03:16Z",
-  "lastCommandAt": "2026-12-29T17:03:16Z",
-  "updatedAt": "2026-12-29T17:03:16Z",
+  "command": "pause",
+  "commandId": "cmd_1798565061407_d23s",
+  "requestedAtUtc": "2026-12-29T17:24:21Z",
+  "lastCommandAt": "2026-12-29T17:24:21Z",
+  "updatedAt": "2026-12-29T17:24:21Z",
   "requestedBy": "OMARSH0MAN",
   "forcePromptRequested": false
 }
