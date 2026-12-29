@@ -1,6 +1,6 @@
 """Runs the REAL chess analyzer (`scripts/analyze_pgn.py`) in an isolated temp directory.
 
-ChessLab v6.0 (rev 600) — Captures crashes, timeouts, NaN/Infinity, and missing fields as blocker defects.
+ChessLab — Captures crashes, timeouts, NaN/Infinity, and missing fields as blocker defects.
 Zero fake outputs, zero leftover `results/` directories.
 """
 
