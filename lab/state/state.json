@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 41,
+  "campaignGamesAnalyzed": 42,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -15,7 +15,7 @@
       "direction": "over_penalize",
       "canonicalRule": "inaccuracy_winloss",
       "severity": "significant",
-      "totalHits": 9,
+      "totalHits": 10,
       "distinctGames": [
         "li_bccbd04a44f2",
         "cc_187607295311",
@@ -23,7 +23,8 @@
         "li_f17814549f63",
         "sf_700v700_a7c5ca18b9",
         "cc_190498183238",
-        "sf_1900v1900_bf44e38454"
+        "sf_1900v1900_bf44e38454",
+        "li_e910be10351a"
       ],
       "strataSeen": [
         "lichess:high:mid_40_100",
@@ -32,11 +33,12 @@
         "lichess:advanced:long_gt100",
         "stockfish:sf_mid:mid_40_100",
         "chesscom:high:long_gt100",
-        "stockfish:sf_mid:long_gt100"
+        "stockfish:sf_mid:long_gt100",
+        "lichess:high:long_gt100"
       ],
-      "reproductionRate": 0.1707,
-      "avgWinLossImpact": 0.0177,
-      "_winLossImpactSum": 0.1591,
+      "reproductionRate": 0.1905,
+      "avgWinLossImpact": 0.0189,
+      "_winLossImpactSum": 0.189,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -88,19 +90,19 @@
           "winLossImpact": 0.0311
         },
         {
-          "gameId": "sf_1900v1900_bf44e38454",
-          "stratum": "stockfish:sf_mid:long_gt100",
-          "ply": 72,
-          "san": "Ra8",
+          "gameId": "li_e910be10351a",
+          "stratum": "lichess:high:long_gt100",
+          "ply": 58,
+          "san": "b6",
           "actual": "inaccuracy",
           "expected": "excellent",
-          "analyzerDepth": 17,
-          "oracleDepth": 17,
-          "winLossImpact": 0.0309
+          "analyzerDepth": 15,
+          "oracleDepth": 18,
+          "winLossImpact": 0.0299
         }
       ],
       "firstSeenUtc": "2026-12-29T20:44:15Z",
-      "lastSeenUtc": "2026-12-29T22:32:47Z"
+      "lastSeenUtc": "2026-12-29T22:36:37Z"
     },
     "epoch-002::classification_mismatch::under_penalize::best_equal_eval": {
       "clusterKey": "epoch-002::classification_mismatch::under_penalize::best_equal_eval",
@@ -775,39 +777,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 41,
+    "total": 42,
     "chesscom": 9,
-    "lichess": 7,
+    "lichess": 8,
     "stockfish": 9,
     "edgeCase": 16
   },
-  "totalGamesAllTime": 42,
+  "totalGamesAllTime": 43,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_1900v1900_bf44e38454",
-    "source": "stockfish",
-    "rating": 1900,
-    "whiteRating": 1900,
-    "blackRating": 1900,
-    "ratingBand": "sf_mid",
+    "id": "li_e910be10351a",
+    "source": "lichess",
+    "rating": 3147,
+    "whiteRating": 3203,
+    "blackRating": 3092,
+    "ratingBand": "high",
     "lengthBucket": "long_gt100",
-    "stratum": "stockfish:sf_mid:long_gt100",
-    "timeControl": "local_engine",
-    "category": "sparring_1900v1900",
+    "stratum": "lichess:high:long_gt100",
+    "timeControl": "bullet",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 133,
-    "durationSec": 281.18,
-    "movesFingerprint": "bf44e384540aabe5ce219d15",
+    "plies": 149,
+    "durationSec": 225.59,
+    "movesFingerprint": "e910be10351a4276ced7d31b",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 85.17,
-    "newDefectsCount": 2,
+    "oracleCaps": 95.26,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، بالإضافة إلى وجود عيوب تصنيفية وتكتيكية مسجلة من المحلل الحتمي."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية (cpLoss) في JSON."
   },
   "openDefectsCount": {
     "blocker": 1,
@@ -837,8 +839,6 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -846,7 +846,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:32:40Z"
+      "lastCheckedUtc": "2026-12-29T22:36:30Z"
     },
     "groq": {
       "configured": true,
@@ -860,12 +860,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:32:47Z",
-  "lastUpdatedCairo": "2026-12-30 00:32:47 EET",
-  "lastDefectSource": "stockfish",
+  "lastUpdatedUtc": "2026-12-29T22:36:37Z",
+  "lastUpdatedCairo": "2026-12-30 00:36:37 EET",
+  "lastDefectSource": "lichess",
   "recentDefectBands": [
-    "edgeCase",
     "advanced",
-    "sf_mid"
+    "sf_mid",
+    "high"
   ]
 }
