@@ -1,12 +1,13 @@
 """Two-pass deterministic Stockfish oracle verifier & numeric/Arabic consistency auditor.
 
-ChessLab v6.0 (rev 600):
+ChessLab v8.0:
 - Pass 1: Fast sweep (`MultiPV=3`, sweepDepth/nodes from config).
 - Pass 2: Adaptive deepening (`MultiPV=4`, deepDepth/nodes) on critical swings, sacrifices,
   heavy captures, promotions, en passant, castling, checks, mates, repetition/50-move,
   horizon traps, and analyzer disagreements.
 - Strictly separates `Win% / Expected Points` from capped CP (never allows mate jumps like Δ=+938.69).
 - Audits Arabic explanation text against concrete numeric/SAN values.
+- Tags lower oracle depth/node-budget comparisons as `inconclusive_depth` outside defects.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ import re
 import shutil
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from .storage import classify_root_family
 
 
 DEFAULT_MATE_CAP_CP = 1000
@@ -400,6 +403,8 @@ def audit_arabic_text_and_numbers(
                     "fingerprint": f"numeric_unbounded_delta:{fld}",
                     "severity": "blocker",
                     "category": "numeric_integrity",
+                    "rootFamily": "numeric_or_sign",
+                    "canonicalRule": f"unbounded_delta_{fld}",
                     "affectedFiles": ["scripts/analyze_pgn.py", "src/review/math.ts"],
                     "evidence": {
                         "gameId": game_id,
@@ -427,6 +432,8 @@ def audit_arabic_text_and_numbers(
                         "fingerprint": "arabic_unbounded_eval_delta",
                         "severity": "blocker",
                         "category": "numeric_arabic_mismatch",
+                        "rootFamily": "numeric_or_sign",
+                        "canonicalRule": "arabic_unbounded_eval_delta",
                         "affectedFiles": ["scripts/analyze_pgn.py"],
                         "evidence": {
                             "gameId": game_id,
@@ -515,6 +522,8 @@ def audit_arabic_text_and_numbers(
                 "fingerprint": "zero_loss_marked_bad",
                 "severity": "significant",
                 "category": "classification_error",
+                "rootFamily": "over_penalize",
+                "canonicalRule": "zero_loss_marked_bad",
                 "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
                 "evidence": {
                     "gameId": game_id,
@@ -574,6 +583,7 @@ def compare_analyzer_with_oracle(
     oracle_moves: Sequence[Dict[str, Any]],
     game_id: str,
     game_meta: Optional[Dict[str, Any]] = None,
+    inconclusive_out: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Compare real analyzer move classifications/best moves against deterministic Oracle."""
     defects: List[Dict[str, Any]] = []
@@ -609,11 +619,26 @@ def compare_analyzer_with_oracle(
         o_depth = _first_present(om, "depth")
         o_mate_in = _first_present(om, "mateIn")
 
-        # Never record classification_mismatch or tactical_mate_error when oracleDepth < analyzerDepth.
-        # Record such moves outside defects as a depth-gap skip.
+        # Never record classification_mismatch or tactical_mate_error when oracleDepth < analyzerDepth
+        # or oracle node budget < analyzer node budget. Tag outside defects as `inconclusive_depth`.
         a_depth_num = _to_float_or_none(a_depth)
         o_depth_num = _to_float_or_none(o_depth)
-        if a_depth_num is not None and o_depth_num is not None and int(o_depth_num) < int(a_depth_num):
+        a_nodes_num = _to_float_or_none(_first_present(mv, "nodes", "pass2Nodes", "pass1Nodes"))
+        o_nodes_num = _to_float_or_none(_first_present(om, "nodes", "nodeBudget"))
+        if (a_depth_num is not None and o_depth_num is not None and int(o_depth_num) < int(a_depth_num)) or (
+            a_nodes_num is not None and o_nodes_num is not None and float(o_nodes_num) < float(a_nodes_num)
+        ):
+            if inconclusive_out is not None:
+                inconclusive_out.append({
+                    "gameId": game_id,
+                    "ply": int(ply),
+                    "san": san or om.get("san"),
+                    "status": "inconclusive_depth",
+                    "analyzerDepth": a_depth_num,
+                    "oracleDepth": o_depth_num,
+                    "analyzerNodes": a_nodes_num,
+                    "oracleNodes": o_nodes_num,
+                })
             continue
 
         if _is_severity_gap(a_cls, o_cls) and not om.get("horizonProtected"):
@@ -684,10 +709,19 @@ def compare_analyzer_with_oracle(
                 "ruleCode": _first_present(mv, "ruleCode", "classificationRuleCode"),
                 "analyzerReasonAr": _first_present(mv, "analyzerReasonAr", "classificationReasonAr"),
             }
+            root_family = classify_root_family(
+                category="classification_mismatch",
+                canonical_rule=str(divergence_type),
+                analyzer_label=a_cls,
+                oracle_label=o_cls,
+            )
+            canonical_rule = str(_first_present(mv, "ruleCode", "classificationRuleCode") or divergence_type)
             defects.append({
                 "fingerprint": fp,
                 "severity": sev,
                 "category": "classification_mismatch",
+                "rootFamily": root_family,
+                "canonicalRule": canonical_rule,
                 "affectedFiles": ["scripts/analyze_pgn.py", "src/review/classifier.ts"],
                 "evidence": evidence,
                 "rootCauseHypothesis": hyp,
@@ -699,6 +733,8 @@ def compare_analyzer_with_oracle(
                 "fingerprint": "oracle_missed_allowed_mate",
                 "severity": "significant",
                 "category": "tactical_mate_error",
+                "rootFamily": "missed_forced_mate",
+                "canonicalRule": "allowed_mate_missed",
                 "affectedFiles": ["scripts/analyze_pgn.py"],
                 "evidence": {
                     "gameId": game_id,
