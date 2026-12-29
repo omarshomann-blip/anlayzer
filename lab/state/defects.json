@@ -1,11 +1,9 @@
 {
   "schemaVersion": "8.0",
-  "epochId": "epoch-001",
-  "updatedAtUtc": "2026-12-29T15:15:56Z",
+  "scriptRev": 800,
+  "epochId": "epoch-002",
+  "openDefects": [],
   "watchedBuckets": {},
   "confirmedBuckets": {},
-  "defects": [],
-  "openDefects": [],
-  "promptHistory": [],
-  "scriptRev": 800
+  "promptHistory": []
 }

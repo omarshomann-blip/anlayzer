@@ -1,15 +1,14 @@
 {
   "schemaVersion": "8.0",
-  "epochId": "epoch-001",
+  "epochId": "epoch-002",
   "limit": 5000,
   "hashes": [
-    "73c88a27eb2600ce01470e8e"
+    "bab07772478242d98e9b587e"
   ],
-  "updatedAtUtc": "2026-12-29T15:15:56Z",
   "gameIds": [
-    "cc_1045519882"
+    "edge_en_passant_legal"
   ],
   "movesFingerprints": [
-    "73c88a27eb2600ce01470e8e"
+    "bab07772478242d98e9b587e"
   ]
 }
