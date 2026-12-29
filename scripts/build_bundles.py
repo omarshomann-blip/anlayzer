@@ -231,6 +231,7 @@ def build_lab_bundle() -> Tuple[int, str]:
         "",
         f"export const LAB_BUNDLE_SCRIPT_REV = {lab_rev};",
         f'export const LAB_BUNDLE_HASH = "{bundle_hash}";',
+        f'export const ANALYZER_HASH = "{compute_analyzer_hash()}";',
         "",
         "export const REPLY_KEYBOARD = {",
         "  keyboard: [",
