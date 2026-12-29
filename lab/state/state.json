@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 12,
+  "campaignGamesAnalyzed": 13,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -230,39 +230,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 12,
+    "total": 13,
     "chesscom": 3,
     "lichess": 3,
     "stockfish": 3,
-    "edgeCase": 3
+    "edgeCase": 4
   },
-  "totalGamesAllTime": 13,
+  "totalGamesAllTime": 14,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_187607295311",
-    "source": "chesscom",
-    "rating": 2667,
-    "whiteRating": 2912,
-    "blackRating": 2422,
-    "ratingBand": "high",
-    "lengthBucket": "mid_40_100",
-    "stratum": "chesscom:high:mid_40_100",
-    "timeControl": "blitz",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 81,
-    "durationSec": 200.74,
-    "movesFingerprint": "1de032cedc84f0b90440c830",
+    "id": "edge_underpromotion_rook_mate",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "underpromotion_rook_mate",
+    "halfmoveClock": 0,
+    "plies": 7,
+    "durationSec": 6.8,
+    "movesFingerprint": "31239ebbd3955be474ddbee9",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.65,
-    "newDefectsCount": 1,
+    "oracleCaps": 100.0,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية (cpLoss) في JSON."
+    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات مقارنة ببيانات المحرك (Oracle)."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -292,16 +292,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:09:34Z"
+      "lastCheckedUtc": "2026-12-29T21:09:47Z"
     },
     "groq": {
       "configured": true,
@@ -315,8 +312,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:09:40Z",
-  "lastUpdatedCairo": "2026-12-29 23:09:40 EET",
+  "lastUpdatedUtc": "2026-12-29T21:09:51Z",
+  "lastUpdatedCairo": "2026-12-29 23:09:51 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "intermediate",
