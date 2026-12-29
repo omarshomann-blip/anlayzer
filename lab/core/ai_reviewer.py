@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .oracle_verifier import is_canonical_expected
@@ -285,6 +287,89 @@ def _extract_json_block(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _lab_version_label(config: Optional[Dict[str, Any]] = None) -> str:
+    """Return dynamic ChessLab version label (e.g. 'v7.0') read from config / lab/config.json."""
+    ver = ""
+    if isinstance(config, dict):
+        ver = str(config.get("schemaVersion") or "").strip()
+    if not ver:
+        cfg_path = Path(__file__).resolve().parents[1] / "config.json"
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+                ver = str(loaded.get("schemaVersion") or "").strip()
+            except Exception:
+                ver = ""
+    if not ver:
+        ver = "7.0"
+    return ver if ver.startswith("v") else f"v{ver}"
+
+
+_ARABIC_PCT_VAL_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_ARABIC_CP_VAL_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:cp|سنتي\s*بون|سنتيبون)", re.IGNORECASE)
+
+
+def _arabic_numbers_match_evidence(ev: Dict[str, Any]) -> bool:
+    """Return True when every `%` and `cp` number in `ev['actual']` literally matches JSON numeric evidence.
+
+    Blocks repeat false-positive minor `arabic_note` / `arabic_semantic_note` defects
+    (e.g. D-A595D156, D-44C76F10, D-A1C245A3, D-CD2DD5AD).
+    """
+    actual_text = str(ev.get("actual") or "").strip()
+    if not actual_text:
+        return False
+
+    pct_vals = [float(x) for x in _ARABIC_PCT_VAL_RE.findall(actual_text)]
+    cp_vals = [float(x) for x in _ARABIC_CP_VAL_RE.findall(actual_text)]
+    if not pct_vals and not cp_vals:
+        return False
+
+    num_field = str(ev.get("numericField") or "").strip().lower()
+    nv_raw = ev.get("numericValue")
+    nv: Optional[float] = (
+        float(nv_raw)
+        if isinstance(nv_raw, (int, float)) and not isinstance(nv_raw, bool) and math.isfinite(float(nv_raw))
+        else None
+    )
+
+    pct_pool: List[float] = []
+    for k in ("winLoss", "analyzerWinLoss", "oracleWinLoss"):
+        val = ev.get(k)
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
+            fv = abs(float(val))
+            pct_pool.append(fv)
+            if k == "oracleWinLoss" and fv <= 1.0:
+                pct_pool.append(fv * 100.0)
+    if nv is not None:
+        anv = abs(nv)
+        if "win" in num_field or "pct" in num_field or "acc" in num_field or (pct_vals and not cp_vals):
+            pct_pool.append(anv)
+            if 0.0 < anv <= 1.0:
+                pct_pool.append(anv * 100.0)
+
+    cp_pool: List[float] = []
+    for k in ("cpLoss", "analyzerCpLoss", "oracleCpLossCapped", "evalDiffCp"):
+        val = ev.get(k)
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
+            cp_pool.append(abs(float(val)))
+    if nv is not None:
+        anv = abs(nv)
+        if "cp" in num_field or "eval" in num_field or "diff" in num_field or (cp_vals and not pct_vals):
+            cp_pool.append(anv)
+
+    if pct_vals:
+        if not pct_pool:
+            return False
+        if not all(any(abs(pv - ref) <= 0.15 for ref in pct_pool) for pv in pct_vals):
+            return False
+    if cp_vals:
+        if not cp_pool:
+            return False
+        if not all(any(abs(cv - ref) <= 1.0 for ref in cp_pool) for cv in cp_vals):
+            return False
+    return True
+
+
 def validate_ai_defects(
     raw_defects: Any,
     game_id: str,
@@ -341,6 +426,15 @@ def validate_ai_defects(
             and not isinstance(ev.get("numericValue"), bool)
         )
         if not has_numeric_ref:
+            rejected += 1
+            continue
+
+        # Programmatically reject minor arabic_note defects whose `%`/`cp` numbers literally match JSON
+        if (
+            "arabic" in cat.lower()
+            or fp.lower().startswith("arabic_note")
+            or field_name in _ALLOWED_AI_TEXT_FIELDS
+        ) and _arabic_numbers_match_evidence(ev):
             rejected += 1
             continue
 
@@ -657,11 +751,31 @@ def fact_check_advisory_sentences(
             if not reason and _has_inverted_depth_claim(sent):
                 reason = "inverted_depth_comparison"
 
-            # 4. CAPS blamed on oracle_verifier.py or non-CAPS defects
+            # 3b. Strip any sentence denying depth exists when oracleDepth/analyzerDepth is present in JSON
+            if not reason and facts["depths"]:
+                denies_depth = bool(
+                    re.search(
+                        r"(بدون\s+عمق|لا\s+يوجد\s+عمق|غياب\s+العمق|العمق\s+غير\s+متوفر|العمق\s+مفقود|لا\s+يتوفر\s+عمق|depth\s+is\s+missing|no\s+depth|missing\s+depth|without\s+depth)",
+                        sent,
+                        flags=re.IGNORECASE,
+                    )
+                )
+                if denies_depth:
+                    reason = "false_missing_depth_claim"
+
+            # 4. CAPS blamed on oracle_verifier.py or accused without explicit numeric evidence
             if not reason and "caps" in low:
+                caps_accusation = bool(
+                    re.search(
+                        r"(يُصلح|خطأ|مشكلة|خلل|سبب|السبب|تعديل|معادلة|معادلات|غير\s+دقيق|bug|issue|fault|blame|broken|wrong|inaccurate)",
+                        sent,
+                        flags=re.IGNORECASE,
+                    )
+                )
+                has_explicit_num = bool(re.search(r"\d+(?:\.\d+)?\s*%|\b\d{1,3}(?:\.\d+)?\b", sent))
                 if "oracle_verifier" in low and ("معادلات" in sent or "حساب" in sent or "review" in low or "مراجعة" in sent):
                     reason = "caps_blamed_on_oracle_verifier"
-                elif not facts["hasCapsDefect"] and ("يُصلح" in sent or "خطأ في caps" in low or "معادلة caps" in low or "تعديل caps" in low or "caps bug" in low):
+                elif caps_accusation and (not facts["hasCapsDefect"] or not has_explicit_num):
                     reason = "unsupported_caps_blame"
 
             # 5. Blaming oracle_verifier for best move penalized by analyzer or oracle_missed_allowed_mate
@@ -1760,7 +1874,7 @@ def check_all_ai_keys(config: Dict[str, Any], timeout_sec: int = 12) -> Dict[str
 def format_key_check_report_ar(result: Dict[str, Any], github_quota: Optional[Dict[str, Any]] = None) -> str:
     """Format a secret-free Arabic diagnostic report for Telegram from check_all_ai_keys()."""
     lines = [
-        "فحص المفاتيح الفعلي — GitHub Actions (ChessLab v6.0)",
+        f"فحص المفاتيح الفعلي — GitHub Actions (ChessLab {_lab_version_label()})",
         f"التوقيت (UTC): {result.get('checkedAtUtc') or utc_now_iso()}",
         "",
     ]
@@ -1928,9 +2042,10 @@ def run_triple_review(
 
     # 1. Gemini FIRST (all keys rotated with independent cooldowns) — exclusive read-only semantic audit
     review_deadline = time.monotonic() + max(25, int((config.get("ai") or {}).get("reviewDeadlineSec") or 75))
+    ver_label = _lab_version_label(config)
     gemini_prompt = (
         f"{constitution}\n\n"
-        "أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل كود أو تصعيد أو إنشاء عيوب blocker/significant/classification_mismatch/tactical_mate_error/logic_error).\n"
+        f"أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab {ver_label} (بلا أي صلاحية تعديل كود أو تصعيد أو إنشاء عيوب blocker/significant/classification_mismatch/tactical_mate_error/logic_error).\n"
         "دورك الحصري: كشف أي تناقض نصي واضح في `reasonAr` مرتبط بحقل رقمي حقيقي داخل JSON المرفق، مع إرجاع ملاحظات `minor` فقط وبقيمة `expected` معيارية (أو قائمة فارغة `[]`).\n"
         "أعد JSON فقط بدون أي نص خارج JSON بالصيغة:\n"
         '{"verdict":"PASS|WARN","summary":"ملخص عربي موجز","arabicAuditNotes":"ملاحظات التدقيق الدلالي العربي",'
@@ -1958,7 +2073,7 @@ def run_triple_review(
     or_obj: Dict[str, Any] = {}
 
     ops_prompt = (
-        "أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab v6.0 (بلا أي صلاحية تعديل أو تصعيد).\n"
+        f"أنت مدقق دلالي عربي قراءة فقط لمختبر شطرنج ChessLab {ver_label} (بلا أي صلاحية تعديل أو تصعيد).\n"
         "دورك الحصري: التحقق من أي تناقض نصي في `reasonAr` مرتبط بحقل رقمي حقيقي داخل JSON. يُمنع إنشاء blocker/significant/classification_mismatch/tactical_mate_error/logic_error أو نص حر في `expected`.\n"
         "أعد JSON فقط بالصيغة: "
         '{"verdict":"OK|WARN","summary":"جملة عربية واحدة","defects":[]}.\n'
