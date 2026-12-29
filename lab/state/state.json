@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 35,
+  "campaignGamesAnalyzed": 36,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -601,39 +601,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 35,
+    "total": 36,
     "chesscom": 8,
     "lichess": 6,
     "stockfish": 7,
-    "edgeCase": 14
+    "edgeCase": 15
   },
-  "totalGamesAllTime": 36,
+  "totalGamesAllTime": 37,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_184804309552",
-    "source": "chesscom",
-    "rating": 2970,
-    "whiteRating": 2940,
-    "blackRating": 3001,
-    "ratingBand": "high",
-    "lengthBucket": "mid_40_100",
-    "stratum": "chesscom:high:mid_40_100",
-    "timeControl": "blitz",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 95,
-    "durationSec": 144.25,
-    "movesFingerprint": "84d1fa6a31ff03ff771320f1",
+    "id": "edge_discovered_attack",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "discovered_attack",
+    "halfmoveClock": 0,
+    "plies": 3,
+    "durationSec": 14.38,
+    "movesFingerprint": "7fdac95b138f1986c7a24b8b",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 94.65,
-    "newDefectsCount": 2,
-    "geminiVerdict": "PASS",
+    "oracleCaps": 100.0,
+    "newDefectsCount": 0,
+    "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تمت مراجعة البيانات، لا توجد تناقضات دلالية بين النصوص العربية والقيم الرقمية في JSON المرفق."
+    "advisorySummary": "تناقض دلالي في وصف النقلة الثالثة (ply 3)"
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -659,20 +659,18 @@
           "id": "k1",
           "keyFormat": "AQ",
           "httpStatus": 200,
-          "model": "gemini-3.1-flash-lite",
+          "model": "gemini-3.1-flash-lite-preview",
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
-            "gemini-3.1-flash-lite"
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-flash-lite-preview"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:23:55Z"
+      "lastCheckedUtc": "2026-12-29T22:24:06Z"
     },
     "groq": {
       "configured": true,
@@ -686,8 +684,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:24:00Z",
-  "lastUpdatedCairo": "2026-12-30 00:24:00 EET",
+  "lastUpdatedUtc": "2026-12-29T22:24:19Z",
+  "lastUpdatedCairo": "2026-12-30 00:24:19 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "advanced",
