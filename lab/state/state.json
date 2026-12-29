@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 31,
+  "campaignGamesAnalyzed": 32,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -505,39 +505,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 31,
+    "total": 32,
     "chesscom": 7,
     "lichess": 6,
     "stockfish": 6,
-    "edgeCase": 12
+    "edgeCase": 13
   },
-  "totalGamesAllTime": 32,
+  "totalGamesAllTime": 33,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_1031874642",
-    "source": "chesscom",
-    "rating": 1983,
-    "whiteRating": 1651,
-    "blackRating": 2316,
-    "ratingBand": "advanced",
-    "lengthBucket": "mid_40_100",
-    "stratum": "chesscom:advanced:mid_40_100",
-    "timeControl": "daily",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 70,
-    "durationSec": 129.55,
-    "movesFingerprint": "b8eb4e58e2214d0e85ad8c78",
+    "id": "edge_back_rank_mate",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "back_rank_mate",
+    "halfmoveClock": 0,
+    "plies": 1,
+    "durationSec": 1.57,
+    "movesFingerprint": "684b54d0c10b1466a842c517",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 91.79,
-    "newDefectsCount": 1,
-    "geminiVerdict": "WARN",
+    "oracleCaps": 100.0,
+    "newDefectsCount": 0,
+    "geminiVerdict": "PASS",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، مع وجود عيوب تصنيفية مسجلة من المحرك الحتمي."
+    "advisorySummary": "التدقيق الدلالي مكتمل، لا توجد تناقضات بين الشرح العربي والبيانات الرقمية."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -567,16 +567,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:18:49Z"
+      "lastCheckedUtc": "2026-12-29T22:19:00Z"
     },
     "groq": {
       "configured": true,
@@ -590,8 +587,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:18:56Z",
-  "lastUpdatedCairo": "2026-12-30 00:18:56 EET",
+  "lastUpdatedUtc": "2026-12-29T22:19:01Z",
+  "lastUpdatedCairo": "2026-12-30 00:19:01 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "high",
