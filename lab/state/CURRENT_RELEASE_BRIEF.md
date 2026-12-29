@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T17:04:33Z` | Cairo: `2026-12-29 19:04:33 EET`
-- HEAD: `c8cafff | chore(control): run [skip ci] | 2026-12-29T19:03:16+02:00`
+- Generated UTC: `2026-12-29T17:19:09Z` | Cairo: `2026-12-29 19:19:09 EET`
+- HEAD: `25063af | Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) | 2026-12-29T19:17:54+02:00`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `05752e020faeb57e` | state: `unset` | labBundle: `05752e020faeb57e`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
-- c8cafff chore(control): run [skip ci] (2026-12-29)
-- b44f754 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- c3011dc chore(control): run [skip ci] (2026-12-29)
-- 8a01243 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- d4a7a4e chore(control): run [skip ci] (2026-12-29)
+- 25063af Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) (2026-12-29)
+- f96ee89 Update scripts/build_bundles.py (ChessLab v8.0 rev 800) (2026-12-29)
+- db4d50a Update scripts/build_bundles.py (ChessLab v8.0 rev 800) (2026-12-29)
+- e3eb1b1 Update lab/core/watchdog.py (ChessLab v8.0 rev 800) (2026-12-29)
+- 9f5d7b8 Update lab/core/storage.py (ChessLab v8.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -42,7 +42,7 @@
     - `TELEGRAM_CHAT_ID: ***`
     - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52557275927`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
-- `build-bundles.yml`: `success` (run `52558840916`, sha `6c6930a4`)
+- `build-bundles.yml`: `in_progress` (run `52573087358`, sha `25063afb`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
 - `chesslab-loop.yml`: `failure` (run `52570344563`, sha `c8caffff`)
   - job `chesslab_loop` failed log excerpt:
@@ -58,10 +58,10 @@
     - `pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64`
     - `PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig`
     - `Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
-- `deploy-worker.yml`: `success` (run `52559281492`, sha `e847cfa6`)
-- `golden-test.yml`: `success` (run `52558840763`, sha `6c6930a4`)
+- `deploy-worker.yml`: `skipped` (run `52573127093`, sha `25063afb`)
+- `golden-test.yml`: `success` (run `52573022359`, sha `db4d50a5`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52570400473`, sha `c8caffff`)
+- `update-live-context.yml`: `in_progress` (run `52573138128`, sha `25063afb`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
