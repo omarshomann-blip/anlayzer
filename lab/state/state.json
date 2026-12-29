@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 19,
+  "campaignGamesAnalyzed": 20,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -319,39 +319,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 19,
+    "total": 20,
     "chesscom": 4,
     "lichess": 4,
     "stockfish": 4,
-    "edgeCase": 7
+    "edgeCase": 8
   },
-  "totalGamesAllTime": 20,
+  "totalGamesAllTime": 21,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_184745823232",
-    "source": "chesscom",
-    "rating": 1572,
-    "whiteRating": 1595,
-    "blackRating": 1549,
-    "ratingBand": "intermediate",
-    "lengthBucket": "mid_40_100",
-    "stratum": "chesscom:intermediate:mid_40_100",
-    "timeControl": "blitz",
-    "category": "online_real",
-    "halfmoveClock": null,
-    "plies": 71,
-    "durationSec": 204.51,
-    "movesFingerprint": "06ee9e1774bd5d8ba087df4a",
+    "id": "edge_real_stalemate",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "real_stalemate",
+    "halfmoveClock": 0,
+    "plies": 1,
+    "durationSec": 2.38,
+    "movesFingerprint": "f06088de4393f9cb78cdd348",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 88.17,
-    "newDefectsCount": 1,
+    "oracleCaps": 8.55,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية (winLoss/cpLoss) في عدة مواضع."
+    "advisorySummary": "تناقض دلالي بين التصنيف النصي والبيانات الرقمية"
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -381,14 +381,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:19:20Z"
+      "lastCheckedUtc": "2026-12-29T21:19:32Z"
     },
     "groq": {
       "configured": true,
@@ -402,8 +401,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:19:27Z",
-  "lastUpdatedCairo": "2026-12-29 23:19:27 EET",
+  "lastUpdatedUtc": "2026-12-29T21:19:33Z",
+  "lastUpdatedCairo": "2026-12-29 23:19:33 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "high",
