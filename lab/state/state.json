@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 37,
+  "campaignGamesAnalyzed": 38,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -639,39 +639,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 37,
+    "total": 38,
     "chesscom": 8,
-    "lichess": 6,
+    "lichess": 7,
     "stockfish": 7,
     "edgeCase": 16
   },
-  "totalGamesAllTime": 38,
+  "totalGamesAllTime": 39,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_underpromotion_knight_check",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
+    "id": "li_29b906e9a120",
+    "source": "lichess",
+    "rating": 2064,
+    "whiteRating": 2628,
+    "blackRating": 1500,
+    "ratingBand": "advanced",
     "lengthBucket": "short_lt40",
-    "stratum": "edgeCase:edgeCase:short_lt40",
-    "timeControl": "synthetic",
-    "category": "underpromotion_knight_check",
-    "halfmoveClock": 0,
-    "plies": 2,
-    "durationSec": 2.21,
-    "movesFingerprint": "e7bdb87b6c41d41cedc6b354",
+    "stratum": "lichess:advanced:short_lt40",
+    "timeControl": "rapid",
+    "category": "online_real",
+    "halfmoveClock": null,
+    "plies": 16,
+    "durationSec": 1.93,
+    "movesFingerprint": "29b906e9a12021a3a85da1f9",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
     "oracleCaps": 100.0,
-    "newDefectsCount": 1,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تناقض دلالي في تصنيف النقلة الأولى (ply 1) بين المحلل وOracle."
+    "advisorySummary": "تم رصد تناقض دلالي في وصف النقلة الثانية (ply 2) حيث وُصفت بأنها 'إجبارية' بينما تشير البيانات الرقمية إلى أنها نقلة 'best' عادية."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -707,7 +707,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:24:23Z"
+      "lastCheckedUtc": "2026-12-29T22:24:30Z"
     },
     "groq": {
       "configured": true,
@@ -721,8 +721,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:24:24Z",
-  "lastUpdatedCairo": "2026-12-30 00:24:24 EET",
+  "lastUpdatedUtc": "2026-12-29T22:24:31Z",
+  "lastUpdatedCairo": "2026-12-30 00:24:31 EET",
   "lastDefectSource": "edgeCase",
   "recentDefectBands": [
     "sf_mid",
