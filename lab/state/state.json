@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 39,
+  "campaignGamesAnalyzed": 40,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -463,6 +463,43 @@
       ],
       "firstSeenUtc": "2026-12-29T22:24:24Z",
       "lastSeenUtc": "2026-12-29T22:24:24Z"
+    },
+    "epoch-002::analyzer_crash::numeric_or_sign::analyzer_exit_nonzero_1": {
+      "clusterKey": "epoch-002::analyzer_crash::numeric_or_sign::analyzer_exit_nonzero_1",
+      "epochId": "epoch-002",
+      "category": "analyzer_crash",
+      "direction": "numeric_or_sign",
+      "canonicalRule": "analyzer_exit_nonzero:1",
+      "severity": "blocker",
+      "totalHits": 1,
+      "distinctGames": [
+        "cc_190176720996"
+      ],
+      "strataSeen": [
+        "chesscom:advanced:short_lt40"
+      ],
+      "reproductionRate": 0.025,
+      "avgWinLossImpact": 0.0,
+      "_winLossImpactSum": 0.0,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "cc_190176720996",
+          "stratum": "chesscom:advanced:short_lt40",
+          "ply": null,
+          "san": null,
+          "actual": 1,
+          "expected": 0,
+          "analyzerDepth": null,
+          "oracleDepth": null,
+          "winLossImpact": 0.0
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T22:27:52Z",
+      "lastSeenUtc": "2026-12-29T22:27:52Z"
     }
   },
   "confirmedBuckets": {
@@ -639,42 +676,42 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 39,
-    "chesscom": 8,
+    "total": 40,
+    "chesscom": 9,
     "lichess": 7,
     "stockfish": 8,
     "edgeCase": 16
   },
-  "totalGamesAllTime": 40,
+  "totalGamesAllTime": 41,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_1000v1800_9379d03d1a",
-    "source": "stockfish",
-    "rating": 1400,
-    "whiteRating": 1000,
-    "blackRating": 1800,
-    "ratingBand": "sf_unequal",
-    "lengthBucket": "mid_40_100",
-    "stratum": "stockfish:sf_unequal:mid_40_100",
-    "timeControl": "local_engine",
-    "category": "sparring_1000v1800",
+    "id": "cc_190176720996",
+    "source": "chesscom",
+    "rating": 2082,
+    "whiteRating": 1406,
+    "blackRating": 2759,
+    "ratingBand": "advanced",
+    "lengthBucket": "short_lt40",
+    "stratum": "chesscom:advanced:short_lt40",
+    "timeControl": "rapid",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 81,
-    "durationSec": 151.71,
-    "movesFingerprint": "9379d03d1ab4ec25f37bf0ca",
+    "plies": null,
+    "durationSec": 1.62,
+    "movesFingerprint": "cae04f80df31813733d1fc0a",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.44,
-    "newDefectsCount": 0,
+    "oracleCaps": null,
+    "newDefectsCount": 1,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات حيث لا تتطابق القيم الرقمية (cpLoss) مع التوصيف النصي (reasonAr)."
+    "advisorySummary": "تم رصد عيب حرج (blocker) يمنع إتمام التحليل بسبب ملف PGN فارغ."
   },
   "openDefectsCount": {
-    "blocker": 0,
+    "blocker": 1,
     "significant": 12,
     "minor": 0
   },
@@ -701,16 +738,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:27:32Z"
+      "lastCheckedUtc": "2026-12-29T22:27:52Z"
     },
     "groq": {
       "configured": true,
@@ -724,12 +758,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:27:45Z",
-  "lastUpdatedCairo": "2026-12-30 00:27:45 EET",
-  "lastDefectSource": "edgeCase",
+  "lastUpdatedUtc": "2026-12-29T22:27:52Z",
+  "lastUpdatedCairo": "2026-12-30 00:27:52 EET",
+  "lastDefectSource": "chesscom",
   "recentDefectBands": [
-    "sf_mid",
     "high",
-    "edgeCase"
+    "edgeCase",
+    "advanced"
   ]
 }
