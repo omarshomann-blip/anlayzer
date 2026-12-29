@@ -5,16 +5,19 @@
   "hashes": [
     "bab07772478242d98e9b587e",
     "bccbd04a44f2e7a60d2a5771",
-    "2db4257428ed506b67ffbab6"
+    "2db4257428ed506b67ffbab6",
+    "6edc8127eb5dc8c30de5e0db"
   ],
   "gameIds": [
     "edge_en_passant_legal",
     "li_bccbd04a44f2",
-    "sf_1500v1500_2db4257428"
+    "sf_1500v1500_2db4257428",
+    "cc_191056036752"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
     "bccbd04a44f2e7a60d2a5771",
-    "2db4257428ed506b67ffbab6"
+    "2db4257428ed506b67ffbab6",
+    "6edc8127eb5dc8c30de5e0db"
   ]
 }
