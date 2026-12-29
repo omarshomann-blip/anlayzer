@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T17:26:06Z` | Cairo: `2026-12-29 19:26:06 EET`
-- HEAD: `04964d7 | chore(chesslab): pause manually (rev 800) [skip ci] | 2026-12-29T17:24:45Z`
+- Generated UTC: `2026-12-29T18:11:57Z` | Cairo: `2026-12-29 20:11:57 EET`
+- HEAD: `a377046 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-29T17:26:10Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `05752e020faeb57e` | state: `05752e020faeb57e` | labBundle: `05752e020faeb57e`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- a377046 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 04964d7 chore(chesslab): pause manually (rev 800) [skip ci] (2026-12-29)
 - 361e4a3 chore(control): pause [skip ci] (2026-12-29)
 - 12b1f5c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 133b5ad chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
-- 44ff3a0 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -44,11 +44,11 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52573087358`, sha `25063afb`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `success` (run `52574269809`, sha `361e4a30`)
+- `chesslab-loop.yml`: `success` (run `52582682899`, sha `a3770462`)
 - `deploy-worker.yml`: `success` (run `52573518703`, sha `133b5adf`)
 - `golden-test.yml`: `success` (run `52573022359`, sha `db4d50a5`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52574358158`, sha `04964d7b`)
+- `update-live-context.yml`: `in_progress` (run `52582729842`, sha `a3770462`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
