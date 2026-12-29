@@ -82,6 +82,8 @@ def _worker_callbacks(source: str) -> Set[str]:
 
 def check_diff_against_base(base_ref: str = "origin/main", branch_name: str = "") -> Tuple[bool, List[str]]:
     errors: List[str] = []
+    if base_ref == "origin/main":
+        _run(["git", "fetch", "--no-tags", "origin", "main"], timeout=30)
     # Check whether base_ref exists locally
     if _run(["git", "rev-parse", "--verify", base_ref], timeout=10).returncode != 0:
         return True, []
@@ -91,6 +93,20 @@ def check_diff_against_base(base_ref: str = "origin/main", branch_name: str = ""
         return False, [f"git diff failed against {base_ref}: {diff_res.stderr.strip()[:200]}"]
     changed = [ln.strip() for ln in diff_res.stdout.splitlines() if ln.strip()]
     eff_branch = branch_name or os.environ.get("GITHUB_HEAD_REF", "") or _run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+    pr_labels = {lbl.strip().lower() for lbl in os.environ.get("PR_LABELS", "").split(",") if lbl.strip()}
+    allow_test_removal = "allow-test-removal" in pr_labels
+
+    # Block deleting or renaming any existing regression test in origin/main unless labeled
+    status_res = _run(["git", "diff", "--name-status", f"{base_ref}...HEAD"], timeout=20)
+    if status_res.returncode == 0 and not allow_test_removal:
+        for line in status_res.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            code = parts[0].strip()
+            old_path = parts[1].strip()
+            if old_path.startswith("tests/regressions/reg_") and (code.startswith("D") or code.startswith("R")):
+                errors.append(f"REGRESSION_TEST_REMOVED_OR_RENAMED: {code} {old_path} (add PR label 'allow-test-removal' to override)")
 
     for rel in changed:
         if rel == "lab/state/CURRENT_RELEASE_BRIEF.md":
@@ -138,8 +154,23 @@ def check_diff_against_base(base_ref: str = "origin/main", branch_name: str = ""
 
 def run_ci_gates() -> Tuple[bool, List[str]]:
     failures: List[str] = []
+    # 0. repo_hygiene.py
+    hyg = _run([sys.executable, "scripts/repo_hygiene.py"])
+    if hyg.returncode != 0:
+        failures.append(f"repo_hygiene.py failed: {(hyg.stderr or hyg.stdout).strip()[:300]}")
+
     # 1. py_compile
-    py_files = [str(p.relative_to(REPO_ROOT)) for p in sorted(REPO_ROOT.rglob("*.py")) if ".git" not in p.parts and "node_modules" not in p.parts and (str(p.relative_to(REPO_ROOT)).startswith("scripts/") or str(p.relative_to(REPO_ROOT)).startswith("lab/"))]
+    py_files = [
+        str(p.relative_to(REPO_ROOT))
+        for p in sorted(REPO_ROOT.rglob("*.py"))
+        if ".git" not in p.parts
+        and "node_modules" not in p.parts
+        and (
+            str(p.relative_to(REPO_ROOT)).startswith("scripts/")
+            or str(p.relative_to(REPO_ROOT)).startswith("lab/")
+            or str(p.relative_to(REPO_ROOT)).startswith("tests/regressions/")
+        )
+    ]
     p = _run([sys.executable, "-m", "py_compile", *py_files])
     if p.returncode != 0:
         failures.append(f"py_compile failed: {(p.stderr or p.stdout).strip()[:300]}")
