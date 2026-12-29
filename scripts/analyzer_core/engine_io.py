@@ -12,6 +12,7 @@ import os
 import platform
 import shutil
 import statistics
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -971,6 +972,85 @@ def build_engine_position(
     }
 
 
+def _extract_engine_crash_info(
+    engine: Optional[Any],
+    exc: Optional[BaseException] = None,
+) -> Tuple[Optional[int], str]:
+    returncode: Optional[int] = None
+    stderr_text = ""
+    if engine is not None:
+        proto = getattr(engine, "protocol", None)
+        for obj in (
+            getattr(proto, "transport", None) if proto is not None else None,
+            getattr(engine, "transport", None),
+            getattr(proto, "process", None) if proto is not None else None,
+            getattr(engine, "process", None),
+        ):
+            if obj is None:
+                continue
+            if returncode is None:
+                rc = getattr(obj, "returncode", None)
+                if callable(getattr(obj, "get_returncode", None)):
+                    try:
+                        rc = obj.get_returncode()
+                    except Exception:
+                        pass
+                if rc is not None:
+                    try:
+                        returncode = int(rc)
+                    except (TypeError, ValueError):
+                        pass
+            if not stderr_text:
+                se = getattr(obj, "stderr", None)
+                if se is not None and callable(getattr(se, "read", None)):
+                    try:
+                        raw = se.read()
+                        if isinstance(raw, bytes):
+                            stderr_text = raw.decode("utf-8", errors="replace").strip()
+                        elif isinstance(raw, str):
+                            stderr_text = raw.strip()
+                    except Exception:
+                        pass
+    if returncode is None and exc is not None:
+        msg = str(exc)
+        marker = "exit code:"
+        if marker in msg:
+            tail = msg.split(marker, 1)[1].split(")", 1)[0].strip()
+            try:
+                returncode = int(tail)
+            except ValueError:
+                pass
+    if len(stderr_text) > 1000:
+        stderr_text = stderr_text[-1000:]
+    return returncode, stderr_text
+
+
+def _log_engine_crash(
+    *,
+    stage: str,
+    game_id: str,
+    ply: Optional[int],
+    fen: str,
+    last_move: Optional[str],
+    stockfish_path: Optional[str],
+    threads: Optional[int],
+    hash_mb: Optional[int],
+    engine: Optional[Any],
+    exc: BaseException,
+    will_retry: bool,
+) -> None:
+    returncode, stderr_text = _extract_engine_crash_info(engine, exc)
+    print(
+        f"[ENGINE_CRASH] stage={stage} will_retry={will_retry} "
+        f"game_id={game_id} ply={ply} last_move={last_move or 'none'} "
+        f"stockfish_path={stockfish_path or 'unknown'} Threads={threads} Hash={hash_mb} "
+        f"returncode={returncode} error={type(exc).__name__}: {exc} "
+        f"fen={fen} stderr={stderr_text or 'empty'}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
 def _safe_quit_engine(engine: Optional[chess.engine.SimpleEngine]) -> None:
     if engine is None:
         return
@@ -978,6 +1058,41 @@ def _safe_quit_engine(engine: Optional[chess.engine.SimpleEngine]) -> None:
         engine.quit()
     except Exception:
         pass
+    try:
+        close_fn = getattr(engine, "close", None)
+        if callable(close_fn):
+            close_fn()
+    except Exception:
+        pass
+    proto = getattr(engine, "protocol", None)
+    for obj in (
+        getattr(proto, "transport", None) if proto is not None else None,
+        getattr(engine, "transport", None),
+        getattr(proto, "process", None) if proto is not None else None,
+        getattr(engine, "process", None),
+    ):
+        if obj is None:
+            continue
+        try:
+            rc = getattr(obj, "returncode", None)
+            if callable(getattr(obj, "get_returncode", None)):
+                rc = obj.get_returncode()
+            if rc is not None:
+                continue
+        except Exception:
+            pass
+        try:
+            term_fn = getattr(obj, "terminate", None)
+            if callable(term_fn):
+                term_fn()
+        except Exception:
+            pass
+        try:
+            kill_fn = getattr(obj, "kill", None)
+            if callable(kill_fn):
+                kill_fn()
+        except Exception:
+            pass
 
 
 def _make_safe_local_terminal(
@@ -1045,13 +1160,24 @@ def _make_safe_local_terminal(
     }
 
 
-def _spawn_recovery_engine(sf_path: Optional[str] = None) -> chess.engine.SimpleEngine:
+def _spawn_recovery_engine(
+    sf_path: Optional[str] = None,
+    threads: int = 1,
+    hash_mb: int = 64,
+) -> chess.engine.SimpleEngine:
     binary = sf_path or find_stockfish()
     rec = chess.engine.SimpleEngine.popen_uci(binary)
     try:
-        rec.configure({"Threads": 1, "Hash": 64})
+        rec.configure({"Threads": max(1, int(threads)), "Hash": max(16, int(hash_mb))})
+        proto = getattr(rec, "protocol", None)
+        if proto is not None and callable(getattr(proto, "send_line", None)):
+            proto.send_line("ucinewgame")
+        ping_fn = getattr(rec, "ping", None)
+        if callable(ping_fn):
+            ping_fn()
     except Exception:
-        pass
+        _safe_quit_engine(rec)
+        raise
     return rec
 
 
@@ -1075,6 +1201,10 @@ def analyse_position(
     deterministic_nodes_only: bool = False,
     count_as_probe: bool = False,
     probe_tag: str = "other",
+    game_id: str = "unknown",
+    last_move_uci: Optional[str] = None,
+    threads_used: int = 1,
+    hash_mb_used: int = 128,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
     played_uci = played_mv.uci() if played_mv is not None else None
     # Hard safety guard BEFORE touching Stockfish: invalid board, game over, threefold repetition, or zero legal moves -> local-terminal
@@ -1139,9 +1269,23 @@ def analyse_position(
         )
     except (chess.engine.EngineTerminatedError, OSError) as exc:
         last_engine_error = f"{type(exc).__name__}: {exc}"
+        _log_engine_crash(
+            stage="analyse_position",
+            game_id=game_id,
+            ply=index,
+            fen=board.fen(),
+            last_move=last_move_uci or played_uci,
+            stockfish_path=stockfish_path,
+            threads=threads_used,
+            hash_mb=hash_mb_used,
+            engine=engine,
+            exc=exc,
+            will_retry=True,
+        )
+        _safe_quit_engine(engine)
         rec_engine: Optional[chess.engine.SimpleEngine] = None
         try:
-            rec_engine = _spawn_recovery_engine(stockfish_path)
+            rec_engine = _spawn_recovery_engine(stockfish_path, threads=1, hash_mb=64)
             recovered_single_thread = True
             _record_call()
             infos = rec_engine.analyse(
@@ -1152,6 +1296,19 @@ def analyse_position(
             last_engine_error = None
         except Exception as retry_exc:
             last_engine_error = f"{type(retry_exc).__name__}: {retry_exc}"
+            _log_engine_crash(
+                stage="analyse_position_retry",
+                game_id=game_id,
+                ply=index,
+                fen=board.fen(),
+                last_move=last_move_uci or played_uci,
+                stockfish_path=stockfish_path,
+                threads=1,
+                hash_mb=64,
+                engine=rec_engine,
+                exc=retry_exc,
+                will_retry=False,
+            )
             infos = None
         finally:
             _safe_quit_engine(rec_engine)
@@ -1262,7 +1419,7 @@ def evaluate_played_root_move(
     deterministic_nodes_only: bool = False,
     probe_tag: str = "mpv",
 ) -> Optional[Tuple[Optional[int], Optional[int], List[str]]]:
-    if board.is_game_over() or played_mv not in board.legal_moves:
+    if not board.is_valid() or board.is_game_over() or board.legal_moves.count() == 0 or played_mv not in board.legal_moves:
         return None
     try:
         if nodes_limit is not None and nodes_limit > 0:
@@ -1300,6 +1457,21 @@ def evaluate_played_root_move(
         mate_w = score_dict.get("mate")
         pv_moves = [m.uci() for m in (info.get("pv") or [])[:6]]
         return cp_equiv, mate_w, pv_moves
+    except (chess.engine.EngineTerminatedError, OSError) as exc:
+        _log_engine_crash(
+            stage="evaluate_played_root_move",
+            game_id="unknown",
+            ply=None,
+            fen=board.fen(),
+            last_move=played_mv.uci(),
+            stockfish_path=None,
+            threads=None,
+            hash_mb=None,
+            engine=engine,
+            exc=exc,
+            will_retry=False,
+        )
+        return None
     except Exception:
         return None
 
@@ -1411,7 +1583,7 @@ def evaluate_threat_on_board(
     deterministic_nodes_only: bool = False,
     probe_tag: str = "sac",
 ) -> Optional[Tuple[Optional[str], List[str], Optional[int]]]:
-    if board_after.is_game_over():
+    if not board_after.is_valid() or board_after.is_game_over() or board_after.legal_moves.count() == 0:
         return None
     try:
         if nodes_limit is not None and nodes_limit > 0:
@@ -1445,6 +1617,21 @@ def evaluate_threat_on_board(
         threat_uci = pv_moves[0] if pv_moves else None
         cp_equiv = score_dict_to_cp_equiv(score_to_white_dict(pov)) if pov is not None else None
         return threat_uci, pv_moves, cp_equiv
+    except (chess.engine.EngineTerminatedError, OSError) as exc:
+        _log_engine_crash(
+            stage="evaluate_threat_on_board",
+            game_id="unknown",
+            ply=None,
+            fen=board_after.fen(),
+            last_move=None,
+            stockfish_path=None,
+            threads=None,
+            hash_mb=None,
+            engine=engine,
+            exc=exc,
+            will_retry=False,
+        )
+        return None
     except Exception:
         return None
 
