@@ -20,7 +20,8 @@
     "b6e82fdf3d45ba10dbaa01ca",
     "e2b6392439b2daa53e19ed5b",
     "178bea7ba4e1b5474bec9095",
-    "4db8cf5c227edd722b0a2539"
+    "4db8cf5c227edd722b0a2539",
+    "06ee9e1774bd5d8ba087df4a"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -40,7 +41,8 @@
     "li_b6e82fdf3d45",
     "edge_threefold_repetition",
     "edge_tactical_pin",
-    "edge_passed_pawn_opposition"
+    "edge_passed_pawn_opposition",
+    "cc_184745823232"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -60,6 +62,7 @@
     "b6e82fdf3d45ba10dbaa01ca",
     "e2b6392439b2daa53e19ed5b",
     "178bea7ba4e1b5474bec9095",
-    "4db8cf5c227edd722b0a2539"
+    "4db8cf5c227edd722b0a2539",
+    "06ee9e1774bd5d8ba087df4a"
   ]
 }
