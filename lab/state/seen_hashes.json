@@ -42,7 +42,8 @@
     "e7bdb87b6c41d41cedc6b354",
     "29b906e9a12021a3a85da1f9",
     "9379d03d1ab4ec25f37bf0ca",
-    "cae04f80df31813733d1fc0a"
+    "cae04f80df31813733d1fc0a",
+    "bf44e384540aabe5ce219d15"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -84,7 +85,8 @@
     "edge_underpromotion_knight_check",
     "li_29b906e9a120",
     "sf_1000v1800_9379d03d1a",
-    "cc_190176720996"
+    "cc_190176720996",
+    "sf_1900v1900_bf44e38454"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -126,6 +128,7 @@
     "e7bdb87b6c41d41cedc6b354",
     "29b906e9a12021a3a85da1f9",
     "9379d03d1ab4ec25f37bf0ca",
-    "cae04f80df31813733d1fc0a"
+    "cae04f80df31813733d1fc0a",
+    "bf44e384540aabe5ce219d15"
   ]
 }
