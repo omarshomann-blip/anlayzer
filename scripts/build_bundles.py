@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Deterministic auto bundle builder for ChessLab v7.0.
+"""Deterministic auto bundle builder for ChessLab v8.0.
 
 Generates byte-for-byte synchronized TypeScript bundles directly from disk:
-1. `src/review/backendBundle.ts` (7 required backend files per AGENTS.md)
+1. `src/review/backendBundle.ts` (7 required backend files per AGENTS.md + `ANALYZER_CORE_FILES`)
 2. `src/components/lab/workflowTemplates.ts`
-3. `src/components/lab/labBundle.ts` (with `createIfMissingOnly: true` strictly on state/data files: `lab/state/*`, `tuned_params.json`, `lab/data/holdout/*`)
+3. `src/components/lab/labBundle.ts` (with `createIfMissingOnly: true` strictly on state/data/archive files: `lab/state/*`, `lab/archive/*`, `tuned_params.json`, `lab/data/holdout/*`)
 
-Prints the new `SCRIPT_REV`, `LAB_BUNDLE_HASH`, and `analyzerHash`. Zero `|| true`, zero AI calls.
+Prints the new `SCRIPT_REV`, `LAB_BUNDLE_HASH`, and `ANALYZER_HASH`. Zero `|| true`, zero AI calls.
 """
 
 from __future__ import annotations
@@ -19,8 +19,19 @@ from typing import List, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+ANALYZER_CORE_PATHS: List[str] = [
+    "scripts/analyzer_core/__init__.py",
+    "scripts/analyzer_core/engine_io.py",
+    "scripts/analyzer_core/scoring.py",
+    "scripts/analyzer_core/mate_rules.py",
+    "scripts/analyzer_core/tactics_meta.py",
+    "scripts/analyzer_core/classifier.py",
+    "scripts/analyzer_core/reporting.py",
+]
+
 ANALYZER_WATCH_PATHS = [
     "scripts/analyze_pgn.py",
+    *ANALYZER_CORE_PATHS,
     "scripts/review_config.json",
     "src/review/reviewPipeline.ts",
     "src/review/classifier.ts",
@@ -60,12 +71,16 @@ LAB_PATHS: List[Tuple[str, bool]] = [
     ("lab/tuner/optimizer.py", False),
     ("lab/tuner/run_daily.py", False),
     ("scripts/analyze_pgn.py", False),
+    *[(p, False) for p in ANALYZER_CORE_PATHS],
     ("scripts/review_config.json", False),
     ("scripts/golden_test.py", False),
     ("scripts/benchmark_runner.py", False),
     ("scripts/canary_suite.py", False),
     ("scripts/notify_telegram.py", False),
     ("scripts/build_bundles.py", False),
+    ("scripts/update_live_context.py", False),
+    ("scripts/pr_guard.py", False),
+    ("AGENTS.md", False),
     ("src/review/math.ts", False),
     ("src/review/classifier.ts", False),
     ("cloudflare/worker.js", False),
@@ -76,6 +91,8 @@ LAB_PATHS: List[Tuple[str, bool]] = [
     (".github/workflows/ai-watchdog.yml", False),
     (".github/workflows/auto-tuner.yml", False),
     (".github/workflows/build-bundles.yml", False),
+    (".github/workflows/update-live-context.yml", False),
+    (".github/workflows/pr-guard.yml", False),
 ]
 
 
@@ -93,7 +110,7 @@ def _read(rel: str) -> str:
 def compute_analyzer_hash() -> str:
     h = hashlib.sha256()
     for rel in sorted(str(p).strip() for p in ANALYZER_WATCH_PATHS if str(p).strip()):
-        if rel.startswith("lab/state/"):
+        if rel.startswith("lab/state/") or rel.startswith("lab/archive/"):
             continue
         p = REPO_ROOT / rel
         h.update(f"PATH:{rel}\n".encode("utf-8"))
@@ -135,6 +152,11 @@ def build_backend_bundle() -> Tuple[int, str]:
     for const_name, content in files.items():
         out_lines.append(f"export const {const_name} = {_js_str(content)};")
         out_lines.append("")
+    out_lines.append("export const ANALYZER_CORE_FILES: ReadonlyArray<{ path: string; content: string }> = [")
+    for rel in ANALYZER_CORE_PATHS:
+        out_lines.append(f"  {{ path: {_js_str(rel)}, content: {_js_str(_read(rel))} }},")
+    out_lines.append("];")
+    out_lines.append("")
     target = REPO_ROOT / "src/review/backendBundle.ts"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(out_lines), encoding="utf-8")
@@ -145,6 +167,7 @@ def build_workflow_templates() -> None:
     protected = (
         "lab/config.json\n"
         "lab/prompts/constitution.md\n"
+        "lab/archive/**\n"
         "lab/core/storage.py\n"
         "lab/core/oracle_verifier.py\n"
         "lab/core/prompt_builder.py\n"
@@ -167,6 +190,8 @@ def build_workflow_templates() -> None:
         f"export const CHECK_KEYS_YML_V6 = {_js_str(_read('.github/workflows/check-keys.yml'))};",
         f"export const AUTO_TUNER_YML_V7 = {_js_str(_read('.github/workflows/auto-tuner.yml'))};",
         f"export const BUILD_BUNDLES_YML_V7 = {_js_str(_read('.github/workflows/build-bundles.yml'))};",
+        f"export const UPDATE_LIVE_CONTEXT_YML_V8 = {_js_str(_read('.github/workflows/update-live-context.yml'))};",
+        f"export const PR_GUARD_YML_V8 = {_js_str(_read('.github/workflows/pr-guard.yml'))};",
         "",
     ]
     target = REPO_ROOT / "src/components/lab/workflowTemplates.ts"
@@ -208,6 +233,7 @@ def build_lab_bundle() -> Tuple[int, str]:
         '    ["الحالة الحية", "فحص المفاتيح"],',
         '    ["اصنع برومبت الآن", "الأخطاء الحالية"],',
         '    ["تشغيل المُحسّن", "حالة المُحسّن"],',
+        '    ["ملخص التحديث", "تحديث كبير الآن"],',
         "  ],",
         "  resize_keyboard: true,",
         "  is_persistent: true,",
