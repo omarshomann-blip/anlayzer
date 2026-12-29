@@ -223,14 +223,34 @@ def format_game_rating_summary(game_meta: Optional[Dict[str, Any]], ev: Optional
     return " | ".join(parts)
 
 
+def _lab_version_label(config: Optional[Dict[str, Any]] = None) -> str:
+    """Return dynamic ChessLab version label (e.g. 'v7.0') read from config / lab/config.json."""
+    ver = ""
+    if isinstance(config, dict):
+        ver = str(config.get("schemaVersion") or "").strip()
+    if not ver:
+        cfg_path = Path(__file__).resolve().parents[1] / "config.json"
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+                ver = str(loaded.get("schemaVersion") or "").strip()
+            except Exception:
+                ver = ""
+    if not ver:
+        ver = "7.0"
+    return ver if ver.startswith("v") else f"v{ver}"
+
+
 def _pick_python_governing_branch(
     func_node: ast.AST,
     target_rule_code: Optional[str],
     actual_cls: Optional[str],
     expected_cls: Optional[str],
+    extra_tokens: Optional[List[str]] = None,
 ) -> Optional[ast.If]:
-    """Find the narrowest `if` AST node matching ruleCode or returning actual/expected class."""
-    tokens = [t.strip().lower() for t in (target_rule_code, actual_cls, expected_cls) if t and str(t).strip()]
+    """Find the narrowest `if` AST node matching ruleCode, mate tokens, or actual/expected class."""
+    extras = [str(x).strip().lower() for x in (extra_tokens or []) if x and str(x).strip()]
+    tokens = [t.strip().lower() for t in (target_rule_code, actual_cls, expected_cls) if t and str(t).strip()] + extras
     if not tokens:
         return None
     best_node: Optional[ast.If] = None
@@ -242,13 +262,16 @@ def _pick_python_governing_branch(
         start_l = node.lineno
         end_l = getattr(node, "end_lineno", start_l)
         span = end_l - start_l + 1
-        if span > 65:
+        if span > 120:
             continue
         seg = ast.unparse(node) if hasattr(ast, "unparse") else ""
         low = seg.lower()
         score = 0
         if target_rule_code and str(target_rule_code).lower() in low:
             score += 10
+        for ext in extras:
+            if ext in low:
+                score += 6
         if actual_cls and (f'"{actual_cls.lower()}"' in low or f"'{actual_cls.lower()}'" in low):
             score += 3
         if expected_cls and (f'"{expected_cls.lower()}"' in low or f"'{expected_cls.lower()}'" in low):
@@ -265,10 +288,11 @@ def _extract_python_ast_snippet(
     lines: List[str],
     source: str,
     symbol_hint: str,
-    max_lines: int = 80,
+    max_lines: int = 120,
     target_rule_code: Optional[str] = None,
     actual_cls: Optional[str] = None,
     expected_cls: Optional[str] = None,
+    extra_tokens: Optional[List[str]] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
     """Extract real Python governing conditional branch or concise function body via AST."""
     hint_clean = (symbol_hint or "").strip()
@@ -309,42 +333,44 @@ def _extract_python_ast_snippet(
     s_line = target_node.lineno  # 1-indexed
     e_line = getattr(target_node, "end_lineno", s_line)
 
-    # Prefer the governing conditional branch inside long functions (never dump 200+ middle lines)
+    # Prefer the governing conditional branch inside long functions without dropping its body
     if (e_line - s_line + 1) > max_lines:
-        branch = _pick_python_governing_branch(target_node, target_rule_code, actual_cls, expected_cls)
+        branch = _pick_python_governing_branch(
+            target_node, target_rule_code, actual_cls, expected_cls, extra_tokens=extra_tokens
+        )
         if branch is not None:
-            b_start = max(s_line, branch.lineno - 2)
-            b_end = min(e_line, getattr(branch, "end_lineno", branch.lineno) + 2)
+            b_start = max(s_line, branch.lineno - 3)
+            b_end = min(e_line, getattr(branch, "end_lineno", branch.lineno) + 3)
             rows: List[str] = [f"{s_line}: {lines[s_line - 1]}"]
             if b_start > s_line + 1:
-                rows.append(f"... (الفرع الحاكم داخل `{getattr(target_node, 'name', func_name)}` فقط: أسطر {b_start}–{b_end}) ...")
+                rows.append(f"... (الفرع الحاكم داخل `{getattr(target_node, 'name', func_name)}` أسطر {b_start}–{b_end}) ...")
             rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(b_start, b_end + 1))
             return rel_path, b_start, b_end, "\n".join(rows)
 
-        body = getattr(target_node, "body", [])
-        body_start = body[0].lineno if body else s_line
-        if (
-            body
-            and isinstance(body[0], ast.Expr)
-            and isinstance(getattr(body[0], "value", None), ast.Constant)
-            and isinstance(body[0].value.value, str)
-            and len(body) > 1
-        ):
-            body_start = body[1].lineno
-        head_end = min(e_line, body_start + 14)
-        tail_len = max(20, max_lines - (head_end - s_line + 1) - 1)
-        tail_start = max(head_end + 1, e_line - tail_len + 1)
-        selected_nums: List[Tuple[Optional[int], str]] = [
-            (ln, lines[ln - 1]) for ln in range(s_line, head_end + 1)
-        ]
-        if tail_start > head_end + 1:
-            selected_nums.append((None, f"... ({tail_start - head_end - 1} أسطر وسيطة داخل `{getattr(target_node, 'name', func_name)}` محذوفة للاختصار) ..."))
-        for ln in range(tail_start, e_line + 1):
-            selected_nums.append((ln, lines[ln - 1]))
-        numbered = "\n".join(
-            f"{ln}: {txt}" if ln is not None else txt for ln, txt in selected_nums
-        )
-        return rel_path, s_line, e_line, numbered
+        # Fallback: locate the first matching keyword line inside the function and center around it
+        search_toks = [t.strip().lower() for t in (extra_tokens or []) if t and str(t).strip()]
+        if target_rule_code:
+            search_toks.insert(0, str(target_rule_code).lower())
+        match_line: Optional[int] = None
+        for ln in range(s_line, e_line + 1):
+            low_l = lines[ln - 1].lower()
+            if any(tok in low_l for tok in search_toks):
+                match_line = ln
+                break
+        if match_line is not None:
+            half = max(20, max_lines // 2)
+            w_start = max(s_line, match_line - half)
+            w_end = min(e_line, match_line + half)
+            rows = [f"{s_line}: {lines[s_line - 1]}"] if w_start > s_line else []
+            if w_start > s_line + 1:
+                rows.append(f"... (نافذة مركّزة حول السطر {match_line} داخل `{getattr(target_node, 'name', func_name)}`) ...")
+            rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(w_start, w_end + 1))
+            return rel_path, w_start, w_end, "\n".join(rows)
+
+        # Final bounded slice from start of function (keeps contiguous logic intact)
+        w_end = min(e_line, s_line + max_lines - 1)
+        numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(s_line, w_end + 1))
+        return rel_path, s_line, w_end, numbered
 
     numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(s_line, e_line + 1))
     return rel_path, s_line, e_line, numbered
@@ -357,11 +383,15 @@ def _find_ts_enclosing_branch(
     target_rule_code: Optional[str],
     actual_cls: Optional[str],
     expected_cls: Optional[str],
+    extra_tokens: Optional[List[str]] = None,
 ) -> Optional[Tuple[int, int]]:
     """Find the narrowest brace-matched `if (...) { ... }` block matching ruleCode or actual/expected class."""
     candidates: List[Tuple[str, int]] = []
     if target_rule_code:
         candidates.append((str(target_rule_code).lower(), 10))
+    for ext in (extra_tokens or []):
+        if ext and str(ext).strip():
+            candidates.append((str(ext).strip().lower(), 6))
     if actual_cls:
         candidates.append((f'"{actual_cls.lower()}"', 3))
         candidates.append((f"'{actual_cls.lower()}'", 3))
@@ -417,10 +447,11 @@ def _extract_ts_brace_snippet(
     rel_path: str,
     lines: List[str],
     symbol_hint: str,
-    max_lines: int = 80,
+    max_lines: int = 120,
     target_rule_code: Optional[str] = None,
     actual_cls: Optional[str] = None,
     expected_cls: Optional[str] = None,
+    extra_tokens: Optional[List[str]] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
     """Extract real TypeScript governing conditional branch or brace-balanced function body."""
     hint = (symbol_hint or "").strip()
@@ -453,23 +484,20 @@ def _extract_ts_brace_snippet(
     s_line = hit_idx + 1
     e_line = end_idx + 1
     if (e_line - s_line + 1) > max_lines:
-        branch = _find_ts_enclosing_branch(lines, hit_idx, end_idx, target_rule_code, actual_cls, expected_cls)
+        branch = _find_ts_enclosing_branch(
+            lines, hit_idx, end_idx, target_rule_code, actual_cls, expected_cls, extra_tokens=extra_tokens
+        )
         if branch is not None:
             b_s, b_e = branch[0] + 1, branch[1] + 1
             rows: List[str] = [f"{s_line}: {lines[s_line - 1]}"]
             if b_s > s_line + 1:
-                rows.append(f"... (الفرع الحاكم داخل `{hint}` فقط: أسطر {b_s}–{b_e}) ...")
+                rows.append(f"... (الفرع الحاكم داخل `{hint}` أسطر {b_s}–{b_e}) ...")
             rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(b_s, b_e + 1))
             return rel_path, b_s, b_e, "\n".join(rows)
 
-        head_end = min(e_line, s_line + 16)
-        tail_len = max(20, max_lines - (head_end - s_line + 1) - 1)
-        tail_start = max(head_end + 1, e_line - tail_len + 1)
-        rows = [f"{ln}: {lines[ln - 1]}" for ln in range(s_line, head_end + 1)]
-        if tail_start > head_end + 1:
-            rows.append(f"... ({tail_start - head_end - 1} أسطر وسيطة محذوفة للاختصار) ...")
-        rows.extend(f"{ln}: {lines[ln - 1]}" for ln in range(tail_start, e_line + 1))
-        return rel_path, s_line, e_line, "\n".join(rows)
+        w_end = min(e_line, s_line + max_lines - 1)
+        numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(s_line, w_end + 1))
+        return rel_path, s_line, w_end, numbered
 
     numbered = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(s_line, e_line + 1))
     return rel_path, s_line, e_line, numbered
@@ -484,6 +512,7 @@ def _extract_code_snippet(
     target_rule_code: Optional[str] = None,
     actual_cls: Optional[str] = None,
     expected_cls: Optional[str] = None,
+    extra_tokens: Optional[List[str]] = None,
 ) -> Optional[Tuple[str, int, int, str]]:
     """Safely extract real governing branch or function body snippet with line numbers."""
     if not rel_path or rel_path.startswith("/") or ".." in rel_path:
@@ -513,6 +542,7 @@ def _extract_code_snippet(
             target_rule_code=target_rule_code,
             actual_cls=actual_cls,
             expected_cls=expected_cls,
+            extra_tokens=extra_tokens,
         )
         if ast_snip is not None:
             return ast_snip
@@ -524,6 +554,7 @@ def _extract_code_snippet(
             target_rule_code=target_rule_code,
             actual_cls=actual_cls,
             expected_cls=expected_cls,
+            extra_tokens=extra_tokens,
         )
         if ts_snip is not None:
             return ts_snip
@@ -659,7 +690,7 @@ def _build_synced_hypothesis(defect: Dict[str, Any]) -> str:
 
 
 def _pick_snippets_for_defects(selected_defects: List[Dict[str, Any]], repo_root: Path = REPO_ROOT) -> List[Tuple[str, int, int, str]]:
-    wanted_items: List[Tuple[str, Optional[str], Optional[str], Optional[str]]] = []
+    wanted_items: List[Tuple[str, Optional[str], Optional[str], Optional[str], List[str]]] = []
     for d in selected_defects:
         fp = str(d.get("fingerprint") or "").lower()
         cat = str(d.get("category") or "").lower()
@@ -670,6 +701,15 @@ def _pick_snippets_for_defects(selected_defects: List[Dict[str, Any]], repo_root
         rc = _first_non_none(ev.get("ruleCode"), ev.get("classificationRuleCode"))
         act = _first_non_none(ev.get("actual"), ev.get("classification"))
         exp = ev.get("expected")
+        extra_tokens: List[str] = []
+        a_me = str(_first_non_none(ev.get("analyzerMateEvent"), ev.get("mateEvent")) or "").strip()
+        o_me = str(ev.get("oracleMateEvent") or "").strip()
+        if a_me:
+            extra_tokens.append(a_me)
+        if o_me:
+            extra_tokens.append(o_me)
+        if "mate" in fp or "mate" in cat or a_me or o_me:
+            extra_tokens.extend(["mate_events", "slower_mate", "delayed_mate", "allowed_mate"])
         if div_type == "best_move_penalized" or "best_move_penalized" in fp:
             key = "best_penalized"
         elif san and best_san and san == best_san and str(exp or "").lower() in ("blunder", "mistake", "inaccuracy"):
@@ -690,11 +730,11 @@ def _pick_snippets_for_defects(selected_defects: List[Dict[str, Any]], repo_root
             key = "zero_loss"
         else:
             key = "default"
-        wanted_items.append((key, str(rc) if rc else None, str(act) if act else None, str(exp) if exp else None))
+        wanted_items.append((key, str(rc) if rc else None, str(act) if act else None, str(exp) if exp else None, extra_tokens))
 
     out: List[Tuple[str, int, int, str]] = []
     seen_targets = set()
-    for key, rc, act, exp in wanted_items[:6]:
+    for key, rc, act, exp, extra_toks in wanted_items[:6]:
         for rel_path, hint in _CODE_SEARCH_TARGETS.get(key, []):
             tk = (rel_path, hint, rc, act, exp)
             if tk in seen_targets or (rel_path, hint) in {(x[0], x[1]) for x in out}:
@@ -707,6 +747,7 @@ def _pick_snippets_for_defects(selected_defects: List[Dict[str, Any]], repo_root
                 target_rule_code=rc,
                 actual_cls=act,
                 expected_cls=exp,
+                extra_tokens=extra_toks,
             )
             if snip:
                 out.append(snip)
@@ -748,8 +789,9 @@ def _generate_advisory_ai_block(
             "gameId": ev.get("gameId"),
         })
 
+    ver_label = _lab_version_label(config)
     prompt = (
-        "أنت مستشار تشخيص قراءة فقط لمختبر شطرنج ChessLab v6.0 (يُمنع اقتراح تعديل تلقائي أو اختراع أي رقم غير موجود أدناه).\n"
+        f"أنت مستشار تشخيص قراءة فقط لمختبر شطرنج ChessLab {ver_label} (يُمنع اقتراح تعديل تلقائي أو اختراع أي رقم غير موجود أدناه).\n"
         "ملاحظة هامة: معادلات CAPS موجودة في `scripts/analyze_pgn.py` وليس في `lab/core/oracle_verifier.py`.\n"
         "قدّم قسمين مختصرين بالعربية الواضحة (كاملَين غير مبتورَين):\n"
         "1) **محاكمة المرجع (Oracle Trial):** هل العيب سببه `scripts/analyze_pgn.py` أم `lab/core/oracle_verifier.py` أم عمق البحث؟ استند حرفياً للأرقام المرفقة.\n"
@@ -1018,14 +1060,16 @@ def evaluate_escalation(
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
     """Check whether escalation rules trigger prompt generation now.
 
-    - ALWAYS includes every open `blocker` (even `sent_in_prompt`) at the top of emitted prompts.
-    - Counts `significant >= 5` ONLY on new games analyzed under the current `analyzer_hash`.
-    - Never allows incomplete `classification_mismatch` (missing `san`/numbers) to trigger escalation.
+    Strict escalation policy:
+    - NEVER escalates or triggers `WAITING_FOR_UPDATE` for `minor` or `legacy_incomplete` defects
+      or defects with 0 repeats on the current `analyzer_hash`.
+    - Escalates ONLY when:
+      1) A confirmed non-legacy open/reopened `blocker` occurred on the current `analyzer_hash`, OR
+      2) A non-legacy open/reopened `significant` defect reached `distinctGameIds >= 5` on the current `analyzer_hash`.
     """
     esc = config.get("escalation") or {}
     blocker_req = int(esc.get("blockerImmediateCount") or 1)
     sig_games_req = int(esc.get("significantRepeatGames") or 5)
-    minor_batch_req = int(esc.get("minorBatchThreshold") or 6)
 
     all_open = [
         d for d in (defects_store.get("openDefects") or [])
@@ -1033,17 +1077,13 @@ def evaluate_escalation(
     ]
     open_blockers = [d for d in all_open if d.get("severity") == "blocker"]
 
-    # Complete, non-legacy open/reopened defects eligible to trigger new escalations
+    # Complete, strictly non-legacy open/reopened defects eligible to trigger new escalations
     complete_eligible: List[Dict[str, Any]] = []
     for d in all_open:
         if d.get("status") not in ("open", "reopened"):
             continue
-        is_legacy, legacy_reasons = is_legacy_or_incomplete_defect(d)
-        if is_legacy and (
-            d.get("category") == "classification_mismatch"
-            or "non_canonical_expected" in legacy_reasons
-            or "non_deterministic_ai_legacy_defect" in legacy_reasons
-        ):
+        is_legacy, _ = is_legacy_or_incomplete_defect(d)
+        if is_legacy:
             continue
         complete_eligible.append(d)
 
@@ -1051,34 +1091,33 @@ def evaluate_escalation(
         ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
         return True, "طلب يدوي مباشر من المستخدم (اصنع برومبت الآن)", ordered
 
-    # Immediate escalation ONLY for complete/deterministic open/reopened blockers
+    # Immediate escalation ONLY for confirmed non-legacy open/reopened blockers on the current analyzer_hash
     trigger_blockers = [
         d for d in open_blockers
-        if d.get("status") in ("open", "reopened") and not is_legacy_or_incomplete_defect(d)[0]
+        if d.get("status") in ("open", "reopened")
+        and not is_legacy_or_incomplete_defect(d)[0]
+        and (not analyzer_hash or len(_hash_game_ids(d, analyzer_hash)) >= 1)
     ]
     if len(trigger_blockers) >= blocker_req:
         ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
-        return True, f"تصعيد فوري لوجود {len(trigger_blockers)} عيب blocker", ordered
+        return True, f"تصعيد فوري لوجود {len(trigger_blockers)} عيب blocker مؤكد على analyzerHash الحالي", ordered
 
+    # Significant escalation strictly requires >= 5 distinct games on the current analyzer_hash
     repeated_sigs = [
         d for d in complete_eligible
         if d.get("severity") == "significant" and len(_hash_game_ids(d, analyzer_hash)) >= sig_games_req
     ]
     if repeated_sigs:
-        # Always keep every open blocker (including sent_in_prompt/legacy) pinned at the top
+        # Always keep confirmed current-hash blockers and open blockers pinned at top
         ordered = open_blockers + [d for d in repeated_sigs if d not in open_blockers]
-        ordered += [d for d in complete_eligible if d not in ordered]
+        ordered += [d for d in complete_eligible if d not in ordered and d.get("severity") == "significant"]
         return (
             True,
             f"تصعيد لتكرار {len(repeated_sigs)} عيب significant في {sig_games_req} مباريات جديدة على analyzerHash الحالي",
             ordered,
         )
 
-    non_blockers = [d for d in complete_eligible if d.get("severity") in ("significant", "minor")]
-    if len(non_blockers) >= minor_batch_req:
-        ordered = open_blockers + [d for d in non_blockers if d not in open_blockers]
-        return True, f"اكتمال دفعة {len(non_blockers)} عيوب مميزة مفتوحة", ordered
-
+    # Minor and legacy_incomplete defects NEVER trigger automatic escalation / WAITING_FOR_UPDATE.
     return False, "", []
 
 
@@ -1234,8 +1273,9 @@ def build_prompt_markdown(
 
     tot = accounting["totalOpen"]
     inc = accounting["included"]
+    ver_label = _lab_version_label(config)
     lines: List[str] = [
-        f"# برومبت إصلاح جذري — ChessLab v6.0 (`{prompt_id}.md`)",
+        f"# برومبت إصلاح جذري — ChessLab {ver_label} (`{prompt_id}.md`)",
         "",
         f"- **رقم البرومبت المتسلسل:** `{prompt_id}` (ملف: `lab/prompts/{prompt_id}.md`)",
         f"- **التاريخ (UTC):** `{utc_now_iso()}`",
@@ -1511,8 +1551,9 @@ def emit_prompt_and_lock(
     tg_ok = False
     tg_msg = "skipped"
     if send_telegram:
+        ver_label = _lab_version_label(config)
         caption = (
-            f"ChessLab v6.0 — جاهز برومبت جديد ({prompt_seq}.md)\n"
+            f"ChessLab {ver_label} — جاهز برومبت جديد ({prompt_seq}.md)\n"
             f"السبب: {reason}\n"
             f"عدد العيوب: {len(selected_defects)} | الحالة: WAITING_FOR_UPDATE\n"
             f"انسخ الملف المرفق ({prompt_seq}.md) إلى Google AI Studio ثم ارفع التحديث."
