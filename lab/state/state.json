@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 9,
+  "campaignGamesAnalyzed": 10,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -217,39 +217,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 9,
+    "total": 10,
     "chesscom": 1,
-    "lichess": 2,
+    "lichess": 3,
     "stockfish": 3,
     "edgeCase": 3
   },
-  "totalGamesAllTime": 10,
+  "totalGamesAllTime": 11,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_perpetual_check",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
-    "lengthBucket": "short_lt40",
-    "stratum": "edgeCase:edgeCase:short_lt40",
-    "timeControl": "synthetic",
-    "category": "perpetual_check",
-    "halfmoveClock": 0,
-    "plies": 1,
-    "durationSec": 2.27,
-    "movesFingerprint": "b2355f273f139be40148aa93",
+    "id": "li_232780f6b266",
+    "source": "lichess",
+    "rating": 2812,
+    "whiteRating": 2808,
+    "blackRating": 2816,
+    "ratingBand": "high",
+    "lengthBucket": "mid_40_100",
+    "stratum": "lichess:high:mid_40_100",
+    "timeControl": "blitz",
+    "category": "online_real",
+    "halfmoveClock": null,
+    "plies": 73,
+    "durationSec": 187.06,
+    "movesFingerprint": "232780f6b2662c8d2db08e86",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 100.0,
+    "oracleCaps": 93.84,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تناقض دلالي بين الوصف العربي والبيانات الرقمية للمحرك."
+    "advisorySummary": "تم رصد تناقضات دلالية في تصنيف النقلات بين ملخص التحليل (analyzerSummary) والبيانات الحتمية (oracle)."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -275,17 +275,21 @@
           "id": "k1",
           "keyFormat": "AQ",
           "httpStatus": 200,
-          "model": "gemini-3.1-flash-lite",
+          "model": "gemini-3.1-flash-lite-preview",
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3.1-flash-lite"
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite",
+            "gemini-3.1-flash-lite-preview"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:01:06Z"
+      "lastCheckedUtc": "2026-12-29T21:03:59Z"
     },
     "groq": {
       "configured": true,
@@ -299,8 +303,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:01:07Z",
-  "lastUpdatedCairo": "2026-12-29 23:01:07 EET",
+  "lastUpdatedUtc": "2026-12-29T21:04:19Z",
+  "lastUpdatedCairo": "2026-12-29 23:04:19 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "advanced",
