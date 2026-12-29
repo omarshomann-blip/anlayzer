@@ -438,6 +438,158 @@
       "firstSeenUtc": "2026-12-29T20:50:46Z",
       "lastSeenUtc": "2026-12-29T20:50:46Z",
       "lastGameId": "cc_191056036752"
+    },
+    {
+      "id": "D-262C8B80",
+      "fingerprint": "oracle_cls_gap:excellent_vs_inaccuracy",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "li_a1158413051e"
+      ],
+      "hashGameIds": {
+        "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202": [
+          "li_a1158413051e"
+        ]
+      },
+      "lastAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "firstEvidence": {
+        "gameId": "li_a1158413051e",
+        "source": "lichess",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "classical",
+        "category": "online_real",
+        "ratingBand": "intermediate",
+        "ply": 12,
+        "fen": "r2qkb1r/pp2pppp/2n2n2/1Bpp4/6b1/1P2PN1P/PBPP1PP1/RN1QK2R b KQkq - 0 6",
+        "san": "Bh5",
+        "field": "classification",
+        "actual": "excellent",
+        "expected": "inaccuracy",
+        "divergenceType": "classification_threshold_gap",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0555,
+        "oracleCpLossCapped": 61.0,
+        "oracleEvalBefore": 24.0,
+        "oracleEvalAfter": 85.0,
+        "oracleDepth": 18,
+        "oracleMateEvent": null,
+        "oracleMateIn": null,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "Bd7",
+        "oraclePv": [
+          "Bd7",
+          "O-O"
+        ],
+        "analyzerEvalBefore": 33,
+        "analyzerEvalAfter": 58,
+        "analyzerDepth": 17,
+        "analyzerDepthAfter": 16,
+        "analyzerBestSan": "Bd7",
+        "analyzerWinLoss": 3.19,
+        "analyzerCpLoss": 35,
+        "analyzerMateEvent": null,
+        "analyzerMateIn": null,
+        "ruleCode": "excellent_winloss",
+        "analyzerReasonAr": "نقلة ممتازة قريبة من الأدق بفارق 35cp (3.2%)."
+      },
+      "evidence": {
+        "gameId": "li_a1158413051e",
+        "source": "lichess",
+        "rating": 1500,
+        "whiteRating": 1500,
+        "blackRating": 1500,
+        "timeControl": "classical",
+        "category": "online_real",
+        "ratingBand": "intermediate",
+        "ply": 12,
+        "fen": "r2qkb1r/pp2pppp/2n2n2/1Bpp4/6b1/1P2PN1P/PBPP1PP1/RN1QK2R b KQkq - 0 6",
+        "san": "Bh5",
+        "field": "classification",
+        "actual": "excellent",
+        "expected": "inaccuracy",
+        "divergenceType": "classification_threshold_gap",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0555,
+        "oracleCpLossCapped": 61.0,
+        "oracleEvalBefore": 24.0,
+        "oracleEvalAfter": 85.0,
+        "oracleDepth": 18,
+        "oracleMateEvent": null,
+        "oracleMateIn": null,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "Bd7",
+        "oraclePv": [
+          "Bd7",
+          "O-O"
+        ],
+        "analyzerEvalBefore": 33,
+        "analyzerEvalAfter": 58,
+        "analyzerDepth": 17,
+        "analyzerDepthAfter": 16,
+        "analyzerBestSan": "Bd7",
+        "analyzerWinLoss": 3.19,
+        "analyzerCpLoss": 35,
+        "analyzerMateEvent": null,
+        "analyzerMateIn": null,
+        "ruleCode": "excellent_winloss",
+        "analyzerReasonAr": "نقلة ممتازة قريبة من الأدق بفارق 35cp (3.2%)."
+      },
+      "evidenceList": [
+        {
+          "gameId": "li_a1158413051e",
+          "source": "lichess",
+          "rating": 1500,
+          "whiteRating": 1500,
+          "blackRating": 1500,
+          "timeControl": "classical",
+          "category": "online_real",
+          "ratingBand": "intermediate",
+          "ply": 12,
+          "fen": "r2qkb1r/pp2pppp/2n2n2/1Bpp4/6b1/1P2PN1P/PBPP1PP1/RN1QK2R b KQkq - 0 6",
+          "san": "Bh5",
+          "field": "classification",
+          "actual": "excellent",
+          "expected": "inaccuracy",
+          "divergenceType": "classification_threshold_gap",
+          "evalPerspective": "white",
+          "oracleWinLoss": 0.0555,
+          "oracleCpLossCapped": 61.0,
+          "oracleEvalBefore": 24.0,
+          "oracleEvalAfter": 85.0,
+          "oracleDepth": 18,
+          "oracleMateEvent": null,
+          "oracleMateIn": null,
+          "oracleHorizonProtected": false,
+          "oracleBestSan": "Bd7",
+          "oraclePv": [
+            "Bd7",
+            "O-O"
+          ],
+          "analyzerEvalBefore": 33,
+          "analyzerEvalAfter": 58,
+          "analyzerDepth": 17,
+          "analyzerDepthAfter": 16,
+          "analyzerBestSan": "Bd7",
+          "analyzerWinLoss": 3.19,
+          "analyzerCpLoss": 35,
+          "analyzerMateEvent": null,
+          "analyzerMateIn": null,
+          "ruleCode": "excellent_winloss",
+          "analyzerReasonAr": "نقلة ممتازة قريبة من الأدق بفارق 35cp (3.2%)."
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف تصنيف النقلة Bh5 عند ply 12: المحلل أعطى excellent بينما Oracle العميق أعطى inaccuracy (أفضل نقلة: Bd7).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-29T20:54:18Z",
+      "lastSeenUtc": "2026-12-29T20:54:18Z"
     }
   ],
   "watchedBuckets": {
@@ -564,6 +716,44 @@
       ],
       "firstSeenUtc": "2026-12-29T20:50:46Z",
       "lastSeenUtc": "2026-12-29T20:50:46Z"
+    },
+    "epoch-002::classification_mismatch::under_penalize::excellent_winloss": {
+      "clusterKey": "epoch-002::classification_mismatch::under_penalize::excellent_winloss",
+      "epochId": "epoch-002",
+      "category": "classification_mismatch",
+      "direction": "under_penalize",
+      "canonicalRule": "excellent_winloss",
+      "severity": "significant",
+      "totalHits": 1,
+      "distinctGames": [
+        "li_a1158413051e"
+      ],
+      "strataSeen": [
+        "lichess:intermediate:mid_40_100"
+      ],
+      "reproductionRate": 0.1667,
+      "avgWinLossImpact": 0.0555,
+      "_winLossImpactSum": 0.0555,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "li_a1158413051e",
+          "stratum": "lichess:intermediate:mid_40_100",
+          "ply": 12,
+          "san": "Bh5",
+          "actual": "excellent",
+          "expected": "inaccuracy",
+          "analyzerDepth": 17,
+          "oracleDepth": 18,
+          "winLossImpact": 0.0555
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T20:54:18Z",
+      "lastSeenUtc": "2026-12-29T20:54:18Z"
     }
   },
   "confirmedBuckets": {},

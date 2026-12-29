@@ -7,20 +7,23 @@
     "bccbd04a44f2e7a60d2a5771",
     "2db4257428ed506b67ffbab6",
     "6edc8127eb5dc8c30de5e0db",
-    "bbe55bf24cd0874c54837594"
+    "bbe55bf24cd0874c54837594",
+    "a1158413051ecd7e209dc812"
   ],
   "gameIds": [
     "edge_en_passant_legal",
     "li_bccbd04a44f2",
     "sf_1500v1500_2db4257428",
     "cc_191056036752",
-    "edge_castling_both_sides"
+    "edge_castling_both_sides",
+    "li_a1158413051e"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
     "bccbd04a44f2e7a60d2a5771",
     "2db4257428ed506b67ffbab6",
     "6edc8127eb5dc8c30de5e0db",
-    "bbe55bf24cd0874c54837594"
+    "bbe55bf24cd0874c54837594",
+    "a1158413051ecd7e209dc812"
   ]
 }
