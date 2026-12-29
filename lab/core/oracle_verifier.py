@@ -821,6 +821,7 @@ def verify_game_with_oracle(
     sweep_depth = int(oracle_cfg.get("sweepDepth") or 14)
     sweep_mpv = int(oracle_cfg.get("sweepMultiPv") or 3)
     deep_depth = int(oracle_cfg.get("deepDepth") or 20)
+    deep_nodes = int(oracle_cfg.get("deepNodes") or 0)
     deep_mpv = int(oracle_cfg.get("deepMultiPv") or 4)
     runner_cfg = config.get("runner") or {}
     oracle_timeout_sec = max(
