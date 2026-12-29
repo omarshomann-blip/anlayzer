@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 14,
+  "campaignGamesAnalyzed": 15,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -306,39 +306,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 14,
+    "total": 15,
     "chesscom": 3,
-    "lichess": 3,
+    "lichess": 4,
     "stockfish": 4,
     "edgeCase": 4
   },
-  "totalGamesAllTime": 15,
+  "totalGamesAllTime": 16,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_500v2200_85f55e6960",
-    "source": "stockfish",
-    "rating": 1350,
-    "whiteRating": 500,
-    "blackRating": 2200,
-    "ratingBand": "sf_unequal",
+    "id": "li_b6e82fdf3d45",
+    "source": "lichess",
+    "rating": 1581,
+    "whiteRating": 1663,
+    "blackRating": 1500,
+    "ratingBand": "intermediate",
     "lengthBucket": "mid_40_100",
-    "stratum": "stockfish:sf_unequal:mid_40_100",
-    "timeControl": "local_engine",
-    "category": "sparring_500v2200",
+    "stratum": "lichess:intermediate:mid_40_100",
+    "timeControl": "classical",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 62,
-    "durationSec": 159.89,
-    "movesFingerprint": "85f55e6960074df8ea133284",
+    "plies": 58,
+    "durationSec": 146.09,
+    "movesFingerprint": "b6e82fdf3d45ba10dbaa01ca",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 88.97,
+    "oracleCaps": 93.9,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات مقارنة بالقيم الرقمية في JSON، مع وجود عيب تقني حتمي مسجل."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالبيانات الرقمية في JSON."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -368,6 +368,8 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -375,7 +377,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:12:33Z"
+      "lastCheckedUtc": "2026-12-29T21:15:07Z"
     },
     "groq": {
       "configured": true,
@@ -389,8 +391,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:12:40Z",
-  "lastUpdatedCairo": "2026-12-29 23:12:40 EET",
+  "lastUpdatedUtc": "2026-12-29T21:15:14Z",
+  "lastUpdatedCairo": "2026-12-29 23:15:14 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
