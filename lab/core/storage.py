@@ -1,15 +1,18 @@
-"""Atomic storage, schema guards, SHA-256 analyzer lock, strict git push, and Telegram helpers.
+"""Atomic storage, schema guards, SHA-256 analyzer lock, epoch auto-archiving,
+root-cause 4-family clustering, strict git push, and Telegram helpers.
 
-ChessLab v6.0 (rev 600) — Zero `|| true`, zero fake values, zero secret leakage.
+ChessLab v8.0 — Dynamic version from lab/config.json, zero `|| true`, zero fake values, zero secret leakage.
 """
 
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -23,6 +26,7 @@ from zoneinfo import ZoneInfo
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = REPO_ROOT / "lab" / "config.json"
 STATE_DIR = REPO_ROOT / "lab" / "state"
+ARCHIVE_DIR = REPO_ROOT / "lab" / "archive"
 CONTROL_PATH = STATE_DIR / "control.json"
 STATE_PATH = STATE_DIR / "state.json"
 DEFECTS_PATH = STATE_DIR / "defects.json"
@@ -40,12 +44,21 @@ _SECRET_PATTERNS: Tuple[re.Pattern[str], ...] = (
     re.compile(r"sk-or-v1-[A-Za-z0-9]{16,}"),
     re.compile(r"sk-[A-Za-z0-9\-_]{20,}"),
     re.compile(r"\b\d{8,12}:[A-Za-z0-9_\-]{30,}\b"),
+    re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)[^\s\"']+"),
 )
 
+ROOT_FAMILIES: Tuple[str, ...] = (
+    "over_penalize",
+    "under_penalize",
+    "missed_forced_mate",
+    "numeric_or_sign",
+)
 
-def get_numbered_prompt_path(prompt_seq: int) -> Path:
-    """Return sequential numeric prompt path (`lab/prompts/1.md`, `2.md`, ...)."""
-    return PROMPTS_DIR / f"{max(1, int(prompt_seq))}.md"
+_FAMILY_SEVERITY_RANK: Dict[str, int] = {
+    "blocker": 3,
+    "significant": 2,
+    "minor": 1,
+}
 
 REQUIRED_STATE_KEYS = (
     "schemaVersion",
@@ -57,7 +70,50 @@ REQUIRED_STATE_KEYS = (
     "apiHealth",
 )
 VALID_STATUSES = ("RUNNING", "PAUSED_MANUAL", "WAITING_FOR_UPDATE", "ERROR_STOPPED")
-VALID_COMMANDS = ("run", "pause", "generate_prompt", "none")
+VALID_COMMANDS = ("run", "pause", "generate_prompt", "release_now", "none")
+
+DEFAULT_EPOCH_ID = "epoch-001"
+DEFAULT_SCHEMA_VERSION = "8.0"
+DEFAULT_SCRIPT_REV = 800
+DEFAULT_CAMPAIGN_TARGET = 50
+
+
+def get_lab_version(config_path: Optional[Path] = None) -> Tuple[str, int]:
+    """Read schemaVersion and scriptRev dynamically from lab/config.json."""
+    cfg_p = config_path or CONFIG_PATH
+    if cfg_p.is_file():
+        try:
+            cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+            ver = str(cfg.get("schemaVersion") or DEFAULT_SCHEMA_VERSION).strip()
+            rev = int(cfg.get("scriptRev") or DEFAULT_SCRIPT_REV)
+            return ver, rev
+        except Exception:
+            pass
+    return DEFAULT_SCHEMA_VERSION, DEFAULT_SCRIPT_REV
+
+
+def get_version_label(config_path: Optional[Path] = None) -> str:
+    ver, _ = get_lab_version(config_path)
+    return ver if ver.startswith("v") else f"v{ver}"
+
+
+def get_campaign_target(config: Optional[Dict[str, Any]] = None) -> int:
+    if isinstance(config, dict):
+        try:
+            val = int(config.get("campaignTargetGames") or DEFAULT_CAMPAIGN_TARGET)
+            return max(1, val)
+        except Exception:
+            pass
+    try:
+        cfg = load_config()
+        return max(1, int(cfg.get("campaignTargetGames") or DEFAULT_CAMPAIGN_TARGET))
+    except Exception:
+        return DEFAULT_CAMPAIGN_TARGET
+
+
+def get_numbered_prompt_path(prompt_seq: int) -> Path:
+    """Return sequential numeric prompt path (`lab/prompts/1.md`, `2.md`, ...)."""
+    return PROMPTS_DIR / f"{max(1, int(prompt_seq))}.md"
 
 
 def utc_now_iso() -> str:
@@ -73,7 +129,7 @@ def cairo_now_str(tz_name: str = "Africa/Cairo") -> str:
 
 
 def redact_secrets(text: str, extra_secrets: Optional[Iterable[str]] = None) -> str:
-    """Mask tokens/keys from any outbound log, Telegram alert, or state string."""
+    """Mask tokens/keys from any outbound log, Telegram alert, brief, or state string."""
     out = str(text or "")
     for secret in extra_secrets or ():
         s = (secret or "").strip()
@@ -81,6 +137,7 @@ def redact_secrets(text: str, extra_secrets: Optional[Iterable[str]] = None) -> 
             out = out.replace(s, "[REDACTED]")
     for env_key in (
         "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_WEBHOOK_SECRET",
         "GEMINI_API_KEY",
         "GEMINI_API_KEYS",
         *(f"GEMINI_API_KEY_{i}" for i in range(1, 10)),
@@ -98,7 +155,10 @@ def redact_secrets(text: str, extra_secrets: Optional[Iterable[str]] = None) -> 
             if len(token) >= 8:
                 out = out.replace(token, "[REDACTED]")
     for pat in _SECRET_PATTERNS:
-        out = pat.sub("[REDACTED]", out)
+        if pat.groups >= 1:
+            out = pat.sub(r"\1[REDACTED]", out)
+        else:
+            out = pat.sub("[REDACTED]", out)
     return out
 
 
@@ -158,8 +218,9 @@ def validate_control(control: Dict[str, Any]) -> Dict[str, Any]:
     cmd = str(control.get("command") or "none").strip()
     if cmd not in VALID_COMMANDS:
         raise ValueError(f"Invalid control command: {cmd}")
+    ver, _ = get_lab_version()
     return {
-        "schemaVersion": "6.0",
+        "schemaVersion": ver,
         "command": cmd,
         "commandId": control.get("commandId"),
         "requestedAtUtc": control.get("requestedAtUtc"),
@@ -176,6 +237,15 @@ def validate_state(state: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"state.json missing required key: {k}")
     if state["status"] not in VALID_STATUSES:
         raise ValueError(f"Invalid state status: {state['status']}")
+    # Safe defaults for v8.0 Epoch fields when reading older snapshots
+    state.setdefault("epochId", DEFAULT_EPOCH_ID)
+    state.setdefault("promptSeq", 0)
+    state.setdefault("campaignTargetGames", get_campaign_target())
+    state.setdefault("campaignGamesAnalyzed", 0)
+    if not isinstance(state.get("watchedBuckets"), dict):
+        state["watchedBuckets"] = {}
+    if not isinstance(state.get("confirmedBuckets"), dict):
+        state["confirmedBuckets"] = {}
     _assert_no_nan_inf(state)
     return state
 
@@ -186,8 +256,10 @@ def load_state(path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any], path: Optional[Path] = None, tz_name: str = "Africa/Cairo") -> Dict[str, Any]:
-    state["schemaVersion"] = "6.0"
-    state["scriptRev"] = 600
+    ver, rev = get_lab_version()
+    state["schemaVersion"] = ver
+    state["scriptRev"] = rev
+    state.setdefault("epochId", DEFAULT_EPOCH_ID)
     state["lastUpdatedUtc"] = utc_now_iso()
     state["lastUpdatedCairo"] = cairo_now_str(tz_name)
     validated = validate_state(state)
@@ -196,8 +268,9 @@ def save_state(state: Dict[str, Any], path: Optional[Path] = None, tz_name: str 
 
 
 def load_control(path: Optional[Path] = None) -> Dict[str, Any]:
+    ver, _ = get_lab_version()
     return validate_control(read_json(path or CONTROL_PATH, default={
-        "schemaVersion": "6.0",
+        "schemaVersion": ver,
         "command": "none",
         "commandId": None,
         "requestedAtUtc": None,
@@ -207,8 +280,9 @@ def load_control(path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def reset_control(path: Optional[Path] = None) -> Dict[str, Any]:
+    ver, _ = get_lab_version()
     cleared = {
-        "schemaVersion": "6.0",
+        "schemaVersion": ver,
         "command": "none",
         "commandId": None,
         "requestedAtUtc": None,
@@ -220,22 +294,35 @@ def reset_control(path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def load_defects(path: Optional[Path] = None) -> Dict[str, Any]:
+    ver, rev = get_lab_version()
     data = read_json(path or DEFECTS_PATH, default={
-        "schemaVersion": "6.0",
-        "scriptRev": 600,
+        "schemaVersion": ver,
+        "scriptRev": rev,
+        "epochId": DEFAULT_EPOCH_ID,
         "openDefects": [],
+        "watchedBuckets": {},
+        "confirmedBuckets": {},
         "promptHistory": [],
     })
+    data.setdefault("epochId", DEFAULT_EPOCH_ID)
     if not isinstance(data.get("openDefects"), list):
         data["openDefects"] = []
+    if not isinstance(data.get("watchedBuckets"), dict):
+        data["watchedBuckets"] = {}
+    if not isinstance(data.get("confirmedBuckets"), dict):
+        data["confirmedBuckets"] = {}
     if not isinstance(data.get("promptHistory"), list):
         data["promptHistory"] = []
     return data
 
 
 def save_defects(defects: Dict[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
-    defects["schemaVersion"] = "6.0"
-    defects["scriptRev"] = 600
+    ver, rev = get_lab_version()
+    defects["schemaVersion"] = ver
+    defects["scriptRev"] = rev
+    defects.setdefault("epochId", DEFAULT_EPOCH_ID)
+    defects.setdefault("watchedBuckets", {})
+    defects.setdefault("confirmedBuckets", {})
     atomic_write_json(path or DEFECTS_PATH, defects)
     return defects
 
@@ -243,7 +330,7 @@ def save_defects(defects: Dict[str, Any], path: Optional[Path] = None) -> Dict[s
 def count_open_defects(defects: Dict[str, Any]) -> Dict[str, int]:
     counts = {"blocker": 0, "significant": 0, "minor": 0}
     for d in defects.get("openDefects", []):
-        if d.get("status") in ("verified_fixed",):
+        if d.get("status") in ("verified_fixed", "inconclusive_depth"):
             continue
         sev = str(d.get("severity") or "minor")
         if sev in counts:
@@ -252,16 +339,22 @@ def count_open_defects(defects: Dict[str, Any]) -> Dict[str, int]:
 
 
 def load_seen_hashes(path: Optional[Path] = None, limit: int = 5000) -> Dict[str, Any]:
+    ver, _ = get_lab_version()
     data = read_json(path or SEEN_HASHES_PATH, default={
-        "schemaVersion": "6.0",
+        "schemaVersion": ver,
+        "epochId": DEFAULT_EPOCH_ID,
         "limit": limit,
         "hashes": [],
         "gameIds": [],
+        "movesFingerprints": [],
     })
+    data.setdefault("epochId", DEFAULT_EPOCH_ID)
     if not isinstance(data.get("hashes"), list):
         data["hashes"] = []
     if not isinstance(data.get("gameIds"), list):
         data["gameIds"] = []
+    if not isinstance(data.get("movesFingerprints"), list):
+        data["movesFingerprints"] = []
     data["limit"] = int(data.get("limit") or limit)
     return data
 
@@ -271,22 +364,30 @@ def record_seen_game(
     pgn_hash: str,
     game_id: str,
     limit: int = 5000,
+    moves_fingerprint: Optional[str] = None,
 ) -> Dict[str, Any]:
+    ver, _ = get_lab_version()
     cap = max(100, int(seen.get("limit") or limit))
     hashes: List[str] = list(seen.get("hashes") or [])
     ids: List[str] = list(seen.get("gameIds") or [])
+    mfps: List[str] = list(seen.get("movesFingerprints") or [])
     if pgn_hash and pgn_hash not in hashes:
         hashes.append(pgn_hash)
     if game_id and game_id not in ids:
         ids.append(game_id)
+    if moves_fingerprint and moves_fingerprint not in mfps:
+        mfps.append(moves_fingerprint)
     if len(hashes) > cap:
         hashes = hashes[-cap:]
     if len(ids) > cap:
         ids = ids[-cap:]
-    seen["schemaVersion"] = "6.0"
+    if len(mfps) > cap:
+        mfps = mfps[-cap:]
+    seen["schemaVersion"] = ver
     seen["limit"] = cap
     seen["hashes"] = hashes
     seen["gameIds"] = ids
+    seen["movesFingerprints"] = mfps
     return seen
 
 
@@ -294,20 +395,350 @@ def save_seen_hashes(seen: Dict[str, Any], path: Optional[Path] = None) -> None:
     atomic_write_json(path or SEEN_HASHES_PATH, seen)
 
 
+def compute_moves_fingerprint(pgn_text: str) -> str:
+    """Compute a deterministic fingerprint strictly from legal moves (ignores PGN headers/dates/comments).
+
+    Uses `python-chess` when available to extract the canonical starting FEN + UCI move sequence;
+    falls back cleanly to pure-stdlib movetext normalization when `python-chess` is absent.
+    """
+    raw = str(pgn_text or "").strip()
+    if not raw:
+        return hashlib.sha256(b"").hexdigest()[:24]
+
+    try:
+        import chess.pgn  # type: ignore
+
+        game = chess.pgn.read_game(io.StringIO(raw))
+        if game is not None:
+            board = game.board()
+            init_fen = board.fen()
+            uci_moves: List[str] = []
+            for mv in game.mainline_moves():
+                if mv not in board.legal_moves:
+                    break
+                uci_moves.append(mv.uci())
+                board.push(mv)
+            canon = f"FEN:{init_fen}|MOVES:{' '.join(uci_moves)}"
+            return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:24]
+    except Exception:
+        pass
+
+    # Pure-stdlib fallback: keep optional FEN header only, strip all other headers, comments, RAV, NAGs, move nums, result.
+    fen_match = re.search(r'^\[FEN\s+"([^"]+)"\]', raw, flags=re.MULTILINE)
+    fen_val = fen_match.group(1).strip() if fen_match else "STARTPOS"
+    body = re.sub(r'^\[[^\]]*\]\s*$', "", raw, flags=re.MULTILINE)
+    body = re.sub(r"\{[^}]*\}", " ", body)
+    body = re.sub(r";[^\n]*", " ", body)
+    # Strip simple parenthetical variations (iteratively handles nesting)
+    prev = None
+    while prev != body:
+        prev = body
+        body = re.sub(r"\([^()]*\)", " ", body)
+    body = re.sub(r"\$\d+", " ", body)
+    body = re.sub(r"\b\d+\.{1,3}", " ", body)
+    body = re.sub(r"\b(1-0|0-1|1/2-1/2|\*)\b", " ", body)
+    tokens = [t.strip() for t in body.split() if t.strip()]
+    canon = f"FEN:{fen_val}|MOVES:{' '.join(tokens)}"
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:24]
+
+
 def compute_pgn_hash(pgn_text: str) -> str:
-    norm = re.sub(r"\s+", " ", (pgn_text or "").strip())
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24]
+    """Legal-moves fingerprint wrapper for backwards compatibility with all callers."""
+    return compute_moves_fingerprint(pgn_text)
+
+
+# ---------------------------------------------------------------------------
+# Root-Cause Clustering (4 canonical families only)
+# ---------------------------------------------------------------------------
+
+def classify_root_family(
+    category: str = "",
+    direction: str = "",
+    canonical_rule: str = "",
+    analyzer_label: str = "",
+    oracle_label: str = "",
+) -> str:
+    """Map any verified anomaly strictly into one of the 4 canonical root families."""
+    cat = str(category or "").lower()
+    direc = str(direction or "").lower()
+    rule = str(canonical_rule or "").lower()
+
+    if any(k in cat for k in ("sign", "numeric", "integrity", "schema", "crash", "boundary")) or any(
+        k in rule for k in ("sign", "nan", "inf", "evaldiff_clamp", "pov", "9735")
+    ):
+        return "numeric_or_sign"
+
+    if "mate" in cat or "mate" in rule or "mate" in direc:
+        if "slower" in rule or "delayed" in rule or "miss" in cat or "forced" in rule or "mate" in direc:
+            return "missed_forced_mate"
+
+    label_rank = {
+        "brilliant": 0,
+        "great": 0,
+        "best": 0,
+        "excellent": 1,
+        "good": 2,
+        "book": 2,
+        "inaccuracy": 3,
+        "mistake": 4,
+        "miss": 4,
+        "blunder": 5,
+    }
+    a_r = label_rank.get(str(analyzer_label or "").lower())
+    o_r = label_rank.get(str(oracle_label or "").lower())
+    if a_r is not None and o_r is not None and a_r != o_r:
+        return "over_penalize" if a_r > o_r else "under_penalize"
+
+    if "over" in direc or "harsh" in direc or "false_blunder" in rule:
+        return "over_penalize"
+    if "under" in direc or "lenient" in direc or "missed_blunder" in rule:
+        return "under_penalize"
+    if "mate" in cat or "mate" in rule:
+        return "missed_forced_mate"
+    return "numeric_or_sign"
+
+
+def make_cluster_key(
+    epoch_id: str,
+    category: str,
+    direction: str,
+    canonical_rule: str,
+) -> str:
+    """Canonical clustering key: `(epoch, category, direction, canonical_rule)`."""
+    parts = [
+        re.sub(r"[^a-z0-9_.-]+", "_", str(epoch_id or DEFAULT_EPOCH_ID).strip().lower()).strip("_") or DEFAULT_EPOCH_ID,
+        re.sub(r"[^a-z0-9_.-]+", "_", str(category or "unknown").strip().lower()).strip("_") or "unknown",
+        re.sub(r"[^a-z0-9_.-]+", "_", str(direction or "unspecified").strip().lower()).strip("_") or "unspecified",
+        re.sub(r"[^a-z0-9_.-]+", "_", str(canonical_rule or "unspecified").strip().lower()).strip("_") or "unspecified",
+    ]
+    return "::".join(parts)
+
+
+def upsert_clustered_bucket(
+    buckets: Dict[str, Any],
+    *,
+    epoch_id: str,
+    category: str,
+    direction: str,
+    canonical_rule: str,
+    severity: str,
+    game_id: str,
+    stratum: str,
+    win_loss_impact: float = 0.0,
+    affected_files: Optional[Sequence[str]] = None,
+    affected_functions: Optional[Sequence[str]] = None,
+    example: Optional[Dict[str, Any]] = None,
+    max_examples: int = 5,
+    total_games_in_epoch: int = 1,
+) -> Tuple[str, Dict[str, Any]]:
+    """Aggregate anomaly stats under canonical cluster key with at most 5 diverse examples."""
+    family = direction if direction in ROOT_FAMILIES else classify_root_family(category, direction, canonical_rule)
+    key = make_cluster_key(epoch_id, category, family, canonical_rule)
+    now_iso = utc_now_iso()
+
+    entry = buckets.get(key)
+    if not isinstance(entry, dict):
+        entry = {
+            "clusterKey": key,
+            "epochId": epoch_id,
+            "category": str(category or "unknown"),
+            "direction": family,
+            "canonicalRule": str(canonical_rule or "unspecified"),
+            "severity": severity if severity in _FAMILY_SEVERITY_RANK else "minor",
+            "totalHits": 0,
+            "distinctGames": [],
+            "strataSeen": [],
+            "reproductionRate": 0.0,
+            "avgWinLossImpact": 0.0,
+            "_winLossImpactSum": 0.0,
+            "affectedFiles": [],
+            "affectedFunctions": [],
+            "examples": [],
+            "firstSeenUtc": now_iso,
+            "lastSeenUtc": now_iso,
+        }
+        buckets[key] = entry
+
+    if _FAMILY_SEVERITY_RANK.get(severity, 0) > _FAMILY_SEVERITY_RANK.get(str(entry.get("severity") or "minor"), 0):
+        entry["severity"] = severity
+
+    entry["totalHits"] = int(entry.get("totalHits") or 0) + 1
+    entry["lastSeenUtc"] = now_iso
+
+    dgames: List[str] = list(entry.get("distinctGames") or [])
+    if game_id and game_id not in dgames:
+        dgames.append(game_id)
+    entry["distinctGames"] = dgames
+
+    strata: List[str] = list(entry.get("strataSeen") or [])
+    st_clean = str(stratum or "unknown").strip()
+    if st_clean and st_clean not in strata:
+        strata.append(st_clean)
+    entry["strataSeen"] = strata
+
+    wl_val = float(win_loss_impact) if math.isfinite(float(win_loss_impact)) else 0.0
+    wl_sum = float(entry.get("_winLossImpactSum") or 0.0) + abs(wl_val)
+    entry["_winLossImpactSum"] = round(wl_sum, 6)
+    entry["avgWinLossImpact"] = round(wl_sum / max(1, int(entry["totalHits"])), 4)
+
+    denom = max(1, int(total_games_in_epoch), len(dgames))
+    entry["reproductionRate"] = round(len(dgames) / denom, 4)
+
+    afiles = list(dict.fromkeys([*(entry.get("affectedFiles") or []), *(affected_files or [])]))
+    afuncs = list(dict.fromkeys([*(entry.get("affectedFunctions") or []), *(affected_functions or [])]))
+    entry["affectedFiles"] = afiles[:12]
+    entry["affectedFunctions"] = afuncs[:12]
+
+    if isinstance(example, dict):
+        examples: List[Dict[str, Any]] = list(entry.get("examples") or [])
+        ex_gid = example.get("gameId")
+        ex_ply = example.get("ply")
+        dup = any(e.get("gameId") == ex_gid and e.get("ply") == ex_ply for e in examples if isinstance(e, dict))
+        if not dup and len(examples) < max(1, int(max_examples)):
+            # Prefer diversity across strata/gameIds
+            examples.append(example)
+        elif not dup and examples:
+            seen_strata = {str(e.get("stratum") or "") for e in examples if isinstance(e, dict)}
+            if st_clean not in seen_strata:
+                examples[-1] = example
+        entry["examples"] = examples[: max(1, int(max_examples))]
+
+    return key, entry
+
+
+def _next_epoch_id(old_epoch: str) -> str:
+    m = re.match(r"epoch-(\d+)", str(old_epoch or "").strip().lower())
+    num = int(m.group(1)) + 1 if m else 2
+    return f"epoch-{num:03d}"
+
+
+def auto_archive_epoch(
+    old_epoch_id: str,
+    new_analyzer_hash: str,
+    new_commit_sha: Optional[str] = None,
+    state_dir: Optional[Path] = None,
+    archive_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Archive previous epoch state files verbatim and initialize a clean next epoch at count 0.
+
+    Preserves `promptSeq` monotonically and never touches `anchor83.sha256`, `tuned_params.json`, or `corpus.jsonl`.
+    """
+    sdir = state_dir or STATE_DIR
+    adir = archive_dir or ARCHIVE_DIR
+    safe_old = re.sub(r"[^a-zA-Z0-9_.-]+", "_", str(old_epoch_id or DEFAULT_EPOCH_ID)).strip("_") or DEFAULT_EPOCH_ID
+    dest = adir / safe_old
+    if dest.exists() and any(dest.iterdir()):
+        dest = adir / f"{safe_old}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+    dest.mkdir(parents=True, exist_ok=True)
+
+    preserved_prompt_seq = 0
+    preserved_total_all_time = 0
+    preserved_api_health: Dict[str, Any] = {}
+    old_state_path = sdir / "state.json"
+    if old_state_path.is_file():
+        try:
+            old_st = json.loads(old_state_path.read_text(encoding="utf-8"))
+            preserved_prompt_seq = int(old_st.get("promptSeq") or 0)
+            preserved_total_all_time = int(old_st.get("totalGamesAllTime") or 0)
+            if isinstance(old_st.get("apiHealth"), dict):
+                preserved_api_health = old_st["apiHealth"]
+        except Exception:
+            pass
+
+    archived_files: List[str] = []
+    for fname in ("state.json", "defects.json", "seen_hashes.json", "control.json"):
+        src = sdir / fname
+        if src.is_file():
+            shutil.copy2(src, dest / fname)
+            archived_files.append(fname)
+
+    new_epoch = _next_epoch_id(safe_old)
+    ver, rev = get_lab_version()
+    target_games = get_campaign_target()
+    new_state = {
+        "schemaVersion": ver,
+        "scriptRev": rev,
+        "epochId": new_epoch,
+        "promptSeq": preserved_prompt_seq,
+        "status": "RUNNING",
+        "statusReason": f"بدء دورة جديدة {new_epoch} تلقائياً بعد تغيّر analyzerHash وأرشفة {safe_old}.",
+        "campaignTargetGames": target_games,
+        "campaignGamesAnalyzed": 0,
+        "watchedBuckets": {},
+        "confirmedBuckets": {},
+        "commitSha": new_commit_sha,
+        "analyzerHash": new_analyzer_hash,
+        "lockedCommitSha": new_commit_sha,
+        "lockedAnalyzerHash": new_analyzer_hash,
+        "lockedAtUtc": utc_now_iso(),
+        "updateCycle": int(re.sub(r"\D+", "", new_epoch) or "1"),
+        "gamesSinceLastPrompt": {
+            "total": 0,
+            "chesscom": 0,
+            "lichess": 0,
+            "stockfish": 0,
+            "edgeCase": 0,
+        },
+        "totalGamesAllTime": preserved_total_all_time,
+        "currentGame": None,
+        "lastGame": None,
+        "openDefectsCount": {"blocker": 0, "significant": 0, "minor": 0},
+        "lastPromptSent": None,
+        "apiHealth": preserved_api_health or {
+            "gemini": {"configuredCount": None, "okCount": None, "keys": [], "quotaSource": "تتبع محلي", "lastCheckedUtc": None},
+            "groq": {"configured": None, "httpStatus": None, "model": None, "remainingRequests": None, "remainingTokens": None, "quotaSource": "لم يُقَس بعد", "lastCheckedUtc": None},
+            "openrouter": {"configured": None, "httpStatus": None, "model": None, "creditsRemaining": None, "quotaSource": "لم يُقَس بعد", "lastCheckedUtc": None},
+            "github": {"configured": None, "httpStatus": None, "remaining": None, "limit": None, "resetUtc": None, "quotaSource": "لم يُقَس بعد", "lastCheckedUtc": None},
+        },
+        "lastError": None,
+        "lastUpdatedUtc": utc_now_iso(),
+        "lastUpdatedCairo": cairo_now_str(),
+    }
+    atomic_write_json(sdir / "state.json", new_state)
+    atomic_write_json(sdir / "defects.json", {
+        "schemaVersion": ver,
+        "scriptRev": rev,
+        "epochId": new_epoch,
+        "openDefects": [],
+        "watchedBuckets": {},
+        "confirmedBuckets": {},
+        "promptHistory": [],
+    })
+    atomic_write_json(sdir / "seen_hashes.json", {
+        "schemaVersion": ver,
+        "epochId": new_epoch,
+        "limit": 5000,
+        "hashes": [],
+        "gameIds": [],
+        "movesFingerprints": [],
+    })
+    atomic_write_json(sdir / "control.json", {
+        "schemaVersion": ver,
+        "command": "none",
+        "commandId": None,
+        "requestedAtUtc": None,
+        "requestedBy": None,
+        "forcePromptRequested": False,
+    })
+    return {
+        "archivedTo": str(dest),
+        "archivedFiles": archived_files,
+        "oldEpochId": safe_old,
+        "newEpochId": new_epoch,
+        "state": new_state,
+    }
 
 
 def compute_analyzer_hash(watch_paths: Sequence[str], repo_root: Optional[Path] = None) -> str:
     """Compute deterministic SHA-256 across all real analyzer files.
 
-    State files (`lab/state/*`) are NEVER included, so state-only commits cannot fake an update.
+    State files (`lab/state/*`) and archives (`lab/archive/*`) are NEVER included,
+    so state/brief/archive commits cannot fake an analyzer update.
     """
     root = repo_root or REPO_ROOT
     h = hashlib.sha256()
     for rel in sorted(str(p).strip() for p in watch_paths if str(p).strip()):
-        if rel.startswith("lab/state/"):
+        if rel.startswith("lab/state/") or rel.startswith("lab/archive/"):
             continue
         fp = root / rel
         h.update(f"PATH:{rel}\n".encode("utf-8"))
@@ -362,7 +793,7 @@ def verify_new_update(
         if cur_sha and locked_sha and cur_sha != locked_sha:
             return (
                 False,
-                "تم رصد commit جديد لكنه لم يغيّر ملفات المحلل (analyzerHash مطابق تماماً للقفل). تغيير lab/state/ وحده لا يُعد تحديثاً.",
+                "تم رصد commit جديد لكنه لم يغيّر ملفات المحلل (analyzerHash مطابق تماماً للقفل). تغيير lab/state/ أو lab/archive/ وحده لا يُعد تحديثاً.",
                 cur_hash,
                 cur_sha,
             )
@@ -381,18 +812,19 @@ def _telegram_request(method: str, body: bytes, content_type: str, timeout_sec: 
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         return False, "Telegram credentials not configured"
+    ver, _ = get_lab_version()
     url = f"https://api.telegram.org/bot{token}/{method}"
     req = urllib.request.Request(
         url,
         data=body,
-        headers={"Content-Type": content_type, "User-Agent": "ChessLab/6.0"},
+        headers={"Content-Type": content_type, "User-Agent": f"ChessLab/{ver}"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             if 200 <= resp.status < 300:
-                return True, redact_secrets(raw[:200])
+                return True, redact_secrets(f"HTTP {resp.status}: {raw[:200]}")
             return False, redact_secrets(f"HTTP {resp.status}: {raw[:200]}")
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace") if exc.fp else str(exc)
@@ -401,17 +833,20 @@ def _telegram_request(method: str, body: bytes, content_type: str, timeout_sec: 
         return False, redact_secrets(str(exc))
 
 
-def send_telegram_text(text: str, timeout_sec: int = 20) -> Tuple[bool, str]:
-    """Send short silent-policy Telegram alert (only allowed on 3 strict events)."""
+def send_telegram_text(text: str, timeout_sec: int = 20, reply_markup: Optional[Dict[str, Any]] = None) -> Tuple[bool, str]:
+    """Send short Telegram alert with optional inline keyboard."""
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not chat_id:
         return False, "TELEGRAM_CHAT_ID missing"
     safe_text = redact_secrets(text)[:3900]
-    payload = json.dumps({
+    body_obj: Dict[str, Any] = {
         "chat_id": chat_id,
         "text": safe_text,
         "disable_web_page_preview": True,
-    }).encode("utf-8")
+    }
+    if reply_markup is not None:
+        body_obj["reply_markup"] = reply_markup
+    payload = json.dumps(body_obj).encode("utf-8")
     return _telegram_request("sendMessage", payload, "application/json", timeout_sec=timeout_sec)
 
 
@@ -425,15 +860,8 @@ def format_repair_prompt_alert(
     rid = (run_id or os.environ.get("GITHUB_RUN_ID", "")).strip()
     clean_err = redact_secrets(str(error_text or "").strip())[:900]
     clean_file = str(source_file or "lab/core/storage.py").strip()
-    clean_action = str(action_needed or "أصلح السبب الجذري دون المساس بحماية lab/state الأربعة وأعد الاختبارات.").strip()
-    ver = "7.0"
-    cfg_path = Path(__file__).resolve().parents[1] / "config.json"
-    if cfg_path.is_file():
-        try:
-            ver = str(json.loads(cfg_path.read_text(encoding="utf-8")).get("schemaVersion") or "7.0").strip()
-        except Exception:
-            ver = "7.0"
-    ver_label = ver if ver.startswith("v") else f"v{ver}"
+    clean_action = str(action_needed or "أصلح السبب الجذري دون المساس بملفات lab/state أو lab/archive وأعد الاختبارات.").strip()
+    ver_label = get_version_label()
     header = f"خطأ تقني في ChessLab {ver_label}" + (f" (run {rid})" if rid else "")
     prompt_block = (
         f"أصلح هذا الخطأ داخل {clean_file}:\n"
@@ -507,6 +935,34 @@ def _extract_control_ts(ctrl: Dict[str, Any]) -> str:
     ).strip()
 
 
+def _merge_buckets(remote_b: Any, local_b: Any) -> Dict[str, Any]:
+    merged: Dict[str, Any] = {}
+    if isinstance(remote_b, dict):
+        merged.update({k: dict(v) for k, v in remote_b.items() if isinstance(v, dict)})
+    if isinstance(local_b, dict):
+        for k, v in local_b.items():
+            if not isinstance(v, dict):
+                continue
+            if k not in merged:
+                merged[k] = dict(v)
+            else:
+                cur = merged[k]
+                cur["totalHits"] = max(int(cur.get("totalHits") or 0), int(v.get("totalHits") or 0))
+                cur["distinctGames"] = list(dict.fromkeys([*(cur.get("distinctGames") or []), *(v.get("distinctGames") or [])]))
+                cur["strataSeen"] = list(dict.fromkeys([*(cur.get("strataSeen") or []), *(v.get("strataSeen") or [])]))
+                if int(v.get("totalHits") or 0) >= int(cur.get("totalHits") or 0):
+                    cur["avgWinLossImpact"] = v.get("avgWinLossImpact", cur.get("avgWinLossImpact"))
+                    cur["reproductionRate"] = v.get("reproductionRate", cur.get("reproductionRate"))
+                    cur["lastSeenUtc"] = max(str(cur.get("lastSeenUtc") or ""), str(v.get("lastSeenUtc") or ""))
+                exs = list(cur.get("examples") or [])
+                for ex in (v.get("examples") or []):
+                    if isinstance(ex, dict) and len(exs) < 5:
+                        if not any(e.get("gameId") == ex.get("gameId") and e.get("ply") == ex.get("ply") for e in exs if isinstance(e, dict)):
+                            exs.append(ex)
+                cur["examples"] = exs[:5]
+    return merged
+
+
 def _merge_state_file_with_remote(
     rel_path: str,
     local_bytes: bytes,
@@ -523,13 +979,13 @@ def _merge_state_file_with_remote(
     if not isinstance(local_obj, dict) or not isinstance(remote_obj, dict):
         return local_bytes
 
+    ver, _ = get_lab_version()
     merged: Dict[str, Any]
     if rel_path == "lab/state/control.json":
         local_cmd = str(local_obj.get("command") or "none")
         remote_cmd = str(remote_obj.get("command") or "none")
         local_ts = _extract_control_ts(local_obj)
         remote_ts = _extract_control_ts(remote_obj)
-        # Preserve the latest real control command (e.g. run / pause / generate_prompt from Telegram).
         if remote_cmd != "none" and local_cmd == "none":
             merged = dict(remote_obj)
         elif local_cmd != "none" and remote_cmd == "none":
@@ -542,22 +998,27 @@ def _merge_state_file_with_remote(
         cap = max(100, int(local_obj.get("limit") or remote_obj.get("limit") or 5000))
         hashes = list(dict.fromkeys([*(remote_obj.get("hashes") or []), *(local_obj.get("hashes") or [])]))[-cap:]
         game_ids = list(dict.fromkeys([*(remote_obj.get("gameIds") or []), *(local_obj.get("gameIds") or [])]))[-cap:]
+        mfps = list(dict.fromkeys([*(remote_obj.get("movesFingerprints") or []), *(local_obj.get("movesFingerprints") or [])]))[-cap:]
         merged = {
-            "schemaVersion": "6.0",
+            "schemaVersion": ver,
+            "epochId": str(local_obj.get("epochId") or remote_obj.get("epochId") or DEFAULT_EPOCH_ID),
             "limit": cap,
             "hashes": hashes,
             "gameIds": game_ids,
+            "movesFingerprints": mfps,
         }
     elif rel_path == "lab/state/defects.json":
         merged = dict(remote_obj)
         merged.update(local_obj)
+        merged["watchedBuckets"] = _merge_buckets(remote_obj.get("watchedBuckets"), local_obj.get("watchedBuckets"))
+        merged["confirmedBuckets"] = _merge_buckets(remote_obj.get("confirmedBuckets"), local_obj.get("confirmedBuckets"))
         by_key: Dict[str, Dict[str, Any]] = {}
         order: List[str] = []
         for src in (remote_obj.get("openDefects") or [], local_obj.get("openDefects") or []):
             for item in src:
                 if not isinstance(item, dict):
                     continue
-                key = str(item.get("error_hash") or item.get("fingerprint") or item.get("id") or "")
+                key = str(item.get("clusterKey") or item.get("error_hash") or item.get("fingerprint") or item.get("id") or "")
                 if not key:
                     continue
                 if key not in by_key:
@@ -584,7 +1045,6 @@ def _merge_state_file_with_remote(
                     ph_map[pk] = item
         if ph_map:
             merged["promptHistory"] = list(ph_map.values())
-        # Merge watchdog metadata without dropping circuit-breaker state or cooldowns
         r_wd = remote_obj.get("watchdog") if isinstance(remote_obj.get("watchdog"), dict) else {}
         l_wd = local_obj.get("watchdog") if isinstance(local_obj.get("watchdog"), dict) else {}
         if r_wd or l_wd:
@@ -605,6 +1065,12 @@ def _merge_state_file_with_remote(
             int(remote_obj.get("promptSeq") or 0),
             int(local_obj.get("promptSeq") or 0),
         )
+        merged["campaignGamesAnalyzed"] = max(
+            int(remote_obj.get("campaignGamesAnalyzed") or 0),
+            int(local_obj.get("campaignGamesAnalyzed") or 0),
+        )
+        merged["watchedBuckets"] = _merge_buckets(remote_obj.get("watchedBuckets"), local_obj.get("watchedBuckets"))
+        merged["confirmedBuckets"] = _merge_buckets(remote_obj.get("confirmedBuckets"), local_obj.get("confirmedBuckets"))
         r_gsp = remote_obj.get("gamesSinceLastPrompt") if isinstance(remote_obj.get("gamesSinceLastPrompt"), dict) else {}
         l_gsp = local_obj.get("gamesSinceLastPrompt") if isinstance(local_obj.get("gamesSinceLastPrompt"), dict) else {}
         gsp_keys = ("total", "chesscom", "lichess", "stockfish", "edgeCase")
@@ -645,13 +1111,7 @@ def commit_and_push(
     notify_on_failure: bool = True,
     git_timeout: int = 45,
 ) -> Tuple[bool, str]:
-    """Commit and push ONLY existing explicit paths with zero `|| true` masking.
-
-    Before every push attempt, runs `git fetch origin <branch>` and `git pull --rebase --autostash origin <branch>`.
-    On conflict inside `lab/state/`, aborts rebase, programmatically merges local changes with latest
-    `origin/<branch>` (preserving the newest Telegram command in `control.json`), and retries up to
-    `max_retries` (default 5) with progressive backoff.
-    """
+    """Commit and push ONLY existing explicit paths with zero `|| true` masking."""
     eff_timeout = max(10, min(60, int(git_timeout or 45)))
     backoff_cap = 5 if eff_timeout <= 30 else 15
     root = repo_root or REPO_ROOT
@@ -672,10 +1132,10 @@ def commit_and_push(
     if "[skip ci]" not in message:
         message = f"{message} [skip ci]"
 
-    _run_git(["config", "user.name", "chesslab-v6-bot"], root)
+    ver, _ = get_lab_version()
+    _run_git(["config", "user.name", f"chesslab-v{ver.split('.')[0]}-bot"], root)
     _run_git(["config", "user.email", "actions@users.noreply.github.com"], root)
 
-    # Keep local snapshots so conflict recovery on lab/state/*.json never loses updates.
     local_snapshots: Dict[str, bytes] = {
         rel: (root / rel).read_bytes() for rel in existing if (root / rel).is_file()
     }
@@ -724,7 +1184,6 @@ def commit_and_push(
     attempts = max(1, int(max_retries))
     last_err = ""
     for attempt in range(1, attempts + 1):
-        # Always fetch + pull --rebase --autostash before pushing
         fetch_res = _run_git(["fetch", "origin", branch], root, timeout=eff_timeout)
         if fetch_res.returncode != 0:
             last_err = redact_secrets(f"git fetch failed: {fetch_res.stderr.strip() or fetch_res.stdout.strip()}")
@@ -738,7 +1197,6 @@ def commit_and_push(
             pull_err = redact_secrets(pull_res.stderr.strip() or pull_res.stdout.strip())
             _run_git(["rebase", "--abort"], root)
 
-            # Programmatically merge conflicted lab/state/* files onto latest origin/<branch>
             reset_res = _run_git(["reset", "--mixed", f"origin/{branch}"], root, timeout=min(30, eff_timeout))
             if reset_res.returncode == 0:
                 merged_paths: List[str] = []
@@ -800,6 +1258,7 @@ def trigger_workflow_handoff(
     token = (os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN") or "").strip()
     if not repo or not token:
         return False, "GITHUB_REPOSITORY or token missing for handoff"
+    ver, _ = get_lab_version()
     url = f"https://api.github.com/repos/{repo}/actions/workflows/{urllib.parse.quote(workflow_file)}/dispatches"
     body = json.dumps({"ref": branch, "inputs": {"reason": "auto_handoff"}}).encode("utf-8")
     req = urllib.request.Request(
@@ -809,7 +1268,7 @@ def trigger_workflow_handoff(
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
-            "User-Agent": "ChessLab/6.0",
+            "User-Agent": f"ChessLab/{ver}",
         },
         method="POST",
     )
