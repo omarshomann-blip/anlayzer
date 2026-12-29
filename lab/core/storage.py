@@ -79,12 +79,12 @@ DEFAULT_CAMPAIGN_TARGET = 50
 
 
 def get_lab_version(config_path: Optional[Path] = None) -> Tuple[str, int]:
-    """Read schemaVersion and scriptRev dynamically from lab/config.json."""
+    """Read version/schemaVersion and scriptRev dynamically from lab/config.json."""
     cfg_p = config_path or CONFIG_PATH
     if cfg_p.is_file():
         try:
             cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
-            ver = str(cfg.get("schemaVersion") or DEFAULT_SCHEMA_VERSION).strip()
+            ver = str(cfg.get("version") or cfg.get("schemaVersion") or DEFAULT_SCHEMA_VERSION).strip()
             rev = int(cfg.get("scriptRev") or DEFAULT_SCRIPT_REV)
             return ver, rev
         except Exception:
@@ -250,9 +250,64 @@ def validate_state(state: Dict[str, Any]) -> Dict[str, Any]:
     return state
 
 
+def _default_state() -> Dict[str, Any]:
+    ver, rev = get_lab_version()
+    return {
+        "schemaVersion": ver,
+        "scriptRev": rev,
+        "epochId": DEFAULT_EPOCH_ID,
+        "status": "RUNNING",
+        "statusReason": "تهيئة افتراضية آمنة لحالة المختبر.",
+        "lastUpdatedUtc": utc_now_iso(),
+        "lastUpdatedCairo": cairo_now_str(),
+        "commitSha": None,
+        "analyzerHash": None,
+        "lockedCommitSha": None,
+        "lockedAnalyzerHash": None,
+        "lockedAtUtc": None,
+        "promptSeq": 0,
+        "campaignTargetGames": get_campaign_target(),
+        "campaignGamesAnalyzed": 0,
+        "totalGamesAllTime": 0,
+        "gamesSinceLastPrompt": {"total": 0, "chesscom": 0, "lichess": 0, "stockfish": 0, "edgeCase": 0},
+        "openDefectsCount": {"blocker": 0, "significant": 0, "minor": 0},
+        "watchedBuckets": {},
+        "confirmedBuckets": {},
+        "currentGame": None,
+        "lastGame": None,
+        "lastPromptSent": None,
+        "lastError": None,
+        "apiHealth": {},
+    }
+
+
 def load_state(path: Optional[Path] = None) -> Dict[str, Any]:
-    data = read_json(path or STATE_PATH)
+    data = read_json(path or STATE_PATH, default=_default_state())
+    if not isinstance(data, dict):
+        data = _default_state()
+    else:
+        for k, v in _default_state().items():
+            data.setdefault(k, v)
     return validate_state(data)
+
+
+def ensure_state_files(limit: int = 5000) -> List[str]:
+    """Create any missing canonical lab/state/*.json files safely without overwriting existing ones."""
+    created: List[str] = []
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if not CONTROL_PATH.is_file():
+        atomic_write_json(CONTROL_PATH, load_control(CONTROL_PATH))
+        created.append("lab/state/control.json")
+    if not STATE_PATH.is_file():
+        atomic_write_json(STATE_PATH, load_state(STATE_PATH))
+        created.append("lab/state/state.json")
+    if not DEFECTS_PATH.is_file():
+        atomic_write_json(DEFECTS_PATH, load_defects(DEFECTS_PATH))
+        created.append("lab/state/defects.json")
+    if not SEEN_HASHES_PATH.is_file():
+        atomic_write_json(SEEN_HASHES_PATH, load_seen_hashes(SEEN_HASHES_PATH, limit=limit))
+        created.append("lab/state/seen_hashes.json")
+    return created
 
 
 def save_state(state: Dict[str, Any], path: Optional[Path] = None, tz_name: str = "Africa/Cairo") -> Dict[str, Any]:
