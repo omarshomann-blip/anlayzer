@@ -1,19 +1,19 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T20:35:47Z` | Cairo: `2026-12-29 22:35:47 EET`
-- HEAD: `8fc68b0 | Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) | 2026-12-29T22:35:01+02:00`
+- Generated UTC: `2026-12-29T20:39:07Z` | Cairo: `2026-12-29 22:39:07 EET`
+- HEAD: `f9e6efc | chore: auto-sync ChessLab bundles [skip ci] | 2026-12-29T20:37:18Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=ERROR_STOPPED`
 - Campaign: `1 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `05752e020faeb57e` | labBundle: `f24aba864808e4c2`
-- `LAB_BUNDLE_HASH`: `bdb36c988a73c6ef`
+- `LAB_BUNDLE_HASH`: `d701451cd0f5e91e`
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- f9e6efc chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
+- 582e667 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 8fc68b0 Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) (2026-12-29)
 - 4f1c782 chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 - 1d69831 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- e67a9da Update scripts/analyzer_core/reporting.py (ChessLab v8.0 rev 800) (2026-12-29)
-- 505b820 Update scripts/analyzer_core/reporting.py (ChessLab v8.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -45,7 +45,7 @@
     - `TELEGRAM_CHAT_ID: ***`
     - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52557275927`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
-- `build-bundles.yml`: `in_progress` (run `52608389994`, sha `8fc68b03`)
+- `build-bundles.yml`: `success` (run `52608389994`, sha `8fc68b03`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
 - `chesslab-loop.yml`: `failure` (run `52601573897`, sha `13879ad6`)
   - job `chesslab_loop` failed log excerpt:
@@ -61,10 +61,10 @@
     - `Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
     - `Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
     - `Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
-- `deploy-worker.yml`: `success` (run `52608215170`, sha `4f1c7827`)
+- `deploy-worker.yml`: `success` (run `52608806666`, sha `f9e6efc1`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52608306334`, sha `4f1c7827`)
+- `update-live-context.yml`: `in_progress` (run `52608890470`, sha `f9e6efc1`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
