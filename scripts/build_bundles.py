@@ -206,7 +206,7 @@ def build_workflow_templates() -> None:
 
 def build_lab_bundle() -> Tuple[int, str]:
     lab_cfg = json.loads(_read("lab/config.json"))
-    lab_rev = int(lab_cfg.get("scriptRev") or 700)
+    lab_rev = int(lab_cfg.get("scriptRev") or 800)
     hasher = hashlib.sha256()
     entries: List[str] = []
     for rel, create_only in LAB_PATHS:
