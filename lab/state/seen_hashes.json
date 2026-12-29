@@ -29,7 +29,8 @@
     "d855898f485dfc8044868620",
     "fc34dbe7e675f0f2373e893a",
     "22f6ba528aa6c4e1e8d17fb6",
-    "3363a942575d7e0fd7255026"
+    "3363a942575d7e0fd7255026",
+    "6493eed14121f62db189b30b"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -58,7 +59,8 @@
     "cc_186657825294",
     "edge_underpromotion_bishop",
     "cc_190498183238",
-    "sf_2200v600_3363a94257"
+    "sf_2200v600_3363a94257",
+    "edge_insufficient_material_knights"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -87,6 +89,7 @@
     "d855898f485dfc8044868620",
     "fc34dbe7e675f0f2373e893a",
     "22f6ba528aa6c4e1e8d17fb6",
-    "3363a942575d7e0fd7255026"
+    "3363a942575d7e0fd7255026",
+    "6493eed14121f62db189b30b"
   ]
 }
