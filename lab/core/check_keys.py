@@ -16,7 +16,7 @@ import urllib.request
 from typing import Any, Dict
 
 from .ai_reviewer import check_all_ai_keys, format_key_check_report_ar
-from .storage import load_config, redact_secrets, send_telegram_text
+from .storage import load_config, redact_secrets, send_telegram_text, get_version_label
 
 
 def fetch_github_quota() -> Dict[str, Any]:
@@ -68,7 +68,7 @@ def main() -> int:
     except Exception as exc:
         err_safe = redact_secrets(f"{type(exc).__name__}: {exc}")[:600]
         report_text = (
-            "فحص المفاتيح الفعلي — GitHub Actions (ChessLab v6.0)\n"
+            f"فحص المفاتيح الفعلي — GitHub Actions (ChessLab {get_version_label()})\n"
             f"❌ حدث خطأ تقني غير متوقع أثناء الفحص:\n{err_safe}"
         )
         exit_code = 1
