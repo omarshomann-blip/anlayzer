@@ -1,6 +1,6 @@
 """Strict EPD-normalized persistent position evaluation cache.
 
-ChessLab v7.0:
+ChessLab:
 - Cache key binds normalized EPD (board + turn + castling + en-passant, ignoring move counters),
   exact engineVersion, nnueId, multiPV, sorted settings hash, and target depth.
 - NEVER returns a shallow, stale, or different-engine/NNUE result when a deeper search is requested.
