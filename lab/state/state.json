@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 29,
+  "campaignGamesAnalyzed": 30,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -428,39 +428,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 29,
+    "total": 30,
     "chesscom": 6,
-    "lichess": 5,
+    "lichess": 6,
     "stockfish": 6,
     "edgeCase": 12
   },
-  "totalGamesAllTime": 30,
+  "totalGamesAllTime": 31,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_overloading_deflection",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
-    "lengthBucket": "short_lt40",
-    "stratum": "edgeCase:edgeCase:short_lt40",
-    "timeControl": "synthetic",
-    "category": "overloading_deflection",
-    "halfmoveClock": 0,
-    "plies": 3,
-    "durationSec": 2.55,
-    "movesFingerprint": "ec5f3992839df81771d1ebfe",
+    "id": "li_4aa879fb5645",
+    "source": "lichess",
+    "rating": 2035,
+    "whiteRating": 2571,
+    "blackRating": 1500,
+    "ratingBand": "advanced",
+    "lengthBucket": "mid_40_100",
+    "stratum": "lichess:advanced:mid_40_100",
+    "timeControl": "classical",
+    "category": "online_real",
+    "halfmoveClock": null,
+    "plies": 49,
+    "durationSec": 53.16,
+    "movesFingerprint": "4aa879fb5645aae0884ec559",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 100.0,
+    "oracleCaps": 93.15,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقض دلالي في تصنيف النقلة الأولى وتوصيفها النصي مقارنة ببيانات المحرك الحتمي."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -490,13 +490,14 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:15:13Z"
+      "lastCheckedUtc": "2026-12-29T22:16:11Z"
     },
     "groq": {
       "configured": true,
@@ -510,8 +511,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:15:14Z",
-  "lastUpdatedCairo": "2026-12-30 00:15:14 EET",
+  "lastUpdatedUtc": "2026-12-29T22:16:12Z",
+  "lastUpdatedCairo": "2026-12-30 00:16:12 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
