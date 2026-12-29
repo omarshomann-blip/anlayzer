@@ -1,0 +1,71 @@
+name: ChessLab Live Context Bridge (v8.0)
+
+on:
+  workflow_run:
+    workflows:
+      - "ChessLab AI Watchdog (20m)"
+      - "Analyze Chess PGN (Background Stockfish v4.4)"
+      - "ChessLab Daily Mathematical Tuner (v7.0)"
+      - "ChessLab v6.0 Benchmark Suite (rev 600)"
+      - "ChessLab Auto Build Bundles (v7.0)"
+      - "ChessLab Fast API Key Check"
+      - "ChessLab v7.0 Loop (rev 700)"
+      - "Deploy Cloudflare Worker and Bind Telegram Webhook"
+      - "Chess Analyzer Golden Tests (v4.4)"
+      - "ChessLab PR Guard (v8.0)"
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: live-context-update
+  cancel-in-progress: false
+
+jobs:
+  update-live-context:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate CURRENT_RELEASE_BRIEF.md
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 scripts/update_live_context.py
+
+      - name: Commit and push brief if changed
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- lab/state/CURRENT_RELEASE_BRIEF.md; then
+            echo "CURRENT_RELEASE_BRIEF.md unchanged"
+            exit 0
+          fi
+          git config user.name "chesslab-context-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add lab/state/CURRENT_RELEASE_BRIEF.md
+          git commit -m "chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep $((i * 2))
+          done
+          exit 1
