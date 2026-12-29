@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 47,
+  "campaignGamesAnalyzed": 48,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -380,16 +380,18 @@
       "direction": "over_penalize",
       "canonicalRule": "mate_events",
       "severity": "significant",
-      "totalHits": 1,
+      "totalHits": 2,
       "distinctGames": [
-        "sf_1900v1900_6aac744df2"
+        "sf_1900v1900_6aac744df2",
+        "cc_185785144286"
       ],
       "strataSeen": [
-        "stockfish:sf_mid:long_gt100"
+        "stockfish:sf_mid:long_gt100",
+        "chesscom:intermediate:short_lt40"
       ],
-      "reproductionRate": 0.125,
-      "avgWinLossImpact": 0.0,
-      "_winLossImpactSum": 0.0,
+      "reproductionRate": 0.0417,
+      "avgWinLossImpact": 0.0067,
+      "_winLossImpactSum": 0.0134,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -406,10 +408,21 @@
           "analyzerDepth": 16,
           "oracleDepth": 20,
           "winLossImpact": 0.0
+        },
+        {
+          "gameId": "cc_185785144286",
+          "stratum": "chesscom:intermediate:short_lt40",
+          "ply": 28,
+          "san": "f2+",
+          "actual": "miss",
+          "expected": "excellent",
+          "analyzerDepth": 18,
+          "oracleDepth": 20,
+          "winLossImpact": 0.0134
         }
       ],
       "firstSeenUtc": "2026-12-29T21:01:01Z",
-      "lastSeenUtc": "2026-12-29T21:01:01Z"
+      "lastSeenUtc": "2026-12-29T22:48:22Z"
     },
     "epoch-002::classification_mismatch::over_penalize::mistake_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::mistake_winloss",
@@ -781,35 +794,35 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 47,
-    "chesscom": 10,
+    "total": 48,
+    "chesscom": 11,
     "lichess": 9,
     "stockfish": 11,
     "edgeCase": 17
   },
-  "totalGamesAllTime": 48,
+  "totalGamesAllTime": 49,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_1064427862",
+    "id": "cc_185785144286",
     "source": "chesscom",
-    "rating": 1733,
-    "whiteRating": 1099,
-    "blackRating": 2367,
-    "ratingBand": "advanced",
+    "rating": 1050,
+    "whiteRating": 100,
+    "blackRating": 2000,
+    "ratingBand": "intermediate",
     "lengthBucket": "short_lt40",
-    "stratum": "chesscom:advanced:short_lt40",
-    "timeControl": "daily",
+    "stratum": "chesscom:intermediate:short_lt40",
+    "timeControl": "rapid",
     "category": "online_real",
     "halfmoveClock": null,
-    "plies": 17,
-    "durationSec": 46.56,
-    "movesFingerprint": "a7fd7489c30773cd5af68ae1",
+    "plies": 32,
+    "durationSec": 57.03,
+    "movesFingerprint": "33c5529c70e40d224f0bb83a",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.66,
-    "newDefectsCount": 0,
+    "oracleCaps": 90.79,
+    "newDefectsCount": 1,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
@@ -817,7 +830,7 @@
   },
   "openDefectsCount": {
     "blocker": 1,
-    "significant": 14,
+    "significant": 15,
     "minor": 0
   },
   "lastPromptSent": null,
@@ -843,8 +856,6 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -852,7 +863,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:47:17Z"
+      "lastCheckedUtc": "2026-12-29T22:48:20Z"
     },
     "groq": {
       "configured": true,
@@ -866,12 +877,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:47:20Z",
-  "lastUpdatedCairo": "2026-12-30 00:47:20 EET",
-  "lastDefectSource": "stockfish",
+  "lastUpdatedUtc": "2026-12-29T22:48:22Z",
+  "lastUpdatedCairo": "2026-12-30 00:48:22 EET",
+  "lastDefectSource": "chesscom",
   "recentDefectBands": [
-    "sf_mid",
     "high",
-    "sf_strong"
+    "sf_strong",
+    "intermediate"
   ]
 }

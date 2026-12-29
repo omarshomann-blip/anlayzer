@@ -2830,6 +2830,161 @@
       "status": "open",
       "firstSeenUtc": "2026-12-29T22:32:47Z",
       "lastSeenUtc": "2026-12-29T22:32:47Z"
+    },
+    {
+      "id": "D-E41A0CC4",
+      "fingerprint": "oracle_cls_gap:miss_vs_excellent",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "cc_185785144286"
+      ],
+      "hashGameIds": {
+        "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202": [
+          "cc_185785144286"
+        ]
+      },
+      "lastAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "firstEvidence": {
+        "gameId": "cc_185785144286",
+        "source": "chesscom",
+        "rating": 1050,
+        "whiteRating": 100,
+        "blackRating": 2000,
+        "timeControl": "rapid",
+        "category": "online_real",
+        "ratingBand": "intermediate",
+        "ply": 28,
+        "fen": "r1b1k1nr/pppp1p1p/5q2/2b5/2n1P3/2N2p2/P2P2PP/R2RK3 b kq - 1 14",
+        "san": "f2+",
+        "field": "classification",
+        "actual": "miss",
+        "expected": "excellent",
+        "divergenceType": "classification_threshold_gap",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0134,
+        "oracleCpLossCapped": 0.0,
+        "oracleEvalBefore": -1000.0,
+        "oracleEvalAfter": -1168.0,
+        "oracleDepth": 20,
+        "oracleMateEvent": "slower_mate",
+        "oracleMateIn": 2,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "Qd4",
+        "oraclePv": [
+          "Qd4",
+          "gxf3",
+          "Qf2#"
+        ],
+        "analyzerEvalBefore": -9997,
+        "analyzerEvalAfter": -1379,
+        "analyzerDepth": 18,
+        "analyzerDepthAfter": 14,
+        "analyzerBestSan": "Qh4+",
+        "analyzerWinLoss": 0.86,
+        "analyzerCpLoss": 0,
+        "analyzerMateEvent": "lost_mate_to_position",
+        "analyzerMateIn": 3,
+        "ruleCode": "mate_events",
+        "analyzerReasonAr": "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية."
+      },
+      "evidence": {
+        "gameId": "cc_185785144286",
+        "source": "chesscom",
+        "rating": 1050,
+        "whiteRating": 100,
+        "blackRating": 2000,
+        "timeControl": "rapid",
+        "category": "online_real",
+        "ratingBand": "intermediate",
+        "ply": 28,
+        "fen": "r1b1k1nr/pppp1p1p/5q2/2b5/2n1P3/2N2p2/P2P2PP/R2RK3 b kq - 1 14",
+        "san": "f2+",
+        "field": "classification",
+        "actual": "miss",
+        "expected": "excellent",
+        "divergenceType": "classification_threshold_gap",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0134,
+        "oracleCpLossCapped": 0.0,
+        "oracleEvalBefore": -1000.0,
+        "oracleEvalAfter": -1168.0,
+        "oracleDepth": 20,
+        "oracleMateEvent": "slower_mate",
+        "oracleMateIn": 2,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "Qd4",
+        "oraclePv": [
+          "Qd4",
+          "gxf3",
+          "Qf2#"
+        ],
+        "analyzerEvalBefore": -9997,
+        "analyzerEvalAfter": -1379,
+        "analyzerDepth": 18,
+        "analyzerDepthAfter": 14,
+        "analyzerBestSan": "Qh4+",
+        "analyzerWinLoss": 0.86,
+        "analyzerCpLoss": 0,
+        "analyzerMateEvent": "lost_mate_to_position",
+        "analyzerMateIn": 3,
+        "ruleCode": "mate_events",
+        "analyzerReasonAr": "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية."
+      },
+      "evidenceList": [
+        {
+          "gameId": "cc_185785144286",
+          "source": "chesscom",
+          "rating": 1050,
+          "whiteRating": 100,
+          "blackRating": 2000,
+          "timeControl": "rapid",
+          "category": "online_real",
+          "ratingBand": "intermediate",
+          "ply": 28,
+          "fen": "r1b1k1nr/pppp1p1p/5q2/2b5/2n1P3/2N2p2/P2P2PP/R2RK3 b kq - 1 14",
+          "san": "f2+",
+          "field": "classification",
+          "actual": "miss",
+          "expected": "excellent",
+          "divergenceType": "classification_threshold_gap",
+          "evalPerspective": "white",
+          "oracleWinLoss": 0.0134,
+          "oracleCpLossCapped": 0.0,
+          "oracleEvalBefore": -1000.0,
+          "oracleEvalAfter": -1168.0,
+          "oracleDepth": 20,
+          "oracleMateEvent": "slower_mate",
+          "oracleMateIn": 2,
+          "oracleHorizonProtected": false,
+          "oracleBestSan": "Qd4",
+          "oraclePv": [
+            "Qd4",
+            "gxf3",
+            "Qf2#"
+          ],
+          "analyzerEvalBefore": -9997,
+          "analyzerEvalAfter": -1379,
+          "analyzerDepth": 18,
+          "analyzerDepthAfter": 14,
+          "analyzerBestSan": "Qh4+",
+          "analyzerWinLoss": 0.86,
+          "analyzerCpLoss": 0,
+          "analyzerMateEvent": "lost_mate_to_position",
+          "analyzerMateIn": 3,
+          "ruleCode": "mate_events",
+          "analyzerReasonAr": "فرصة ضائعة: أضعت ماتاً إجبارياً وتراجعت لأفضلية رقمية."
+        }
+      ],
+      "rootCauseHypothesis": "اختلاف تصنيف النقلة f2+ عند ply 28: المحلل أعطى miss بينما Oracle العميق أعطى excellent (أفضل نقلة: Qd4).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-29T22:48:22Z",
+      "lastSeenUtc": "2026-12-29T22:48:22Z"
     }
   ],
   "watchedBuckets": {
@@ -3205,16 +3360,18 @@
       "direction": "over_penalize",
       "canonicalRule": "mate_events",
       "severity": "significant",
-      "totalHits": 1,
+      "totalHits": 2,
       "distinctGames": [
-        "sf_1900v1900_6aac744df2"
+        "sf_1900v1900_6aac744df2",
+        "cc_185785144286"
       ],
       "strataSeen": [
-        "stockfish:sf_mid:long_gt100"
+        "stockfish:sf_mid:long_gt100",
+        "chesscom:intermediate:short_lt40"
       ],
-      "reproductionRate": 0.125,
-      "avgWinLossImpact": 0.0,
-      "_winLossImpactSum": 0.0,
+      "reproductionRate": 0.0417,
+      "avgWinLossImpact": 0.0067,
+      "_winLossImpactSum": 0.0134,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -3231,10 +3388,21 @@
           "analyzerDepth": 16,
           "oracleDepth": 20,
           "winLossImpact": 0.0
+        },
+        {
+          "gameId": "cc_185785144286",
+          "stratum": "chesscom:intermediate:short_lt40",
+          "ply": 28,
+          "san": "f2+",
+          "actual": "miss",
+          "expected": "excellent",
+          "analyzerDepth": 18,
+          "oracleDepth": 20,
+          "winLossImpact": 0.0134
         }
       ],
       "firstSeenUtc": "2026-12-29T21:01:01Z",
-      "lastSeenUtc": "2026-12-29T21:01:01Z"
+      "lastSeenUtc": "2026-12-29T22:48:22Z"
     },
     "epoch-002::classification_mismatch::over_penalize::mistake_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::mistake_winloss",
