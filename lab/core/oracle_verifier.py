@@ -17,10 +17,11 @@ import math
 import os
 import re
 import shutil
+import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .storage import classify_root_family
+from .storage import classify_root_family, redact_secrets
 
 
 DEFAULT_MATE_CAP_CP = 1000
@@ -758,6 +759,217 @@ def compare_analyzer_with_oracle(
     return defects
 
 
+def _find_stockfish_binary() -> Optional[str]:
+    env_path = os.environ.get("STOCKFISH_PATH", "").strip()
+    if env_path and os.path.isfile(env_path):
+        return env_path
+    for candidate in (
+        shutil.which("stockfish"),
+        "/usr/local/bin/stockfish",
+        "/usr/games/stockfish",
+        "/usr/bin/stockfish",
+    ):
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _extract_engine_returncode_and_stderr(engine: Any, exc: BaseException) -> Tuple[Optional[int], str]:
+    rc: Optional[int] = None
+    stderr_txt = ""
+    if engine is not None:
+        proc = getattr(engine, "transport", None)
+        if proc is None:
+            proto = getattr(engine, "protocol", None)
+            proc = getattr(proto, "transport", None) if proto is not None else None
+        if proc is not None:
+            get_rc = getattr(proc, "get_returncode", None)
+            if callable(get_rc):
+                try:
+                    rc = get_rc()
+                except Exception:
+                    rc = None
+            elif hasattr(proc, "returncode"):
+                rc = getattr(proc, "returncode", None)
+            stderr_obj = getattr(proc, "get_pipe_transport", None)
+            if callable(stderr_obj):
+                try:
+                    err_pipe = stderr_obj(2)
+                    if err_pipe is not None and hasattr(err_pipe, "read"):
+                        raw = err_pipe.read()
+                        stderr_txt = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+                except Exception:
+                    pass
+            if not stderr_txt:
+                direct_err = getattr(proc, "stderr", None)
+                if direct_err is not None and callable(getattr(direct_err, "read", None)):
+                    try:
+                        raw = direct_err.read()
+                        stderr_txt = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw or "")
+                    except Exception:
+                        pass
+    if rc is None:
+        m = re.search(r"exit code:\s*(-?\d+)", str(exc))
+        if m:
+            try:
+                rc = int(m.group(1))
+            except ValueError:
+                rc = None
+    return rc, redact_secrets(stderr_txt).strip()[:600]
+
+
+def _safe_quit_engine(engine: Any) -> None:
+    if engine is None:
+        return
+    try:
+        engine.quit()
+    except Exception:
+        pass
+    try:
+        close_fn = getattr(engine, "close", None)
+        if callable(close_fn):
+            close_fn()
+    except Exception:
+        pass
+    proc = getattr(engine, "transport", None)
+    if proc is None:
+        proto = getattr(engine, "protocol", None)
+        proc = getattr(proto, "transport", None) if proto is not None else None
+    if proc is not None:
+        for method_name in ("terminate", "kill"):
+            fn = getattr(proc, method_name, None)
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    pass
+
+
+def _log_engine_crash(
+    *,
+    component: str,
+    game_id: str,
+    ply: Any,
+    fen: str,
+    last_move: Optional[str],
+    sf_path: str,
+    threads: int,
+    hash_mb: int,
+    engine: Any,
+    exc: BaseException,
+    attempt: str,
+) -> None:
+    rc, stderr_txt = _extract_engine_returncode_and_stderr(engine, exc)
+    print(
+        f"[{component}] ENGINE CRASH ({attempt}): {type(exc).__name__}: {exc}\n"
+        f"  game_id={game_id} | ply={ply} | last_move={last_move or 'none'}\n"
+        f"  fen={fen}\n"
+        f"  stockfish_path={sf_path} | Threads={threads} | Hash={hash_mb}MB | returncode={rc}\n"
+        f"  stderr={stderr_txt or '<empty>'}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _spawn_oracle_engine(sf_path: str, chess_engine_mod: Any, threads: int, hash_mb: int) -> Any:
+    eng = chess_engine_mod.SimpleEngine.popen_uci(sf_path)
+    eng.configure({"Threads": max(1, int(threads)), "Hash": max(16, int(hash_mb))})
+    try:
+        proto = getattr(eng, "protocol", None)
+        if proto is not None and hasattr(proto, "send_line"):
+            proto.send_line("ucinewgame")
+        eng.ping()
+    except Exception:
+        pass
+    return eng
+
+
+def _is_analyzable_board(board: Any) -> bool:
+    if board is None:
+        return False
+    if not board.is_valid():
+        return False
+    if board.is_game_over(claim_draw=True):
+        return False
+    return int(board.legal_moves.count()) > 0
+
+
+def _analyse_with_single_recovery(
+    *,
+    engine_holder: List[Any],
+    cfg_holder: List[Tuple[int, int]],
+    board: Any,
+    limit: Any,
+    multipv: int,
+    chess_engine_mod: Any,
+    sf_path: str,
+    game_id: str,
+    ply: Any,
+    last_move: Optional[str],
+    recovery_used: List[bool],
+) -> Any:
+    """Run engine.analyse sequentially with board guard and AT MOST one restart (Threads=1, Hash=64)."""
+    if not _is_analyzable_board(board):
+        return []
+    legal_count = max(1, int(board.legal_moves.count()))
+    eff_mpv = max(1, min(int(multipv), legal_count))
+    fen = board.fen()
+    cur_threads, cur_hash = cfg_holder[0]
+    engine = engine_holder[0]
+    try:
+        if engine is None:
+            raise chess_engine_mod.EngineTerminatedError("Oracle engine instance is None")
+        return engine.analyse(board, limit, multipv=eff_mpv)
+    except (chess_engine_mod.EngineTerminatedError, OSError) as exc:
+        _log_engine_crash(
+            component="oracle_verifier",
+            game_id=game_id,
+            ply=ply,
+            fen=fen,
+            last_move=last_move,
+            sf_path=sf_path,
+            threads=cur_threads,
+            hash_mb=cur_hash,
+            engine=engine,
+            exc=exc,
+            attempt="initial",
+        )
+        _safe_quit_engine(engine)
+        engine_holder[0] = None
+        if recovery_used[0]:
+            raise RuntimeError(
+                f"Oracle Stockfish crashed again on {game_id} ply={ply} fen={fen} "
+                f"after single recovery retry: {type(exc).__name__}: {exc}"
+            ) from exc
+        recovery_used[0] = True
+        rec_threads, rec_hash = 1, 64
+        rec_engine = _spawn_oracle_engine(sf_path, chess_engine_mod, rec_threads, rec_hash)
+        engine_holder[0] = rec_engine
+        cfg_holder[0] = (rec_threads, rec_hash)
+        try:
+            return rec_engine.analyse(board, limit, multipv=eff_mpv)
+        except (chess_engine_mod.EngineTerminatedError, OSError) as retry_exc:
+            _log_engine_crash(
+                component="oracle_verifier",
+                game_id=game_id,
+                ply=ply,
+                fen=fen,
+                last_move=last_move,
+                sf_path=sf_path,
+                threads=rec_threads,
+                hash_mb=rec_hash,
+                engine=rec_engine,
+                exc=retry_exc,
+                attempt="recovery_retry_1",
+            )
+            _safe_quit_engine(rec_engine)
+            engine_holder[0] = None
+            raise RuntimeError(
+                f"Oracle Stockfish crashed twice on same position ({game_id} ply={ply} fen={fen}): "
+                f"{type(retry_exc).__name__}: {retry_exc}"
+            ) from retry_exc
+
+
 def verify_game_with_oracle(
     pgn_text: str,
     game_id: str,
@@ -782,7 +994,7 @@ def verify_game_with_oracle(
     if analyzer_result:
         defects.extend(audit_arabic_text_and_numbers(analyzer_result, game_id, mate_cap=mate_cap))
 
-    sf_path = shutil.which("stockfish")
+    sf_path = _find_stockfish_binary()
     if not sf_path:
         return {
             "oracleRan": False,
@@ -815,9 +1027,12 @@ def verify_game_with_oracle(
         })
         return {"oracleRan": False, "oracleSkipReason": "pgn_parse_failed", "moves": [], "metrics": {}}, defects
 
-    threads_cfg = int(oracle_cfg.get("threads") or 0)
-    auto_threads = threads_cfg if threads_cfg > 0 else max(1, min(4, (os.cpu_count() or 2)))
-    hash_mb = max(64, int(oracle_cfg.get("hashMb") or 256))
+    env_threads = os.environ.get("STOCKFISH_THREADS", "").strip()
+    env_hash = os.environ.get("STOCKFISH_HASH_MB", "").strip()
+    threads_cfg = int(env_threads) if env_threads.isdigit() else int(oracle_cfg.get("threads") or 1)
+    auto_threads = max(1, min(2, threads_cfg if threads_cfg > 0 else 1))
+    hash_mb_raw = int(env_hash) if env_hash.isdigit() else int(oracle_cfg.get("hashMb") or 128)
+    hash_mb = max(32, min(256, hash_mb_raw))
     sweep_depth = int(oracle_cfg.get("sweepDepth") or 14)
     sweep_mpv = int(oracle_cfg.get("sweepMultiPv") or 3)
     deep_depth = int(oracle_cfg.get("deepDepth") or 20)
@@ -835,37 +1050,64 @@ def verify_game_with_oracle(
         int(m["ply"]): m for m in (analyzer_result or {}).get("moves", []) if m.get("ply") is not None
     }
 
-    engine = None
+    engine_holder: List[Any] = [None]
+    cfg_holder: List[Tuple[int, int]] = [(auto_threads, hash_mb)]
+    recovery_used: List[bool] = [False]
     oracle_moves: List[Dict[str, Any]] = []
     try:
-        engine = chess.engine.SimpleEngine.popen_uci(sf_path)
-        engine.configure({"Threads": auto_threads, "Hash": hash_mb})
+        engine_holder[0] = _spawn_oracle_engine(sf_path, chess.engine, auto_threads, hash_mb)
 
         board = game.board()
         mainline = list(game.mainline_moves())
         sweep_limit = chess.engine.Limit(depth=sweep_depth)
         deep_limit = chess.engine.Limit(depth=deep_depth)
 
-        # Pass 1: Fast sweep (with wall-time deadline)
+        # Pass 1: Fast sweep (sequential, validated board, single-retry crash recovery)
         sweep_infos: List[List[Dict[str, Any]]] = []
         fens_before: List[str] = []
+        prev_uci: Optional[str] = None
         for ply_idx, mv in enumerate(mainline):
             if time.monotonic() >= deadline_monotonic:
                 oracle_timed_out = True
                 break
             fens_before.append(board.fen())
-            if board.is_game_over(claim_draw=True):
+            if not _is_analyzable_board(board):
                 sweep_infos.append([])
                 break
-            info = engine.analyse(board, sweep_limit, multipv=min(sweep_mpv, max(1, board.legal_moves.count())))
-            sweep_infos.append(info if isinstance(info, list) else [info])
+            info = _analyse_with_single_recovery(
+                engine_holder=engine_holder,
+                cfg_holder=cfg_holder,
+                board=board,
+                limit=sweep_limit,
+                multipv=sweep_mpv,
+                chess_engine_mod=chess.engine,
+                sf_path=sf_path,
+                game_id=game_id,
+                ply=ply_idx + 1,
+                last_move=prev_uci,
+                recovery_used=recovery_used,
+            )
+            sweep_infos.append(info if isinstance(info, list) else ([info] if info else []))
             board.push(mv)
+            prev_uci = mv.uci()
         final_info = (
-            engine.analyse(board, sweep_limit, multipv=1)
-            if (not oracle_timed_out and not board.is_game_over(claim_draw=True))
+            _analyse_with_single_recovery(
+                engine_holder=engine_holder,
+                cfg_holder=cfg_holder,
+                board=board,
+                limit=sweep_limit,
+                multipv=1,
+                chess_engine_mod=chess.engine,
+                sf_path=sf_path,
+                game_id=game_id,
+                ply=len(mainline),
+                last_move=prev_uci,
+                recovery_used=recovery_used,
+            )
+            if (not oracle_timed_out and _is_analyzable_board(board))
             else []
         )
-        final_list = final_info if isinstance(final_info, list) else [final_info]
+        final_list = final_info if isinstance(final_info, list) else ([final_info] if final_info else [])
 
         # Build Pass 1 records and decide Pass 2 adaptive deepening
         board = game.board()
@@ -985,12 +1227,23 @@ def verify_game_with_oracle(
                     else chess.engine.Limit(depth=target_deep)
                 )
                 prev_board = chess.Board(fen_b)
-                d_info = engine.analyse(
-                    prev_board,
-                    move_deep_limit,
-                    multipv=min(deep_mpv, max(1, prev_board.legal_moves.count())),
-                )
-                d_lines = d_info if isinstance(d_info, list) else [d_info]
+                if not _is_analyzable_board(prev_board):
+                    d_lines = []
+                else:
+                    d_info = _analyse_with_single_recovery(
+                        engine_holder=engine_holder,
+                        cfg_holder=cfg_holder,
+                        board=prev_board,
+                        limit=move_deep_limit,
+                        multipv=deep_mpv,
+                        chess_engine_mod=chess.engine,
+                        sf_path=sf_path,
+                        game_id=game_id,
+                        ply=ply,
+                        last_move=mv.uci(),
+                        recovery_used=recovery_used,
+                    )
+                    d_lines = d_info if isinstance(d_info, list) else ([d_info] if d_info else [])
                 if d_lines and d_lines[0].get("score"):
                     db_cp, db_mate = _score_to_cp_mate(d_lines[0]["score"], pov_white=mover_white)
                     eff_b_cp, eff_b_mate = db_cp, db_mate
@@ -1005,8 +1258,20 @@ def verify_game_with_oracle(
                             if pvm in tmp.legal_moves:
                                 pv_san.append(tmp.san(pvm))
                                 tmp.push(pvm)
-                    da_info = engine.analyse(board, move_deep_limit, multipv=1)
-                    da_top = da_info[0] if isinstance(da_info, list) else da_info
+                    da_info = _analyse_with_single_recovery(
+                        engine_holder=engine_holder,
+                        cfg_holder=cfg_holder,
+                        board=board,
+                        limit=move_deep_limit,
+                        multipv=1,
+                        chess_engine_mod=chess.engine,
+                        sf_path=sf_path,
+                        game_id=game_id,
+                        ply=ply,
+                        last_move=mv.uci(),
+                        recovery_used=recovery_used,
+                    )
+                    da_top = da_info[0] if (isinstance(da_info, list) and da_info) else (da_info if isinstance(da_info, dict) else None)
                     da_cp, da_mate = (
                         _score_to_cp_mate(da_top["score"], pov_white=mover_white)
                         if da_top and da_top.get("score")
@@ -1086,17 +1351,16 @@ def verify_game_with_oracle(
                 )
             )
     finally:
-        if engine is not None:
-            try:
-                engine.quit()
-            except Exception:
-                pass
+        _safe_quit_engine(engine_holder[0])
+        engine_holder[0] = None
 
+    used_threads, used_hash = cfg_holder[0]
     return {
         "oracleRan": True,
         "oracleTimedOut": oracle_timed_out,
-        "threads": auto_threads,
-        "hashMb": hash_mb,
+        "oracleRecoveredSingleThread": recovery_used[0],
+        "threads": used_threads,
+        "hashMb": used_hash,
         "sweepDepth": sweep_depth,
         "deepDepth": deep_depth,
         "moves": oracle_moves,
