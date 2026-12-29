@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 22,
+  "campaignGamesAnalyzed": 23,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -15,22 +15,24 @@
       "direction": "over_penalize",
       "canonicalRule": "inaccuracy_winloss",
       "severity": "significant",
-      "totalHits": 4,
+      "totalHits": 5,
       "distinctGames": [
         "li_bccbd04a44f2",
         "cc_187607295311",
         "cc_184745823232",
-        "li_f17814549f63"
+        "li_f17814549f63",
+        "sf_700v700_a7c5ca18b9"
       ],
       "strataSeen": [
         "lichess:high:mid_40_100",
         "chesscom:high:mid_40_100",
         "chesscom:intermediate:mid_40_100",
-        "lichess:advanced:long_gt100"
+        "lichess:advanced:long_gt100",
+        "stockfish:sf_mid:mid_40_100"
       ],
-      "reproductionRate": 0.1818,
-      "avgWinLossImpact": 0.0161,
-      "_winLossImpactSum": 0.0645,
+      "reproductionRate": 0.2174,
+      "avgWinLossImpact": 0.0196,
+      "_winLossImpactSum": 0.0978,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -80,10 +82,21 @@
           "analyzerDepth": 15,
           "oracleDepth": 17,
           "winLossImpact": 0.0311
+        },
+        {
+          "gameId": "sf_700v700_a7c5ca18b9",
+          "stratum": "stockfish:sf_mid:mid_40_100",
+          "ply": 6,
+          "san": "Be7",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "analyzerDepth": 16,
+          "oracleDepth": 18,
+          "winLossImpact": 0.0333
         }
       ],
       "firstSeenUtc": "2026-12-29T20:44:15Z",
-      "lastSeenUtc": "2026-12-29T21:23:59Z"
+      "lastSeenUtc": "2026-12-29T22:09:54Z"
     },
     "epoch-002::classification_mismatch::under_penalize::best_equal_eval": {
       "clusterKey": "epoch-002::classification_mismatch::under_penalize::best_equal_eval",
@@ -325,46 +338,46 @@
       "confirmed": true
     }
   },
-  "commitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
+  "commitSha": "e5084657161b2856213147dfee7a1698278d55b9",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedCommitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
   "lockedAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 22,
+    "total": 23,
     "chesscom": 4,
     "lichess": 5,
-    "stockfish": 4,
+    "stockfish": 5,
     "edgeCase": 9
   },
-  "totalGamesAllTime": 23,
+  "totalGamesAllTime": 24,
   "currentGame": null,
   "lastGame": {
-    "id": "li_f17814549f63",
-    "source": "lichess",
-    "rating": 1613,
-    "whiteRating": 1726,
-    "blackRating": 1500,
-    "ratingBand": "advanced",
-    "lengthBucket": "long_gt100",
-    "stratum": "lichess:advanced:long_gt100",
-    "timeControl": "classical",
-    "category": "online_real",
+    "id": "sf_700v700_a7c5ca18b9",
+    "source": "stockfish",
+    "rating": 700,
+    "whiteRating": 700,
+    "blackRating": 700,
+    "ratingBand": "sf_mid",
+    "lengthBucket": "mid_40_100",
+    "stratum": "stockfish:sf_mid:mid_40_100",
+    "timeControl": "local_engine",
+    "category": "sparring_700v700",
     "halfmoveClock": null,
-    "plies": 117,
-    "durationSec": 253.58,
-    "movesFingerprint": "f17814549f63829135ac185a",
+    "plies": 51,
+    "durationSec": 78.53,
+    "movesFingerprint": "a7c5ca18b9e9e5c714821597",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 91.49,
+    "oracleCaps": 92.34,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف `reasonAr` مقارنة بالقيم الرقمية في `analyzerSummary` لبعض النقلات."
+    "advisorySummary": "تم رصد تناقض دلالي في وصف النقلات بين المحلل وOracle، مع وجود عيب تصنيفي مسجل مسبقاً."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -376,11 +389,11 @@
     "github": {
       "configured": true,
       "httpStatus": 200,
-      "remaining": 4995,
+      "remaining": 4997,
       "limit": 5000,
-      "resetUtc": 1798577990,
+      "resetUtc": 1798583171,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T20:40:50Z"
+      "lastCheckedUtc": "2026-12-29T21:23:59Z"
     },
     "gemini": {
       "configuredCount": 6,
@@ -403,7 +416,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:23:52Z"
+      "lastCheckedUtc": "2026-12-29T22:09:47Z"
     },
     "groq": {
       "configured": true,
@@ -417,12 +430,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:23:59Z",
-  "lastUpdatedCairo": "2026-12-29 23:23:59 EET",
-  "lastDefectSource": "lichess",
+  "lastUpdatedUtc": "2026-12-29T22:09:54Z",
+  "lastUpdatedCairo": "2026-12-30 00:09:54 EET",
+  "lastDefectSource": "stockfish",
   "recentDefectBands": [
-    "sf_unequal",
     "intermediate",
-    "advanced"
+    "advanced",
+    "sf_mid"
   ]
 }
