@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 44,
+  "campaignGamesAnalyzed": 45,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -781,39 +781,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 44,
+    "total": 45,
     "chesscom": 9,
     "lichess": 8,
     "stockfish": 11,
-    "edgeCase": 16
+    "edgeCase": 17
   },
-  "totalGamesAllTime": 45,
+  "totalGamesAllTime": 46,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_2600v2600_1cdea77b47",
-    "source": "stockfish",
-    "rating": 2600,
-    "whiteRating": 2600,
-    "blackRating": 2600,
-    "ratingBand": "sf_strong",
-    "lengthBucket": "long_gt100",
-    "stratum": "stockfish:sf_strong:long_gt100",
-    "timeControl": "local_engine",
-    "category": "sparring_2600v2600",
-    "halfmoveClock": null,
-    "plies": 140,
-    "durationSec": 225.01,
-    "movesFingerprint": "1cdea77b476de8cbbb9df537",
+    "id": "edge_tactical_fork",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "tactical_fork",
+    "halfmoveClock": 0,
+    "plies": 3,
+    "durationSec": 5.97,
+    "movesFingerprint": "82c23cc845bee0edad93d1a6",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.46,
+    "oracleCaps": 98.78,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات مقارنة بالقيم الرقمية في JSON."
+    "advisorySummary": "تناقض دلالي في تصنيف النقلة الثانية (ply 2) بين الشرح العربي والبيانات الرقمية."
   },
   "openDefectsCount": {
     "blocker": 1,
@@ -843,14 +843,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:43:46Z"
+      "lastCheckedUtc": "2026-12-29T22:44:01Z"
     },
     "groq": {
       "configured": true,
@@ -864,8 +863,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:43:52Z",
-  "lastUpdatedCairo": "2026-12-30 00:43:52 EET",
+  "lastUpdatedUtc": "2026-12-29T22:44:02Z",
+  "lastUpdatedCairo": "2026-12-30 00:44:02 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
