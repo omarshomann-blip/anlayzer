@@ -67,7 +67,7 @@ jobs:
             python3 scripts/reset_to_v8_clean.py --dry-run ${EXTRA_ARGS} | tee /tmp/clean_reset.log
             echo "mode=dry_run" >> "$GITHUB_OUTPUT"
           else
-            scripts/git_safe_push.sh \
+            bash scripts/git_safe_push.sh \
               --message "chore(clean): reset to v8 clean baseline [skip ci]" \
               --regen-cmd "python3 scripts/reset_to_v8_clean.py --apply --confirm DELETE_PRE_V8 ${EXTRA_ARGS} | tee /tmp/clean_reset.log" \
               -- lab/state lab/archive lab/prompts
