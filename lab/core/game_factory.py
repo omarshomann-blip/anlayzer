@@ -1,6 +1,6 @@
 """Diverse chess game & legal edge-case factory (Sources A + B only).
 
-ChessLab v6.0 (rev 600):
+ChessLab:
 - Source A (Online real games): Chess.com Public API + Lichess Public API with 429 exponential backoff.
 - Source B (Local): Stockfish vs Stockfish (diverse equal/unequal ratings) + programmatic legal
   edge-case and tactical games validated strictly with `python-chess`.
