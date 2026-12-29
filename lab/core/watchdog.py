@@ -64,6 +64,7 @@ from .storage import (
     atomic_write_text,
     commit_and_push,
     format_repair_prompt_alert,
+    get_lab_version,
     redact_secrets,
     send_telegram_text,
     utc_now_iso,
@@ -89,7 +90,7 @@ STATE_FILES: Tuple[Tuple[str, Path], ...] = (
 
 _MINIMAL_TEMPLATES: Dict[str, Dict[str, Any]] = {
     "lab/state/control.json": {
-        "schemaVersion": "6.0",
+        "schemaVersion": "8.0",
         "command": "none",
         "commandId": None,
         "requestedAtUtc": None,
@@ -97,8 +98,8 @@ _MINIMAL_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "forcePromptRequested": False,
     },
     "lab/state/state.json": {
-        "schemaVersion": "6.0",
-        "scriptRev": 600,
+        "schemaVersion": "8.0",
+        "scriptRev": 800,
         "status": "PAUSED_MANUAL",
         "statusReason": "أُعيد إنشاء state.json بالقالب الأدنى الآمن بواسطة watchdog.",
         "commitSha": None,
@@ -124,13 +125,13 @@ _MINIMAL_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "lastUpdatedCairo": None,
     },
     "lab/state/defects.json": {
-        "schemaVersion": "6.0",
-        "scriptRev": 600,
+        "schemaVersion": "8.0",
+        "scriptRev": 800,
         "openDefects": [],
         "promptHistory": [],
     },
     "lab/state/seen_hashes.json": {
-        "schemaVersion": "6.0",
+        "schemaVersion": "8.0",
         "limit": 5000,
         "hashes": [],
         "gameIds": [],
@@ -439,6 +440,10 @@ def check_and_repair_state_files(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
                 notes.append(f"استعادة {rel} من آخر commit سليم")
             else:
                 obj = json.loads(json.dumps(_MINIMAL_TEMPLATES[rel]))
+                ver, rev = get_lab_version()
+                obj["schemaVersion"] = ver
+                if "scriptRev" in obj:
+                    obj["scriptRev"] = rev
                 notes.append(f"إعادة بناء {rel} بالقالب الأدنى الآمن")
             atomic_write_json(abs_path, obj)
             repaired_files.append(rel)
