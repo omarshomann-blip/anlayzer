@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .storage import compute_pgn_hash
+from .storage import compute_moves_fingerprint, compute_pgn_hash, get_version_label
 
 # Each edge case uses strictly legal SAN moves from the initial position OR a legal starting FEN.
 # Every single case is verifiable by both python-chess and chess.js.
@@ -264,7 +264,7 @@ def _format_pgn(case: Dict[str, Any], game_id: str) -> str:
     if case.get("raw_pgn"):
         return str(case["raw_pgn"])
     headers = [
-        '[Event "ChessLab v6.0 EdgeCase"]',
+        f'[Event "ChessLab {get_version_label()} EdgeCase"]',
         '[Site "Local"]',
         '[White "EdgeWhite"]',
         '[Black "EdgeBlack"]',
@@ -310,8 +310,12 @@ def _http_get_text(
     return None, None, "max_retries_exceeded"
 
 
-def _is_seen(seen: Dict[str, Any], pgn_hash: str, game_id: str) -> bool:
-    return pgn_hash in (seen.get("hashes") or []) or game_id in (seen.get("gameIds") or [])
+def _is_seen(seen: Dict[str, Any], pgn_hash: str, game_id: str, moves_fp: str = "") -> bool:
+    if pgn_hash in (seen.get("hashes") or []) or game_id in (seen.get("gameIds") or []):
+        return True
+    if moves_fp and moves_fp in (seen.get("movesFingerprints") or []):
+        return True
+    return False
 
 
 ONLINE_RATING_BANDS = ("beginner", "intermediate", "advanced", "high")
@@ -367,7 +371,7 @@ def _pick_chesscom_game(
     div = config.get("diversity") or {}
     timeout = int(div.get("onlineTimeoutSec") or 12)
     retries = int(div.get("onlineMaxRetries") or 3)
-    headers = {"User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)"}
+    headers = {"User-Agent": f"ChessLab/{get_version_label().lstrip('v')} (+https://github.com/omarshomann-blip/anlayzer)"}
     avoid_set = set(avoid_bands or [])
 
     # Public leaderboards across diverse time controls
@@ -424,7 +428,8 @@ def _pick_chesscom_game(
                 continue
             gid = f"cc_{str(g.get('url') or '').rstrip('/').split('/')[-1] or compute_pgn_hash(pgn)[:10]}"
             phash = compute_pgn_hash(pgn)
-            if _is_seen(seen, phash, gid):
+            mfp = compute_moves_fingerprint(pgn)
+            if _is_seen(seen, phash, gid, mfp):
                 continue
             w_r = int(((g.get("white") or {}).get("rating")) or 0)
             b_r = int(((g.get("black") or {}).get("rating")) or 0)
@@ -459,7 +464,7 @@ def _pick_lichess_game(
     timeout = int(div.get("onlineTimeoutSec") or 12)
     retries = int(div.get("onlineMaxRetries") or 3)
     headers = {
-        "User-Agent": "ChessLab/6.0 (+https://github.com/omarshomann-blip/anlayzer)",
+        "User-Agent": f"ChessLab/{get_version_label().lstrip('v')} (+https://github.com/omarshomann-blip/anlayzer)",
         "Accept": "application/x-chess-pgn",
     }
     avoid_set = set(avoid_bands or [])
@@ -485,8 +490,9 @@ def _pick_lichess_game(
         rng.shuffle(blocks)
         for pgn in blocks:
             phash = compute_pgn_hash(pgn)
+            mfp = compute_moves_fingerprint(pgn)
             gid = f"li_{phash[:12]}"
-            if _is_seen(seen, phash, gid):
+            if _is_seen(seen, phash, gid, mfp):
                 continue
             w_rating = None
             b_rating = None
@@ -665,7 +671,7 @@ def _generate_stockfish_game(
 
     board = chess.Board()
     game = chess.pgn.Game()
-    game.headers["Event"] = "ChessLab v6.0 Stockfish Sparring"
+    game.headers["Event"] = f"ChessLab {get_version_label()} Stockfish Sparring"
     game.headers["Site"] = "Local"
     game.headers["White"] = f"SF_{w_elo}"
     game.headers["Black"] = f"SF_{b_elo}"
