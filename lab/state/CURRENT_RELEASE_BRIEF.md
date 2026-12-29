@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T14:43:06Z` | Cairo: `2026-12-29 16:43:06 EET`
-- HEAD: `c90f810 | chore: auto-sync ChessLab bundles [skip ci] | 2026-12-29T14:41:13Z`
+- Generated UTC: `2026-12-29T14:50:08Z` | Cairo: `2026-12-29 16:50:08 EET`
+- HEAD: `9f40b6c | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-29T14:43:10Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=ERROR_STOPPED`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `45ffa42ef633839e` | state: `1a6164219f22ec29` | labBundle: `absent`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- 9f40b6c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - c90f810 chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 - 2bafbe0 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 3430789 Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
 - 41dc9ec Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
-- a4353b0 Update .github/workflows/update-live-context.yml (ChessLab v6.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -61,8 +61,8 @@
     - `PASS  v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags`
     - `PASS  v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants`
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52543909404`, sha `c90f8100`)
-- `v8-clean-reset.yml`: no runs
+- `update-live-context.yml`: `in_progress` (run `52545242046`, sha `9f40b6c1`)
+- `v8-clean-reset.yml`: `success` (run `52545195047`, sha `9f40b6c1`)
 - Open PRs: 0
 
 ## Locked Rules
