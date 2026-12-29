@@ -3,26 +3,51 @@
   "version": "8.0",
   "scriptRev": 800,
   "epochId": "epoch-001",
-  "status": "PAUSED_MANUAL",
-  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
-  "campaignGamesAnalyzed": 0,
+  "status": "RUNNING",
+  "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
+  "campaignGamesAnalyzed": 1,
   "campaignTargetGames": 50,
   "totalGamesAnalyzed": 0,
   "promptSeq": 3,
   "updatedAtUtc": "2026-12-29T15:15:56Z",
   "analyzerHash": "05752e020faeb57e9529a04427278cea95a8086a9d300f23ccaf5b24c67dbe27",
-  "commitSha": "361e4a303051760cd25e616d83979abf76c07e5e",
+  "commitSha": "13879ad6a58d291c86e929e6d9780a81b61343d1",
   "lastError": null,
-  "lastGame": null,
-  "lastUpdatedUtc": "2026-12-29T17:24:45Z",
-  "lastUpdatedCairo": "2026-12-29 19:24:45 EET",
+  "lastGame": {
+    "id": "cc_1045519882",
+    "source": "chesscom",
+    "rating": 2428,
+    "whiteRating": 2452,
+    "blackRating": 2404,
+    "ratingBand": "high",
+    "lengthBucket": "mid_40_100",
+    "stratum": "chesscom:high:mid_40_100",
+    "timeControl": "daily",
+    "category": "online_real",
+    "halfmoveClock": null,
+    "plies": 79,
+    "durationSec": 87.15,
+    "movesFingerprint": "73c88a27eb2600ce01470e8e",
+    "analyzerCaps": {
+      "white": null,
+      "black": null
+    },
+    "oracleCaps": 97.41,
+    "newDefectsCount": 0,
+    "geminiVerdict": "WARN",
+    "groqVerdict": "SKIPPED(priority)",
+    "openrouterVerdict": "SKIPPED(priority)",
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالبيانات الرقمية في JSON."
+  },
+  "lastUpdatedUtc": "2026-12-29T19:58:32Z",
+  "lastUpdatedCairo": "2026-12-29 21:58:32 EET",
   "lockedCommitSha": null,
   "lockedAnalyzerHash": null,
   "lockedAtUtc": null,
-  "totalGamesAllTime": 0,
+  "totalGamesAllTime": 1,
   "gamesSinceLastPrompt": {
-    "total": 0,
-    "chesscom": 0,
+    "total": 1,
+    "chesscom": 1,
     "lichess": 0,
     "stockfish": 0,
     "edgeCase": 0
@@ -36,5 +61,48 @@
   "confirmedBuckets": {},
   "currentGame": null,
   "lastPromptSent": null,
-  "apiHealth": {}
+  "apiHealth": {
+    "github": {
+      "configured": true,
+      "httpStatus": 200,
+      "remaining": 5000,
+      "limit": 5000,
+      "resetUtc": 1798577825,
+      "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
+      "lastCheckedUtc": "2026-12-29T19:57:04Z"
+    },
+    "gemini": {
+      "configuredCount": 6,
+      "okCount": 1,
+      "keys": [
+        {
+          "id": "k1",
+          "keyFormat": "AQ",
+          "httpStatus": 200,
+          "model": "gemini-3.1-flash-lite",
+          "apiVersion": "v1beta",
+          "finishReason": "STOP",
+          "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite"
+          ],
+          "status": "ok"
+        }
+      ],
+      "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
+      "lastCheckedUtc": "2026-12-29T19:58:25Z"
+    },
+    "groq": {
+      "configured": true,
+      "skipped": true,
+      "quotaSource": "احتياطي (لم يُحتج إليه بعد نجاح Gemini)"
+    },
+    "openrouter": {
+      "configured": true,
+      "skipped": true,
+      "quotaSource": "احتياطي أخير (لم يُحتج إليه)"
+    }
+  }
 }

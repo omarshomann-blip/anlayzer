@@ -4,5 +4,8 @@
   "updatedAtUtc": "2026-12-29T15:15:56Z",
   "watchedBuckets": {},
   "confirmedBuckets": {},
-  "defects": []
+  "defects": [],
+  "openDefects": [],
+  "promptHistory": [],
+  "scriptRev": 800
 }
