@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2026-12-29T21:26:06Z` | Cairo: `2026-12-29 23:26:06 EET`
-- HEAD: `4070f2a | chore(chesslab): campaign 22/50 li_f17814549f63 (lichess:advanced:long_gt100, epoch-002, rev 800) [skip ci] | 2026-12-29T21:23:59Z`
+- Generated UTC: `2026-12-29T21:40:58Z` | Cairo: `2026-12-29 23:40:58 EET`
+- HEAD: `fd9785f | Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) | 2026-12-29T23:39:49+02:00`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=RUNNING`
 - Campaign: `22 / 50` games | WATCHLIST: `5` | CONFIRMED: `1`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
-- 4070f2a chore(chesslab): campaign 22/50 li_f17814549f63 (lichess:advanced:long_gt100, epoch-002, rev 800) [skip ci] (2026-12-29)
-- 0bbd4ac chore(chesslab): campaign 21/50 edge_missed_mate_collapse (edgeCase:edgeCase:short_lt40, epoch-002, rev 800) [skip ci] (2026-12-29
-- 18db522 chore(chesslab): campaign 20/50 edge_real_stalemate (edgeCase:edgeCase:short_lt40, epoch-002, rev 800) [skip ci] (2026-12-29)
-- 24f2085 chore(chesslab): campaign 19/50 cc_184745823232 (chesscom:intermediate:mid_40_100, epoch-002, rev 800) [skip ci] (2026-12-29)
-- b78b432 chore(chesslab): campaign 18/50 edge_passed_pawn_opposition (edgeCase:edgeCase:short_lt40, epoch-002, rev 800) [skip ci] (2026-12-
+- fd9785f Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) (2026-12-29)
+- e18ed08 Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) (2026-12-29)
+- ed3c149 Update lab/core/oracle_verifier.py (ChessLab v8.0 rev 800) (2026-12-29)
+- f5a4dfe Update lab/core/game_factory.py (ChessLab v8.0 rev 800) (2026-12-29)
+- 262480f Update lab/core/game_factory.py (ChessLab v8.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -52,7 +52,7 @@
     - `TELEGRAM_CHAT_ID: ***`
     - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52557275927`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
-- `build-bundles.yml`: `success` (run `52608389994`, sha `8fc68b03`)
+- `build-bundles.yml`: `in_progress` (run `52619549742`, sha `e18ed08a`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
 - `chesslab-loop.yml`: `failure` (run `52609316247`, sha `c94814ef`)
   - job `chesslab_loop` failed log excerpt:
@@ -68,10 +68,10 @@
     - `Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
     - `LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib`
     - `STOCKFISH_PATH: /usr/games/stockfish`
-- `deploy-worker.yml`: `success` (run `52608806666`, sha `f9e6efc1`)
+- `deploy-worker.yml`: `skipped` (run `52619565994`, sha `fd9785ff`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52617042096`, sha `4070f2a8`)
+- `update-live-context.yml`: `in_progress` (run `52619575563`, sha `fd9785ff`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
