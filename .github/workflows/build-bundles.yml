@@ -1,29 +1,22 @@
-name: ChessLab Auto Build Bundles (v7.0)
+name: ChessLab Auto Build Bundles
 
 on:
   push:
     branches:
       - main
-    paths:
-      - 'scripts/analyze_pgn.py'
-      - 'scripts/analyzer_core/**'
-      - 'scripts/update_live_context.py'
-      - 'scripts/pr_guard.py'
-      - 'scripts/review_config.json'
-      - 'scripts/golden_test.py'
-      - 'scripts/benchmark_runner.py'
-      - 'scripts/canary_suite.py'
-      - 'scripts/notify_telegram.py'
-      - 'scripts/build_bundles.py'
-      - 'lab/core/**'
-      - 'lab/tuner/**'
-      - 'cloudflare/worker.js'
-      - 'src/review/classifier.ts'
-      - 'src/review/math.ts'
-      - '.github/workflows/auto-tuner.yml'
-      - '.github/workflows/pr-guard.yml'
-      - '.github/workflows/update-live-context.yml'
+    paths-ignore:
+      - 'lab/state/**'
+      - 'lab/prompts/**'
+      - 'lab/archive/**'
+      - '**/*.md'
+      - 'src/review/backendBundle.ts'
+      - 'src/components/lab/labBundle.ts'
+      - 'src/components/lab/workflowTemplates.ts'
   workflow_dispatch:
+
+concurrency:
+  group: chesslab-main-build-debounce
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -31,30 +24,59 @@ permissions:
 jobs:
   build_bundles:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
+      - name: Debounce gate (wait 120s for push batches)
+        id: debounce
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "push" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Non-push trigger (${EVENT_NAME}) — skipping debounce wait."
+            exit 0
+          fi
+          echo "Waiting 120 seconds for any queued commits in this sync batch..."
+          sleep 120
+          git fetch origin main
+          NEWER_CODE="$(git diff --name-only "${BASE_SHA}" origin/main -- \
+            . \
+            ':(exclude)lab/state/**' \
+            ':(exclude)lab/prompts/**' \
+            ':(exclude)lab/archive/**' \
+            ':(exclude)*.md' \
+            ':(exclude)**/*.md' \
+            ':(exclude)src/review/backendBundle.ts' \
+            ':(exclude)src/components/lab/labBundle.ts' \
+            ':(exclude)src/components/lab/workflowTemplates.ts')"
+          if [ -n "${NEWER_CODE}" ]; then
+            echo "Newer code commits arrived during debounce window; yielding to latest run."
+            echo "${NEWER_CODE}"
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "No newer code commits after 120s — proceeding with single batch build."
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+
       - name: Set up Python 3.11
+        if: steps.debounce.outputs.should_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Regenerate TypeScript bundles byte-for-byte
-        run: python3 scripts/build_bundles.py
-
-      - name: Commit updated bundles only if changed
+      - name: Regenerate and push bundles safely
+        if: steps.debounce.outputs.should_run == 'true'
         run: |
-          if [ -n "$(git status --porcelain src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts)" ]; then
-            git config user.name "chesslab-bundle-bot"
-            git config user.email "actions@users.noreply.github.com"
-            git add src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts
-            git commit -m "chore: auto-sync ChessLab v7.0 bundles"
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          else
-            echo "Bundles already byte-for-byte synchronized."
-          fi
+          set -euo pipefail
+          scripts/git_safe_push.sh \
+            --message "chore: auto-sync ChessLab bundles [skip ci]" \
+            --regen-cmd "python3 scripts/build_bundles.py" \
+            -- src/review/backendBundle.ts src/components/lab/labBundle.ts src/components/lab/workflowTemplates.ts
