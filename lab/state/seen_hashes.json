@@ -22,7 +22,8 @@
     "178bea7ba4e1b5474bec9095",
     "4db8cf5c227edd722b0a2539",
     "06ee9e1774bd5d8ba087df4a",
-    "f06088de4393f9cb78cdd348"
+    "f06088de4393f9cb78cdd348",
+    "4c3e1ac956ea4a54d1f2bd07"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -44,7 +45,8 @@
     "edge_tactical_pin",
     "edge_passed_pawn_opposition",
     "cc_184745823232",
-    "edge_real_stalemate"
+    "edge_real_stalemate",
+    "edge_missed_mate_collapse"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -66,6 +68,7 @@
     "178bea7ba4e1b5474bec9095",
     "4db8cf5c227edd722b0a2539",
     "06ee9e1774bd5d8ba087df4a",
-    "f06088de4393f9cb78cdd348"
+    "f06088de4393f9cb78cdd348",
+    "4c3e1ac956ea4a54d1f2bd07"
   ]
 }
