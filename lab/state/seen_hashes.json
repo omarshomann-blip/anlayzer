@@ -44,7 +44,8 @@
     "9379d03d1ab4ec25f37bf0ca",
     "cae04f80df31813733d1fc0a",
     "bf44e384540aabe5ce219d15",
-    "e910be10351a4276ced7d31b"
+    "e910be10351a4276ced7d31b",
+    "f1193cd4c49abb3b7440a8c9"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -88,7 +89,8 @@
     "sf_1000v1800_9379d03d1a",
     "cc_190176720996",
     "sf_1900v1900_bf44e38454",
-    "li_e910be10351a"
+    "li_e910be10351a",
+    "sf_500v2200_f1193cd4c4"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -132,6 +134,7 @@
     "9379d03d1ab4ec25f37bf0ca",
     "cae04f80df31813733d1fc0a",
     "bf44e384540aabe5ce219d15",
-    "e910be10351a4276ced7d31b"
+    "e910be10351a4276ced7d31b",
+    "f1193cd4c49abb3b7440a8c9"
   ]
 }
