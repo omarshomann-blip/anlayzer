@@ -97,6 +97,8 @@ jobs:
 
       - name: Run golden_test.py acceptance suite (core + regressions)
         id: golden
+        env:
+          PYTHONPATH: '.'
         run: python3 scripts/golden_test.py
 
       - name: Run benchmark_runner.py smoke verification
