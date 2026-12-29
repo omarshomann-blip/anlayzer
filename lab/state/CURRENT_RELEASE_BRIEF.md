@@ -1,19 +1,19 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T14:40:09Z` | Cairo: `2026-12-29 16:40:09 EET`
-- HEAD: `3430789 | Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) | 2026-12-29T16:38:59+02:00`
+- Generated UTC: `2026-12-29T14:43:06Z` | Cairo: `2026-12-29 16:43:06 EET`
+- HEAD: `c90f810 | chore: auto-sync ChessLab bundles [skip ci] | 2026-12-29T14:41:13Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=ERROR_STOPPED`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `45ffa42ef633839e` | state: `1a6164219f22ec29` | labBundle: `absent`
-- `LAB_BUNDLE_HASH`: `86cc00f88bbdad59`
+- `LAB_BUNDLE_HASH`: `1c36ac1e1b1ab15e`
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- c90f810 chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
+- 2bafbe0 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 3430789 Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
 - 41dc9ec Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
 - a4353b0 Update .github/workflows/update-live-context.yml (ChessLab v6.0 rev 800) (2026-12-29)
-- 19bca5d Update .github/workflows/build-bundles.yml (ChessLab v6.0 rev 800) (2026-12-29)
-- 520b930 Update .github/workflows/build-bundles.yml (ChessLab v6.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -42,10 +42,10 @@
     - `TELEGRAM_CHAT_ID: ***`
     - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52500599654`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
-- `build-bundles.yml`: `in_progress` (run `52543385729`, sha `41dc9ec1`)
+- `build-bundles.yml`: `success` (run `52543385729`, sha `41dc9ec1`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
 - `chesslab-loop.yml`: `success` (run `52540162882`, sha `cc63a714`)
-- `deploy-worker.yml`: `skipped` (run `52543414778`, sha `34307894`)
+- `deploy-worker.yml`: `success` (run `52543820264`, sha `c90f8100`)
 - `golden-test.yml`: `failure` (run `52540162868`, sha `cc63a714`)
   - job `golden-test` failed log excerpt:
     - `FAIL  v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards: (False, [{'id': 'canary_1_mate_in_1', 'passed': True, 'detail': 'checkmate_ve`
@@ -61,7 +61,7 @@
     - `PASS  v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags`
     - `PASS  v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants`
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52543422719`, sha `34307894`)
+- `update-live-context.yml`: `in_progress` (run `52543909404`, sha `c90f8100`)
 - `v8-clean-reset.yml`: no runs
 - Open PRs: 0
 
