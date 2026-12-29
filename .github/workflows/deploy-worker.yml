@@ -1,12 +1,11 @@
-name: Deploy Cloudflare Worker and Bind Telegram Webhook
+name: ChessLab Deploy Worker
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "cloudflare/**"
-      - ".github/workflows/deploy-worker.yml"
+  workflow_run:
+    workflows:
+      - "ChessLab Auto Build Bundles"
+    types:
+      - completed
   workflow_dispatch:
 
 permissions:
@@ -14,15 +13,18 @@ permissions:
 
 concurrency:
   group: deploy-cloudflare-worker
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy_and_bind:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Validate required secrets
         env:
