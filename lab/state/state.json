@@ -4,14 +4,37 @@
   "scriptRev": 800,
   "epochId": "epoch-001",
   "status": "PAUSED_MANUAL",
-  "statusReason": "Clean baseline reset (epoch-001)",
+  "statusReason": "تم الإيقاف مؤقتاً بواسطة OMARSH0MAN.",
   "campaignGamesAnalyzed": 0,
   "campaignTargetGames": 50,
   "totalGamesAnalyzed": 0,
   "promptSeq": 3,
   "updatedAtUtc": "2026-12-29T15:15:56Z",
-  "analyzerHash": null,
-  "commitSha": null,
+  "analyzerHash": "05752e020faeb57e9529a04427278cea95a8086a9d300f23ccaf5b24c67dbe27",
+  "commitSha": "361e4a303051760cd25e616d83979abf76c07e5e",
   "lastError": null,
-  "lastGame": null
+  "lastGame": null,
+  "lastUpdatedUtc": "2026-12-29T17:24:45Z",
+  "lastUpdatedCairo": "2026-12-29 19:24:45 EET",
+  "lockedCommitSha": null,
+  "lockedAnalyzerHash": null,
+  "lockedAtUtc": null,
+  "totalGamesAllTime": 0,
+  "gamesSinceLastPrompt": {
+    "total": 0,
+    "chesscom": 0,
+    "lichess": 0,
+    "stockfish": 0,
+    "edgeCase": 0
+  },
+  "openDefectsCount": {
+    "blocker": 0,
+    "significant": 0,
+    "minor": 0
+  },
+  "watchedBuckets": {},
+  "confirmedBuckets": {},
+  "currentGame": null,
+  "lastPromptSent": null,
+  "apiHealth": {}
 }
