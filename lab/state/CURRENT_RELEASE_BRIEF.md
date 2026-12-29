@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T16:05:41Z` | Cairo: `2026-12-29 18:05:41 EET`
-- HEAD: `e847cfa | chore: auto-sync ChessLab bundles [skip ci] | 2026-12-29T16:03:53Z`
+- Generated UTC: `2026-12-29T16:13:12Z` | Cairo: `2026-12-29 18:13:12 EET`
+- HEAD: `d4a7a4e | chore(control): run [skip ci] | 2026-12-29T18:11:46+02:00`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `05752e020faeb57e` | state: `unset` | labBundle: `05752e020faeb57e`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- d4a7a4e chore(control): run [skip ci] (2026-12-29)
+- 20fb84f chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - e847cfa chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 - 365dd81 Update scripts/analyzer_core/classifier.py (ChessLab v6.0 rev 800) (2026-12-29)
 - 6c6930a Update scripts/analyzer_core/classifier.py (ChessLab v6.0 rev 800) (2026-12-29)
-- d38a0be chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- 4197f81 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -44,11 +44,24 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52558840916`, sha `6c6930a4`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `success` (run `52540162882`, sha `cc63a714`)
+- `chesslab-loop.yml`: `failure` (run `52560765414`, sha `d4a7a4e4`)
+  - job `chesslab_loop` failed log excerpt:
+    - `Traceback (most recent call last):`
+    - `File "<stdin>", line 25, in <module>`
+    - `File "/home/runner/work/anlayzer/anlayzer/lab/core/storage.py", line 96, in get_version_label`
+    - `File "/home/runner/work/anlayzer/anlayzer/lab/core/storage.py", line 84, in get_lab_version`
+    - `AttributeError: 'dict' object has no attribute 'is_file'`
+    - `##[error]Process completed with exit code 1.`
+    - `PY`
+    - `shell: /usr/bin/bash -e {0}`
+    - `env:`
+    - `pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64`
+    - `PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig`
+    - `Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
 - `deploy-worker.yml`: `success` (run `52559281492`, sha `e847cfa6`)
 - `golden-test.yml`: `success` (run `52558840763`, sha `6c6930a4`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52559373539`, sha `e847cfa6`)
+- `update-live-context.yml`: `in_progress` (run `52560858643`, sha `d4a7a4e4`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
