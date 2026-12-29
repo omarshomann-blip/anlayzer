@@ -1,4 +1,4 @@
-name: ChessLab Fast API Key Check
+name: ChessLab API Key Check
 
 on:
   workflow_dispatch:
