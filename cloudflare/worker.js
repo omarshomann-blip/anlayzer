@@ -1,5 +1,5 @@
 /**
- * ChessLab v8.0 (rev 800) — Pure Telegram Proxy Cloudflare Worker (zero AI secrets).
+ * ChessLab — Pure Telegram Proxy Cloudflare Worker (zero AI secrets).
  *
  * Production secrets required in Cloudflare Worker ONLY:
  * - GITHUB_PAT (fallback: GH_PAT, then GITHUB_TOKEN)
@@ -391,7 +391,7 @@ async function writeControlJson(env, commandObj, fetchImpl = fetch) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const cur = await readRepoJson(env, CONTROL_PATH, fetchImpl);
     const putBody = {
-      message: `chore(control): ${payload.command} (rev 800) [skip ci]`,
+      message: `chore(control): ${payload.command} [skip ci]`,
       content: encodeUtf8ToBase64(bodyStr),
       branch: cfg.branch,
     };
@@ -1226,7 +1226,7 @@ export async function handleReleaseCallback(callbackData, env, fetchImpl = fetch
 
 export async function handleWebhookRequest(request, env, fetchImpl = fetch) {
   if (request.method === "GET") {
-    return new Response("ChessLab v8.0 Worker OK", { status: 200 });
+    return new Response("ChessLab Worker OK", { status: 200 });
   }
   if (request.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
