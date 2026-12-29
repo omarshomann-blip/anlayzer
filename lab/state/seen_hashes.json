@@ -50,7 +50,8 @@
     "82c23cc845bee0edad93d1a6",
     "1ebeed8d628cbeb9eaed1f71",
     "a7fd7489c30773cd5af68ae1",
-    "33c5529c70e40d224f0bb83a"
+    "33c5529c70e40d224f0bb83a",
+    "13f126a2fad15515e707de29"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -100,7 +101,8 @@
     "edge_tactical_fork",
     "li_1ebeed8d628c",
     "cc_1064427862",
-    "cc_185785144286"
+    "cc_185785144286",
+    "edge_early_resign_single_move"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -150,6 +152,7 @@
     "82c23cc845bee0edad93d1a6",
     "1ebeed8d628cbeb9eaed1f71",
     "a7fd7489c30773cd5af68ae1",
-    "33c5529c70e40d224f0bb83a"
+    "33c5529c70e40d224f0bb83a",
+    "13f126a2fad15515e707de29"
   ]
 }

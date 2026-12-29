@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 48,
+  "campaignGamesAnalyzed": 49,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -794,39 +794,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 48,
+    "total": 49,
     "chesscom": 11,
     "lichess": 9,
     "stockfish": 11,
-    "edgeCase": 17
+    "edgeCase": 18
   },
-  "totalGamesAllTime": 49,
+  "totalGamesAllTime": 50,
   "currentGame": null,
   "lastGame": {
-    "id": "cc_185785144286",
-    "source": "chesscom",
-    "rating": 1050,
-    "whiteRating": 100,
-    "blackRating": 2000,
-    "ratingBand": "intermediate",
+    "id": "edge_early_resign_single_move",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
     "lengthBucket": "short_lt40",
-    "stratum": "chesscom:intermediate:short_lt40",
-    "timeControl": "rapid",
-    "category": "online_real",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "early_resign_single_move",
     "halfmoveClock": null,
-    "plies": 32,
-    "durationSec": 57.03,
-    "movesFingerprint": "33c5529c70e40d224f0bb83a",
+    "plies": 1,
+    "durationSec": 3.41,
+    "movesFingerprint": "13f126a2fad15515e707de29",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.79,
-    "newDefectsCount": 1,
-    "geminiVerdict": "WARN",
+    "oracleCaps": 100.0,
+    "newDefectsCount": 0,
+    "geminiVerdict": "PASS",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON."
+    "advisorySummary": "التدقيق الدلالي مكتمل، لا توجد تناقضات بين الشرح العربي والبيانات الرقمية."
   },
   "openDefectsCount": {
     "blocker": 1,
@@ -863,7 +863,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:48:20Z"
+      "lastCheckedUtc": "2026-12-29T22:48:28Z"
     },
     "groq": {
       "configured": true,
@@ -877,8 +877,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:48:22Z",
-  "lastUpdatedCairo": "2026-12-30 00:48:22 EET",
+  "lastUpdatedUtc": "2026-12-29T22:48:29Z",
+  "lastUpdatedCairo": "2026-12-30 00:48:29 EET",
   "lastDefectSource": "chesscom",
   "recentDefectBands": [
     "high",
