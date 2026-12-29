@@ -1,19 +1,19 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T17:22:00Z` | Cairo: `2026-12-29 19:22:00 EET`
-- HEAD: `133b5ad | chore: auto-sync ChessLab bundles [skip ci] | 2026-12-29T17:20:11Z`
+- Generated UTC: `2026-12-29T17:26:06Z` | Cairo: `2026-12-29 19:26:06 EET`
+- HEAD: `04964d7 | chore(chesslab): pause manually (rev 800) [skip ci] | 2026-12-29T17:24:45Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
-- `ANALYZER_HASH` live: `05752e020faeb57e` | state: `unset` | labBundle: `05752e020faeb57e`
+- `ANALYZER_HASH` live: `05752e020faeb57e` | state: `05752e020faeb57e` | labBundle: `05752e020faeb57e`
 - `LAB_BUNDLE_HASH`: `82de8f519f5c1441`
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- 04964d7 chore(chesslab): pause manually (rev 800) [skip ci] (2026-12-29)
+- 361e4a3 chore(control): pause [skip ci] (2026-12-29)
+- 12b1f5c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 133b5ad chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 - 44ff3a0 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- 25063af Update .github/workflows/chesslab-loop.yml (ChessLab v8.0 rev 800) (2026-12-29)
-- f96ee89 Update scripts/build_bundles.py (ChessLab v8.0 rev 800) (2026-12-29)
-- db4d50a Update scripts/build_bundles.py (ChessLab v8.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -44,24 +44,11 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52573087358`, sha `25063afb`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `failure` (run `52570344563`, sha `c8caffff`)
-  - job `chesslab_loop` failed log excerpt:
-    - `Traceback (most recent call last):`
-    - `File "<stdin>", line 25, in <module>`
-    - `File "/home/runner/work/anlayzer/anlayzer/lab/core/storage.py", line 96, in get_version_label`
-    - `File "/home/runner/work/anlayzer/anlayzer/lab/core/storage.py", line 84, in get_lab_version`
-    - `AttributeError: 'dict' object has no attribute 'is_file'`
-    - `##[error]Process completed with exit code 1.`
-    - `PY`
-    - `shell: /usr/bin/bash -e {0}`
-    - `env:`
-    - `pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64`
-    - `PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig`
-    - `Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64`
+- `chesslab-loop.yml`: `success` (run `52574269809`, sha `361e4a30`)
 - `deploy-worker.yml`: `success` (run `52573518703`, sha `133b5adf`)
 - `golden-test.yml`: `success` (run `52573022359`, sha `db4d50a5`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52573611430`, sha `133b5adf`)
+- `update-live-context.yml`: `in_progress` (run `52574358158`, sha `04964d7b`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
