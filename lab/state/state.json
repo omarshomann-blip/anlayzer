@@ -1,13 +1,13 @@
 {
-  "schemaVersion": "6.0",
-  "scriptRev": 600,
-  "status": "WAITING_FOR_UPDATE",
-  "statusReason": "تم إصدار البرومبت 3.md: اكتمال دفعة 7 عيوب مميزة مفتوحة",
-  "commitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
-  "analyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
-  "lockedCommitSha": "e872847f73929d8c0cc660ce01ee19931bb3be6e",
-  "lockedAnalyzerHash": "dda7e5c18c8af3817bda941fbc61d8378d9fcdaf25255c745eef3b044ade2c97",
-  "lockedAtUtc": "2026-12-28T12:20:57Z",
+  "schemaVersion": "8.0",
+  "scriptRev": 800,
+  "status": "ERROR_STOPPED",
+  "statusReason": "توقفت الحلقة بسبب خطأ تقني فادح.",
+  "commitSha": "1156f7efe1eb5739441bdb097b9c998b1cfdd995",
+  "analyzerHash": "a45106391bd884d53bcedf1a6221ce182c9af0d21232a6b59a789007df86f6df",
+  "lockedCommitSha": null,
+  "lockedAnalyzerHash": null,
+  "lockedAtUtc": null,
   "updateCycle": 6,
   "gamesSinceLastPrompt": {
     "total": 0,
@@ -93,19 +93,24 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798463393,
+      "resetUtc": 1798543458,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-28T12:09:52Z"
+      "lastCheckedUtc": "2026-12-29T10:24:07Z"
     }
   },
-  "lastError": null,
-  "lastUpdatedUtc": "2026-12-28T12:21:00Z",
-  "lastUpdatedCairo": "2026-12-28 14:21:00 EET",
+  "lastError": "NameError: name 'deep_nodes' is not defined",
+  "lastUpdatedUtc": "2026-12-29T10:24:23Z",
+  "lastUpdatedCairo": "2026-12-29 12:24:23 EET",
   "promptSeq": 3,
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_strong",
     "high",
     "sf_mid"
-  ]
+  ],
+  "epochId": "epoch-001",
+  "campaignTargetGames": 50,
+  "campaignGamesAnalyzed": 0,
+  "watchedBuckets": {},
+  "confirmedBuckets": {}
 }
