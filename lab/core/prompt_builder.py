@@ -137,6 +137,7 @@ _CODE_SEARCH_TARGETS: Dict[str, List[Tuple[str, str]]] = {
     ],
     "default": [
         ("scripts/analyze_pgn.py", "def classify_move_v4_with_rule"),
+        ("scripts/analyzer_core/classifier.py", "def classify_move_v4_with_rule"),
         ("src/review/classifier.ts", "export function classifyMoveDeterministically"),
         ("lab/core/oracle_verifier.py", "def compare_analyzer_with_oracle"),
     ],
@@ -237,7 +238,7 @@ def _lab_version_label(config: Optional[Dict[str, Any]] = None) -> str:
             except Exception:
                 ver = ""
     if not ver:
-        ver = "7.0"
+        ver = "8.0"
     return ver if ver.startswith("v") else f"v{ver}"
 
 
@@ -1057,19 +1058,18 @@ def evaluate_escalation(
     config: Dict[str, Any],
     force_prompt: bool = False,
     analyzer_hash: Optional[str] = None,
+    state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bool, str, List[Dict[str, Any]]]:
-    """Check whether escalation rules trigger prompt generation now.
+    """ChessLab v8.0 Batch Release escalation gate (4 strict stop conditions ONLY).
 
-    Strict escalation policy:
-    - NEVER escalates or triggers `WAITING_FOR_UPDATE` for `minor` or `legacy_incomplete` defects
-      or defects with 0 repeats on the current `analyzer_hash`.
-    - Escalates ONLY when:
-      1) A confirmed non-legacy open/reopened `blocker` occurred on the current `analyzer_hash`, OR
-      2) A non-legacy open/reopened `significant` defect reached `distinctGameIds >= 5` on the current `analyzer_hash`.
+    Stop for Batch Release prompt ONLY when one of these holds:
+      (a) All 4 distinct CONFIRMED root-cause families are populated (`over_penalize`,
+          `under_penalize`, `missed_forced_mate`, `numeric_or_sign`).
+      (b) `campaignGamesAnalyzed >= campaignTargetGames` (default 50).
+      (c) Deterministic non-legacy BLOCKER reproduced independently >= 2 times on current Epoch.
+      (d) Manual Telegram `/release` (`force_prompt=True`).
     """
-    esc = config.get("escalation") or {}
-    blocker_req = int(esc.get("blockerImmediateCount") or 1)
-    sig_games_req = int(esc.get("significantRepeatGames") or 5)
+    from .storage import ROOT_FAMILIES, get_campaign_target
 
     all_open = [
         d for d in (defects_store.get("openDefects") or [])
@@ -1077,7 +1077,6 @@ def evaluate_escalation(
     ]
     open_blockers = [d for d in all_open if d.get("severity") == "blocker"]
 
-    # Complete, strictly non-legacy open/reopened defects eligible to trigger new escalations
     complete_eligible: List[Dict[str, Any]] = []
     for d in all_open:
         if d.get("status") not in ("open", "reopened"):
@@ -1087,37 +1086,61 @@ def evaluate_escalation(
             continue
         complete_eligible.append(d)
 
-    if force_prompt:
-        ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
-        return True, "طلب يدوي مباشر من المستخدم (اصنع برومبت الآن)", ordered
+    ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
 
-    # Immediate escalation ONLY for confirmed non-legacy open/reopened blockers on the current analyzer_hash
-    trigger_blockers = [
+    # (d) Manual /release request
+    if force_prompt:
+        return True, "طلب إصدار دفعة يدوي مباشر عبر تليجرام (/release)", ordered
+
+    # (c) Deterministic non-legacy BLOCKER reproduced independently >= 2 times on current Epoch
+    blocker_repro_req = int(((config.get("escalation") or {}).get("blockerRepeatGames")) or 2)
+    confirmed_blockers = [
         d for d in open_blockers
         if d.get("status") in ("open", "reopened")
         and not is_legacy_or_incomplete_defect(d)[0]
-        and (not analyzer_hash or len(_hash_game_ids(d, analyzer_hash)) >= 1)
+        and (
+            len(_hash_game_ids(d, analyzer_hash)) >= blocker_repro_req
+            if analyzer_hash
+            else len(d.get("distinctGameIds") or []) >= blocker_repro_req
+        )
     ]
-    if len(trigger_blockers) >= blocker_req:
-        ordered = open_blockers + [d for d in complete_eligible if d not in open_blockers]
-        return True, f"تصعيد فوري لوجود {len(trigger_blockers)} عيب blocker مؤكد على analyzerHash الحالي", ordered
-
-    # Significant escalation strictly requires >= 5 distinct games on the current analyzer_hash
-    repeated_sigs = [
-        d for d in complete_eligible
-        if d.get("severity") == "significant" and len(_hash_game_ids(d, analyzer_hash)) >= sig_games_req
-    ]
-    if repeated_sigs:
-        # Always keep confirmed current-hash blockers and open blockers pinned at top
-        ordered = open_blockers + [d for d in repeated_sigs if d not in open_blockers]
-        ordered += [d for d in complete_eligible if d not in ordered and d.get("severity") == "significant"]
+    if confirmed_blockers:
         return (
             True,
-            f"تصعيد لتكرار {len(repeated_sigs)} عيب significant في {sig_games_req} مباريات جديدة على analyzerHash الحالي",
+            f"إعادة إنتاج BLOCKER حتمي ({len(confirmed_blockers)}) مرتين مستقلتين على الأقل في الدورة الحالية",
             ordered,
         )
 
-    # Minor and legacy_incomplete defects NEVER trigger automatic escalation / WAITING_FOR_UPDATE.
+    # (a) All 4 distinct CONFIRMED root-cause families filled
+    confirmed_buckets = (
+        defects_store.get("confirmedBuckets")
+        if isinstance(defects_store.get("confirmedBuckets"), dict)
+        else {}
+    )
+    if isinstance(state, dict) and isinstance(state.get("confirmedBuckets"), dict):
+        confirmed_buckets = {**confirmed_buckets, **state["confirmedBuckets"]}
+    confirmed_families = {
+        str(v.get("direction") or "")
+        for v in confirmed_buckets.values()
+        if isinstance(v, dict)
+    } & set(ROOT_FAMILIES)
+    if len(confirmed_families) >= len(ROOT_FAMILIES):
+        return (
+            True,
+            f"اكتمال العائلات الجذرية المؤكدة الأربع ({', '.join(sorted(confirmed_families))}) — جاهز لإصدار دفعة واحدة",
+            ordered,
+        )
+
+    # (b) Campaign target games reached
+    target_games = get_campaign_target(config)
+    analyzed = int((state or {}).get("campaignGamesAnalyzed") or 0)
+    if state is not None and analyzed >= target_games:
+        return (
+            True,
+            f"اكتمال حملة الضغط الميداني ({analyzed} / {target_games} مباراة) — جاهز لإصدار الدفعة",
+            ordered,
+        )
+
     return False, "", []
 
 
@@ -1303,10 +1326,10 @@ def build_prompt_markdown(
         "",
         "## إلزاميات الإصلاح الدائمة",
         "1. أصلح السبب الجذري **وكافة الحالات المماثلة** داخل الملف المتأثر فقط بالكامل — لا ترقيع فردي.",
-        "2. يُمنع لمس أي ملف سليم غير مرتبط بهذه العيوب أو لمس `lab/state/*` أو `lab/data/anchor83.sha256` أو `tuned_params.json`.",
-        "3. احفظ العقود وأسماء الحقول المشتركة بين `scripts/analyze_pgn.py` و`src/review/*` و`lab/core/*`.",
+        "2. يُمنع لمس أي ملف سليم غير مرتبط بهذه العيوب أو لمس `lab/state/*` أو `lab/archive/*` أو `lab/data/anchor83.sha256` أو `tuned_params.json`.",
+        "3. احفظ العقود وأسماء الحقول المشتركة بين `scripts/analyze_pgn.py` و`scripts/analyzer_core/*` و`src/review/*` و`lab/core/*`.",
         "4. أضف اختبار انحدار حتمي يعيد إنتاج كل عيب ويثبت إصلاحه قبل التسليم.",
-        "5. بعد رفع التحديث إلى GitHub، يجب أن يتغير `analyzerHash` الفعلي لملفات المحلل حتى يقبل النظام استئناف الحلقة (تغيير `lab/state/*` وحده لا يكفي).",
+        "5. بعد رفع التحديث إلى GitHub، يجب أن يتغير `analyzerHash` الفعلي لملفات المحلل حتى يبدأ النظام دورة (Epoch) جديدة تلقائياً (تغيير `lab/state/*` أو `lab/archive/*` وحده لا يكفي).",
         "",
     ])
 
@@ -1428,8 +1451,8 @@ def build_prompt_markdown(
         "",
         "## تذكير إلزامي قبل التسليم (ممنوع استخدام `|| true`)",
         "1. شغّل `python3 scripts/golden_test.py` و`python3 scripts/benchmark_runner.py` (بدون `|| true`) ووثّق النتيجة الصريحة.",
-        "2. زامن الحزمة `src/components/lab/labBundle.ts` و`src/components/lab/workflowTemplates.ts` (و`src/review/backendBundle.ts` عند تعديل أي من ملفات الخلفية السبعة) تطابقاً بايت ببايت.",
-        "3. تحقّق من بقاء `lab/state/{control,state,defects,seen_hashes}.json` و`lab/data/anchor83.sha256` و`tuned_params.json` محمية دون لمس.",
+        "2. زامن الحزمة `src/components/lab/labBundle.ts` و`src/components/lab/workflowTemplates.ts` و`src/review/backendBundle.ts` تلقائياً عبر `python3 scripts/build_bundles.py`.",
+        "3. تحقّق من بقاء `lab/state/*` و`lab/archive/*` و`lab/data/anchor83.sha256` و`tuned_params.json` محمية دون لمس.",
     ])
 
     if constitution:
