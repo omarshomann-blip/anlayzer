@@ -2201,6 +2201,143 @@
       "status": "open",
       "firstSeenUtc": "2026-12-29T22:24:00Z",
       "lastSeenUtc": "2026-12-29T22:24:00Z"
+    },
+    {
+      "id": "D-2E22DE31",
+      "fingerprint": "oracle_best_move_penalized:blunder_vs_best",
+      "severity": "significant",
+      "category": "classification_mismatch",
+      "distinctGameIds": [
+        "edge_underpromotion_knight_check"
+      ],
+      "hashGameIds": {
+        "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202": [
+          "edge_underpromotion_knight_check"
+        ]
+      },
+      "lastAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
+      "occurrenceCount": 1,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "firstEvidence": {
+        "gameId": "edge_underpromotion_knight_check",
+        "source": "edgeCase",
+        "timeControl": "synthetic",
+        "category": "underpromotion_knight_check",
+        "halfmoveClock": 0,
+        "ratingBand": "edgeCase",
+        "ply": 1,
+        "fen": "r3k3/3P4/8/8/8/8/8/4K3 w - - 0 1",
+        "san": "d8=N",
+        "field": "classification",
+        "actual": "blunder",
+        "expected": "best",
+        "divergenceType": "best_move_penalized",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0,
+        "oracleCpLossCapped": 0.0,
+        "oracleEvalBefore": 0.0,
+        "oracleEvalAfter": 0.0,
+        "oracleDepth": 14,
+        "oracleMateEvent": null,
+        "oracleMateIn": null,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "d8=N",
+        "oraclePv": [],
+        "analyzerEvalBefore": 0,
+        "analyzerEvalAfter": -437,
+        "analyzerDepth": 0,
+        "analyzerDepthAfter": 18,
+        "analyzerBestSan": null,
+        "analyzerWinLoss": 33.33,
+        "analyzerCpLoss": 437,
+        "analyzerMateEvent": null,
+        "analyzerMateIn": null,
+        "ruleCode": "blunder_winloss",
+        "analyzerReasonAr": "خطأ فادح تسبب بخسارة 33.3% من فرص الفوز (437cp)."
+      },
+      "evidence": {
+        "gameId": "edge_underpromotion_knight_check",
+        "source": "edgeCase",
+        "timeControl": "synthetic",
+        "category": "underpromotion_knight_check",
+        "halfmoveClock": 0,
+        "ratingBand": "edgeCase",
+        "ply": 1,
+        "fen": "r3k3/3P4/8/8/8/8/8/4K3 w - - 0 1",
+        "san": "d8=N",
+        "field": "classification",
+        "actual": "blunder",
+        "expected": "best",
+        "divergenceType": "best_move_penalized",
+        "evalPerspective": "white",
+        "oracleWinLoss": 0.0,
+        "oracleCpLossCapped": 0.0,
+        "oracleEvalBefore": 0.0,
+        "oracleEvalAfter": 0.0,
+        "oracleDepth": 14,
+        "oracleMateEvent": null,
+        "oracleMateIn": null,
+        "oracleHorizonProtected": false,
+        "oracleBestSan": "d8=N",
+        "oraclePv": [],
+        "analyzerEvalBefore": 0,
+        "analyzerEvalAfter": -437,
+        "analyzerDepth": 0,
+        "analyzerDepthAfter": 18,
+        "analyzerBestSan": null,
+        "analyzerWinLoss": 33.33,
+        "analyzerCpLoss": 437,
+        "analyzerMateEvent": null,
+        "analyzerMateIn": null,
+        "ruleCode": "blunder_winloss",
+        "analyzerReasonAr": "خطأ فادح تسبب بخسارة 33.3% من فرص الفوز (437cp)."
+      },
+      "evidenceList": [
+        {
+          "gameId": "edge_underpromotion_knight_check",
+          "source": "edgeCase",
+          "timeControl": "synthetic",
+          "category": "underpromotion_knight_check",
+          "halfmoveClock": 0,
+          "ratingBand": "edgeCase",
+          "ply": 1,
+          "fen": "r3k3/3P4/8/8/8/8/8/4K3 w - - 0 1",
+          "san": "d8=N",
+          "field": "classification",
+          "actual": "blunder",
+          "expected": "best",
+          "divergenceType": "best_move_penalized",
+          "evalPerspective": "white",
+          "oracleWinLoss": 0.0,
+          "oracleCpLossCapped": 0.0,
+          "oracleEvalBefore": 0.0,
+          "oracleEvalAfter": 0.0,
+          "oracleDepth": 14,
+          "oracleMateEvent": null,
+          "oracleMateIn": null,
+          "oracleHorizonProtected": false,
+          "oracleBestSan": "d8=N",
+          "oraclePv": [],
+          "analyzerEvalBefore": 0,
+          "analyzerEvalAfter": -437,
+          "analyzerDepth": 0,
+          "analyzerDepthAfter": 18,
+          "analyzerBestSan": null,
+          "analyzerWinLoss": 33.33,
+          "analyzerCpLoss": 437,
+          "analyzerMateEvent": null,
+          "analyzerMateIn": null,
+          "ruleCode": "blunder_winloss",
+          "analyzerReasonAr": "خطأ فادح تسبب بخسارة 33.3% من فرص الفوز (437cp)."
+        }
+      ],
+      "rootCauseHypothesis": "النقلة d8=N عند ply 1 مطابقة لأفضل نقلة محرك (oracleBestSan=d8=N، oracleWinLoss=0.0%) لكن المحلل أعطاها blunder (33.33% / 437.0cp، bestMoveSan=n/a).",
+      "status": "open",
+      "firstSeenUtc": "2026-12-29T22:24:24Z",
+      "lastSeenUtc": "2026-12-29T22:24:24Z"
     }
   ],
   "watchedBuckets": {
@@ -2621,6 +2758,44 @@
       ],
       "firstSeenUtc": "2026-12-29T22:24:00Z",
       "lastSeenUtc": "2026-12-29T22:24:00Z"
+    },
+    "epoch-002::classification_mismatch::over_penalize::blunder_winloss": {
+      "clusterKey": "epoch-002::classification_mismatch::over_penalize::blunder_winloss",
+      "epochId": "epoch-002",
+      "category": "classification_mismatch",
+      "direction": "over_penalize",
+      "canonicalRule": "blunder_winloss",
+      "severity": "significant",
+      "totalHits": 1,
+      "distinctGames": [
+        "edge_underpromotion_knight_check"
+      ],
+      "strataSeen": [
+        "edgeCase:edgeCase:short_lt40"
+      ],
+      "reproductionRate": 0.027,
+      "avgWinLossImpact": 0.0,
+      "_winLossImpactSum": 0.0,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "edge_underpromotion_knight_check",
+          "stratum": "edgeCase:edgeCase:short_lt40",
+          "ply": 1,
+          "san": "d8=N",
+          "actual": "blunder",
+          "expected": "best",
+          "analyzerDepth": 0,
+          "oracleDepth": 14,
+          "winLossImpact": 0.0
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T22:24:24Z",
+      "lastSeenUtc": "2026-12-29T22:24:24Z"
     }
   },
   "confirmedBuckets": {

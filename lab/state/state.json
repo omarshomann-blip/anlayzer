@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 36,
+  "campaignGamesAnalyzed": 37,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -425,6 +425,44 @@
       ],
       "firstSeenUtc": "2026-12-29T22:24:00Z",
       "lastSeenUtc": "2026-12-29T22:24:00Z"
+    },
+    "epoch-002::classification_mismatch::over_penalize::blunder_winloss": {
+      "clusterKey": "epoch-002::classification_mismatch::over_penalize::blunder_winloss",
+      "epochId": "epoch-002",
+      "category": "classification_mismatch",
+      "direction": "over_penalize",
+      "canonicalRule": "blunder_winloss",
+      "severity": "significant",
+      "totalHits": 1,
+      "distinctGames": [
+        "edge_underpromotion_knight_check"
+      ],
+      "strataSeen": [
+        "edgeCase:edgeCase:short_lt40"
+      ],
+      "reproductionRate": 0.027,
+      "avgWinLossImpact": 0.0,
+      "_winLossImpactSum": 0.0,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "edge_underpromotion_knight_check",
+          "stratum": "edgeCase:edgeCase:short_lt40",
+          "ply": 1,
+          "san": "d8=N",
+          "actual": "blunder",
+          "expected": "best",
+          "analyzerDepth": 0,
+          "oracleDepth": 14,
+          "winLossImpact": 0.0
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T22:24:24Z",
+      "lastSeenUtc": "2026-12-29T22:24:24Z"
     }
   },
   "confirmedBuckets": {
@@ -601,16 +639,16 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 36,
+    "total": 37,
     "chesscom": 8,
     "lichess": 6,
     "stockfish": 7,
-    "edgeCase": 15
+    "edgeCase": 16
   },
-  "totalGamesAllTime": 37,
+  "totalGamesAllTime": 38,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_discovered_attack",
+    "id": "edge_underpromotion_knight_check",
     "source": "edgeCase",
     "rating": null,
     "whiteRating": null,
@@ -619,25 +657,25 @@
     "lengthBucket": "short_lt40",
     "stratum": "edgeCase:edgeCase:short_lt40",
     "timeControl": "synthetic",
-    "category": "discovered_attack",
+    "category": "underpromotion_knight_check",
     "halfmoveClock": 0,
-    "plies": 3,
-    "durationSec": 14.38,
-    "movesFingerprint": "7fdac95b138f1986c7a24b8b",
+    "plies": 2,
+    "durationSec": 2.21,
+    "movesFingerprint": "e7bdb87b6c41d41cedc6b354",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
     "oracleCaps": 100.0,
-    "newDefectsCount": 0,
+    "newDefectsCount": 1,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تناقض دلالي في وصف النقلة الثالثة (ply 3)"
+    "advisorySummary": "تناقض دلالي في تصنيف النقلة الأولى (ply 1) بين المحلل وOracle."
   },
   "openDefectsCount": {
     "blocker": 0,
-    "significant": 11,
+    "significant": 12,
     "minor": 0
   },
   "lastPromptSent": null,
@@ -663,14 +701,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3.1-flash-lite",
             "gemini-3.1-flash-lite-preview"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:24:06Z"
+      "lastCheckedUtc": "2026-12-29T22:24:23Z"
     },
     "groq": {
       "configured": true,
@@ -684,12 +721,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:24:19Z",
-  "lastUpdatedCairo": "2026-12-30 00:24:19 EET",
-  "lastDefectSource": "chesscom",
+  "lastUpdatedUtc": "2026-12-29T22:24:24Z",
+  "lastUpdatedCairo": "2026-12-30 00:24:24 EET",
+  "lastDefectSource": "edgeCase",
   "recentDefectBands": [
-    "advanced",
     "sf_mid",
-    "high"
+    "high",
+    "edgeCase"
   ]
 }

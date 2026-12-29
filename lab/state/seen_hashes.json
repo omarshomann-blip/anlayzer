@@ -38,7 +38,8 @@
     "60fb8f0a03fe2cd548213e89",
     "3763ba043f6a464a057aa548",
     "84d1fa6a31ff03ff771320f1",
-    "7fdac95b138f1986c7a24b8b"
+    "7fdac95b138f1986c7a24b8b",
+    "e7bdb87b6c41d41cedc6b354"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -76,7 +77,8 @@
     "edge_tactical_skewer",
     "sf_1100v1100_3763ba043f",
     "cc_184804309552",
-    "edge_discovered_attack"
+    "edge_discovered_attack",
+    "edge_underpromotion_knight_check"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -114,6 +116,7 @@
     "60fb8f0a03fe2cd548213e89",
     "3763ba043f6a464a057aa548",
     "84d1fa6a31ff03ff771320f1",
-    "7fdac95b138f1986c7a24b8b"
+    "7fdac95b138f1986c7a24b8b",
+    "e7bdb87b6c41d41cedc6b354"
   ]
 }
