@@ -426,7 +426,15 @@ def format_repair_prompt_alert(
     clean_err = redact_secrets(str(error_text or "").strip())[:900]
     clean_file = str(source_file or "lab/core/storage.py").strip()
     clean_action = str(action_needed or "أصلح السبب الجذري دون المساس بحماية lab/state الأربعة وأعد الاختبارات.").strip()
-    header = f"خطأ تقني في ChessLab v6.0" + (f" (run {rid})" if rid else "")
+    ver = "7.0"
+    cfg_path = Path(__file__).resolve().parents[1] / "config.json"
+    if cfg_path.is_file():
+        try:
+            ver = str(json.loads(cfg_path.read_text(encoding="utf-8")).get("schemaVersion") or "7.0").strip()
+        except Exception:
+            ver = "7.0"
+    ver_label = ver if ver.startswith("v") else f"v{ver}"
+    header = f"خطأ تقني في ChessLab {ver_label}" + (f" (run {rid})" if rid else "")
     prompt_block = (
         f"أصلح هذا الخطأ داخل {clean_file}:\n"
         f"- الخطأ: {clean_err[:500]}\n"
