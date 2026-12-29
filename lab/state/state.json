@@ -3,8 +3,8 @@
   "scriptRev": 800,
   "status": "ERROR_STOPPED",
   "statusReason": "توقفت الحلقة بسبب خطأ تقني فادح.",
-  "commitSha": "1156f7efe1eb5739441bdb097b9c998b1cfdd995",
-  "analyzerHash": "a45106391bd884d53bcedf1a6221ce182c9af0d21232a6b59a789007df86f6df",
+  "commitSha": "3fb263cd36dee08b0116c382635dc2c3fe628466",
+  "analyzerHash": "1a6164219f22ec29b03c6ff90d5feb522c5bd5aacc04c1e65297e1b26813bc10",
   "lockedCommitSha": null,
   "lockedAnalyzerHash": null,
   "lockedAtUtc": null,
@@ -93,14 +93,14 @@
       "httpStatus": 200,
       "remaining": 5000,
       "limit": 5000,
-      "resetUtc": 1798543458,
+      "resetUtc": 1798543491,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T10:24:07Z"
+      "lastCheckedUtc": "2026-12-29T10:24:38Z"
     }
   },
   "lastError": "NameError: name 'deep_nodes' is not defined",
-  "lastUpdatedUtc": "2026-12-29T10:24:23Z",
-  "lastUpdatedCairo": "2026-12-29 12:24:23 EET",
+  "lastUpdatedUtc": "2026-12-29T10:24:57Z",
+  "lastUpdatedCairo": "2026-12-29 12:24:57 EET",
   "promptSeq": 3,
   "lastDefectSource": "stockfish",
   "recentDefectBands": [

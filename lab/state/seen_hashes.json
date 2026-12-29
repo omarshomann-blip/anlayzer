@@ -1,5 +1,6 @@
 {
-  "schemaVersion": "6.0",
+  "schemaVersion": "8.0",
+  "epochId": "epoch-001",
   "limit": 5000,
   "hashes": [
     "42240c3af921dc0ba5395f98",
@@ -42,5 +43,6 @@
     "sf_2600v2600_71319925bd",
     "cc_189250699805",
     "sf_1500v1500_2fae4950ee"
-  ]
+  ],
+  "movesFingerprints": []
 }

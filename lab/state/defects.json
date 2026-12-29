@@ -3213,5 +3213,7 @@
       "completenessPassed": true,
       "completenessIssues": []
     }
-  ]
+  ],
+  "watchedBuckets": {},
+  "confirmedBuckets": {}
 }
