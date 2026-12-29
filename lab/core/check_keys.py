@@ -1,6 +1,6 @@
 """Thin GitHub Actions runner (`python3 -m lab.core.check_keys`) for live API key verification.
 
-ChessLab v6.0 (rev 600):
+ChessLab:
 - Reuses the exact shared client (`lab/core/ai_reviewer.py`) used by `chesslab-loop.yml`.
 - Never reads or modifies any `lab/state/*` file and never unlocks `PAUSED_MANUAL` / `WAITING_FOR_UPDATE`.
 - Always delivers a secret-redacted Arabic report to Telegram via `try/finally`.
