@@ -43,6 +43,7 @@ from .core.storage import (
     compute_analyzer_hash,
     compute_moves_fingerprint,
     count_open_defects,
+    ensure_state_files,
     format_repair_prompt_alert,
     get_campaign_target,
     get_current_commit_sha,
@@ -235,6 +236,7 @@ def main() -> int:
     workflow_file = str(runner_cfg.get("workflowFile") or "chesslab-loop.yml")
     seen_limit = int((config.get("diversity") or {}).get("seenHashesLimit") or 5000)
 
+    ensure_state_files(limit=seen_limit)
     state = load_state()
     control = load_control()
     defects = load_defects()
@@ -342,8 +344,8 @@ def main() -> int:
             save_state(state, tz_name=tz_name)
 
     if state["status"] != "RUNNING":
-        print(f"ChessLab {ver_label} ({epoch_id}) exiting quietly: status={state['status']} ({state.get('statusReason')})")
-        return 0
+        print(f"ChessLab {ver_label} ({epoch_id}) exiting: status={state['status']} ({state.get('statusReason')})")
+        return 1 if state["status"] == "ERROR_STOPPED" else 0
 
     gemini_cooldowns: Dict[str, float] = {}
     games_this_run = 0
