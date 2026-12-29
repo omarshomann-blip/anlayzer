@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T16:25:01Z` | Cairo: `2026-12-29 18:25:01 EET`
-- HEAD: `c3011dc | chore(control): run [skip ci] | 2026-12-29T18:23:39+02:00`
+- Generated UTC: `2026-12-29T17:04:33Z` | Cairo: `2026-12-29 19:04:33 EET`
+- HEAD: `c8cafff | chore(control): run [skip ci] | 2026-12-29T19:03:16+02:00`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
 - `ANALYZER_HASH` live: `05752e020faeb57e` | state: `unset` | labBundle: `05752e020faeb57e`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- c8cafff chore(control): run [skip ci] (2026-12-29)
+- b44f754 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - c3011dc chore(control): run [skip ci] (2026-12-29)
 - 8a01243 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - d4a7a4e chore(control): run [skip ci] (2026-12-29)
-- 20fb84f chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- e847cfa chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -44,7 +44,7 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52558840916`, sha `6c6930a4`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `failure` (run `52563019223`, sha `c3011dc8`)
+- `chesslab-loop.yml`: `failure` (run `52570344563`, sha `c8caffff`)
   - job `chesslab_loop` failed log excerpt:
     - `Traceback (most recent call last):`
     - `File "<stdin>", line 25, in <module>`
@@ -61,7 +61,7 @@
 - `deploy-worker.yml`: `success` (run `52559281492`, sha `e847cfa6`)
 - `golden-test.yml`: `success` (run `52558840763`, sha `6c6930a4`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52563085318`, sha `c3011dc8`)
+- `update-live-context.yml`: `in_progress` (run `52570400473`, sha `c8caffff`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
