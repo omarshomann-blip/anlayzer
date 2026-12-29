@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 46,
+  "campaignGamesAnalyzed": 47,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -774,46 +774,46 @@
       "confirmed": true
     }
   },
-  "commitSha": "818a7715950d41bc95cfb33edb41f9ec0a7bf515",
+  "commitSha": "3dc4425b6e577970d1b017de90df4a9621b78bb2",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedCommitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
   "lockedAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 46,
-    "chesscom": 9,
+    "total": 47,
+    "chesscom": 10,
     "lichess": 9,
     "stockfish": 11,
     "edgeCase": 17
   },
-  "totalGamesAllTime": 47,
+  "totalGamesAllTime": 48,
   "currentGame": null,
   "lastGame": {
-    "id": "li_1ebeed8d628c",
-    "source": "lichess",
-    "rating": 2083,
-    "whiteRating": 2670,
-    "blackRating": 1497,
+    "id": "cc_1064427862",
+    "source": "chesscom",
+    "rating": 1733,
+    "whiteRating": 1099,
+    "blackRating": 2367,
     "ratingBand": "advanced",
-    "lengthBucket": "mid_40_100",
-    "stratum": "lichess:advanced:mid_40_100",
-    "timeControl": "rapid",
+    "lengthBucket": "short_lt40",
+    "stratum": "chesscom:advanced:short_lt40",
+    "timeControl": "daily",
     "category": "online_real",
     "halfmoveClock": null,
-    "plies": 45,
-    "durationSec": 98.92,
-    "movesFingerprint": "1ebeed8d628cbeb9eaed1f71",
+    "plies": 17,
+    "durationSec": 46.56,
+    "movesFingerprint": "a7fd7489c30773cd5af68ae1",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 96.24,
+    "oracleCaps": 90.66,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية (cpLoss) في JSON."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON."
   },
   "openDefectsCount": {
     "blocker": 1,
@@ -825,11 +825,11 @@
     "github": {
       "configured": true,
       "httpStatus": 200,
-      "remaining": 4994,
+      "remaining": 4999,
       "limit": 5000,
-      "resetUtc": 1798583171,
+      "resetUtc": 1798587953,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T22:24:34Z"
+      "lastCheckedUtc": "2026-12-29T22:45:49Z"
     },
     "gemini": {
       "configuredCount": 6,
@@ -852,7 +852,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:45:43Z"
+      "lastCheckedUtc": "2026-12-29T22:47:17Z"
     },
     "groq": {
       "configured": true,
@@ -866,8 +866,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:45:49Z",
-  "lastUpdatedCairo": "2026-12-30 00:45:49 EET",
+  "lastUpdatedUtc": "2026-12-29T22:47:20Z",
+  "lastUpdatedCairo": "2026-12-30 00:47:20 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
