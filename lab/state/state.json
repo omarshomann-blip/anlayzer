@@ -6,8 +6,47 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 1,
-  "watchedBuckets": {},
+  "campaignGamesAnalyzed": 2,
+  "watchedBuckets": {
+    "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
+      "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
+      "epochId": "epoch-002",
+      "category": "classification_mismatch",
+      "direction": "over_penalize",
+      "canonicalRule": "inaccuracy_winloss",
+      "severity": "significant",
+      "totalHits": 1,
+      "distinctGames": [
+        "li_bccbd04a44f2"
+      ],
+      "strataSeen": [
+        "lichess:high:mid_40_100"
+      ],
+      "reproductionRate": 0.5,
+      "avgWinLossImpact": 0.0024,
+      "_winLossImpactSum": 0.0024,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "li_bccbd04a44f2",
+          "stratum": "lichess:high:mid_40_100",
+          "ply": 51,
+          "san": "Rd1",
+          "actual": "inaccuracy",
+          "expected": "excellent",
+          "analyzerDepth": 18,
+          "oracleDepth": 19,
+          "winLossImpact": 0.0024
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T20:44:15Z",
+      "lastSeenUtc": "2026-12-29T20:44:15Z"
+    }
+  },
   "confirmedBuckets": {},
   "commitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
@@ -16,43 +55,43 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 1,
+    "total": 2,
     "chesscom": 0,
-    "lichess": 0,
+    "lichess": 1,
     "stockfish": 0,
     "edgeCase": 1
   },
-  "totalGamesAllTime": 2,
+  "totalGamesAllTime": 3,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_en_passant_legal",
-    "source": "edgeCase",
-    "rating": null,
-    "whiteRating": null,
-    "blackRating": null,
-    "ratingBand": "edgeCase",
-    "lengthBucket": "short_lt40",
-    "stratum": "edgeCase:edgeCase:short_lt40",
-    "timeControl": "synthetic",
-    "category": "en_passant_legal",
+    "id": "li_bccbd04a44f2",
+    "source": "lichess",
+    "rating": 3057,
+    "whiteRating": 2902,
+    "blackRating": 3213,
+    "ratingBand": "high",
+    "lengthBucket": "mid_40_100",
+    "stratum": "lichess:high:mid_40_100",
+    "timeControl": "bullet",
+    "category": "online_real",
     "halfmoveClock": null,
-    "plies": 7,
-    "durationSec": 28.44,
-    "movesFingerprint": "bab07772478242d98e9b587e",
+    "plies": 66,
+    "durationSec": 171.93,
+    "movesFingerprint": "bccbd04a44f2e7a60d2a5771",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 86.61,
-    "newDefectsCount": 0,
+    "oracleCaps": 93.34,
+    "newDefectsCount": 1,
     "geminiVerdict": "PASS",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "جميع النصوص العربية في reasonAr متطابقة بدقة مع البيانات الرقمية في JSON."
+    "advisorySummary": "تمت مراجعة البيانات، لا توجد تناقضات دلالية بين النصوص العربية والقيم الرقمية في JSON المرفق."
   },
   "openDefectsCount": {
     "blocker": 0,
-    "significant": 0,
+    "significant": 1,
     "minor": 0
   },
   "lastPromptSent": null,
@@ -74,19 +113,18 @@
           "id": "k1",
           "keyFormat": "AQ",
           "httpStatus": 200,
-          "model": "gemini-3-flash-preview",
+          "model": "gemini-3.1-flash-lite",
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview"
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T20:41:13Z"
+      "lastCheckedUtc": "2026-12-29T20:44:10Z"
     },
     "groq": {
       "configured": true,
@@ -100,6 +138,10 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T20:41:19Z",
-  "lastUpdatedCairo": "2026-12-29 22:41:19 EET"
+  "lastUpdatedUtc": "2026-12-29T20:44:15Z",
+  "lastUpdatedCairo": "2026-12-29 22:44:15 EET",
+  "lastDefectSource": "lichess",
+  "recentDefectBands": [
+    "high"
+  ]
 }
