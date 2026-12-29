@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 10,
+  "campaignGamesAnalyzed": 11,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -217,39 +217,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 10,
-    "chesscom": 1,
+    "total": 11,
+    "chesscom": 2,
     "lichess": 3,
     "stockfish": 3,
     "edgeCase": 3
   },
-  "totalGamesAllTime": 11,
+  "totalGamesAllTime": 12,
   "currentGame": null,
   "lastGame": {
-    "id": "li_232780f6b266",
-    "source": "lichess",
-    "rating": 2812,
-    "whiteRating": 2808,
-    "blackRating": 2816,
+    "id": "cc_171534008216",
+    "source": "chesscom",
+    "rating": 2137,
+    "whiteRating": 1337,
+    "blackRating": 2938,
     "ratingBand": "high",
     "lengthBucket": "mid_40_100",
-    "stratum": "lichess:high:mid_40_100",
-    "timeControl": "blitz",
+    "stratum": "chesscom:high:mid_40_100",
+    "timeControl": "rapid",
     "category": "online_real",
     "halfmoveClock": null,
-    "plies": 73,
-    "durationSec": 187.06,
-    "movesFingerprint": "232780f6b2662c8d2db08e86",
+    "plies": 42,
+    "durationSec": 112.6,
+    "movesFingerprint": "63a0144c668125ce7d853484",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.84,
+    "oracleCaps": 92.82,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في تصنيف النقلات بين ملخص التحليل (analyzerSummary) والبيانات الحتمية (oracle)."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالبيانات الرقمية (JSON) في عدة مواضع."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -279,17 +279,14 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
-            "gemini-3.1-flash-lite",
             "gemini-3.1-flash-lite-preview"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:03:59Z"
+      "lastCheckedUtc": "2026-12-29T21:06:05Z"
     },
     "groq": {
       "configured": true,
@@ -303,8 +300,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:04:19Z",
-  "lastUpdatedCairo": "2026-12-29 23:04:19 EET",
+  "lastUpdatedUtc": "2026-12-29T21:06:16Z",
+  "lastUpdatedCairo": "2026-12-29 23:06:16 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "advanced",
