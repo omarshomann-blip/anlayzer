@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 30,
+  "campaignGamesAnalyzed": 31,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -107,18 +107,19 @@
       "direction": "under_penalize",
       "canonicalRule": "best_equal_eval",
       "severity": "significant",
-      "totalHits": 4,
+      "totalHits": 5,
       "distinctGames": [
         "cc_191056036752",
-        "sf_2200v600_3363a94257"
+        "sf_2200v600_3363a94257",
+        "cc_1031874642"
       ],
       "strataSeen": [
         "chesscom:advanced:mid_40_100",
         "stockfish:sf_unequal:mid_40_100"
       ],
-      "reproductionRate": 0.0741,
-      "avgWinLossImpact": 0.0,
-      "_winLossImpactSum": 0.0,
+      "reproductionRate": 0.0968,
+      "avgWinLossImpact": 0.0119,
+      "_winLossImpactSum": 0.0593,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -168,10 +169,21 @@
           "analyzerDepth": 3,
           "oracleDepth": 20,
           "winLossImpact": 0.0
+        },
+        {
+          "gameId": "cc_1031874642",
+          "stratum": "chesscom:advanced:mid_40_100",
+          "ply": 40,
+          "san": "Ra8",
+          "actual": "best",
+          "expected": "inaccuracy",
+          "analyzerDepth": 17,
+          "oracleDepth": 19,
+          "winLossImpact": 0.0593
         }
       ],
       "firstSeenUtc": "2026-12-29T20:50:46Z",
-      "lastSeenUtc": "2026-12-29T22:15:00Z"
+      "lastSeenUtc": "2026-12-29T22:18:56Z"
     },
     "epoch-002::tactical_mate_error::missed_forced_mate::allowed_mate_missed": {
       "clusterKey": "epoch-002::tactical_mate_error::missed_forced_mate::allowed_mate_missed",
@@ -264,16 +276,18 @@
       "direction": "under_penalize",
       "canonicalRule": "excellent_winloss",
       "severity": "significant",
-      "totalHits": 1,
+      "totalHits": 2,
       "distinctGames": [
-        "li_a1158413051e"
+        "li_a1158413051e",
+        "cc_1031874642"
       ],
       "strataSeen": [
-        "lichess:intermediate:mid_40_100"
+        "lichess:intermediate:mid_40_100",
+        "chesscom:advanced:mid_40_100"
       ],
-      "reproductionRate": 0.1667,
-      "avgWinLossImpact": 0.0555,
-      "_winLossImpactSum": 0.0555,
+      "reproductionRate": 0.0645,
+      "avgWinLossImpact": 0.053,
+      "_winLossImpactSum": 0.1061,
       "affectedFiles": [
         "scripts/analyze_pgn.py",
         "src/review/classifier.ts"
@@ -290,10 +304,21 @@
           "analyzerDepth": 17,
           "oracleDepth": 18,
           "winLossImpact": 0.0555
+        },
+        {
+          "gameId": "cc_1031874642",
+          "stratum": "chesscom:advanced:mid_40_100",
+          "ply": 2,
+          "san": "g6",
+          "actual": "excellent",
+          "expected": "inaccuracy",
+          "analyzerDepth": 14,
+          "oracleDepth": 14,
+          "winLossImpact": 0.0506
         }
       ],
       "firstSeenUtc": "2026-12-29T20:54:18Z",
-      "lastSeenUtc": "2026-12-29T20:54:18Z"
+      "lastSeenUtc": "2026-12-29T22:18:56Z"
     },
     "epoch-002::classification_mismatch::over_penalize::mate_events": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::mate_events",
@@ -419,52 +444,104 @@
       "firstSeenUtc": "2026-12-29T20:50:46Z",
       "lastSeenUtc": "2026-12-29T22:15:00Z",
       "confirmed": true
+    },
+    "epoch-002::classification_mismatch::under_penalize::excellent_winloss": {
+      "clusterKey": "epoch-002::classification_mismatch::under_penalize::excellent_winloss",
+      "epochId": "epoch-002",
+      "category": "classification_mismatch",
+      "direction": "under_penalize",
+      "canonicalRule": "excellent_winloss",
+      "severity": "significant",
+      "totalHits": 2,
+      "distinctGames": [
+        "li_a1158413051e",
+        "cc_1031874642"
+      ],
+      "strataSeen": [
+        "lichess:intermediate:mid_40_100",
+        "chesscom:advanced:mid_40_100"
+      ],
+      "reproductionRate": 0.0645,
+      "avgWinLossImpact": 0.053,
+      "_winLossImpactSum": 0.1061,
+      "affectedFiles": [
+        "scripts/analyze_pgn.py",
+        "src/review/classifier.ts"
+      ],
+      "affectedFunctions": [],
+      "examples": [
+        {
+          "gameId": "li_a1158413051e",
+          "stratum": "lichess:intermediate:mid_40_100",
+          "ply": 12,
+          "san": "Bh5",
+          "actual": "excellent",
+          "expected": "inaccuracy",
+          "analyzerDepth": 17,
+          "oracleDepth": 18,
+          "winLossImpact": 0.0555
+        },
+        {
+          "gameId": "cc_1031874642",
+          "stratum": "chesscom:advanced:mid_40_100",
+          "ply": 2,
+          "san": "g6",
+          "actual": "excellent",
+          "expected": "inaccuracy",
+          "analyzerDepth": 14,
+          "oracleDepth": 14,
+          "winLossImpact": 0.0506
+        }
+      ],
+      "firstSeenUtc": "2026-12-29T20:54:18Z",
+      "lastSeenUtc": "2026-12-29T22:18:56Z",
+      "confirmed": true
     }
   },
-  "commitSha": "e5084657161b2856213147dfee7a1698278d55b9",
+  "commitSha": "db04c27f6f1f990bfa2b5d7901dd4cbb282fa223",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedCommitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
   "lockedAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 30,
-    "chesscom": 6,
+    "total": 31,
+    "chesscom": 7,
     "lichess": 6,
     "stockfish": 6,
     "edgeCase": 12
   },
-  "totalGamesAllTime": 31,
+  "totalGamesAllTime": 32,
   "currentGame": null,
   "lastGame": {
-    "id": "li_4aa879fb5645",
-    "source": "lichess",
-    "rating": 2035,
-    "whiteRating": 2571,
-    "blackRating": 1500,
+    "id": "cc_1031874642",
+    "source": "chesscom",
+    "rating": 1983,
+    "whiteRating": 1651,
+    "blackRating": 2316,
     "ratingBand": "advanced",
     "lengthBucket": "mid_40_100",
-    "stratum": "lichess:advanced:mid_40_100",
-    "timeControl": "classical",
+    "stratum": "chesscom:advanced:mid_40_100",
+    "timeControl": "daily",
     "category": "online_real",
     "halfmoveClock": null,
-    "plies": 49,
-    "durationSec": 53.16,
-    "movesFingerprint": "4aa879fb5645aae0884ec559",
+    "plies": 70,
+    "durationSec": 129.55,
+    "movesFingerprint": "b8eb4e58e2214d0e85ad8c78",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.15,
-    "newDefectsCount": 0,
+    "oracleCaps": 91.79,
+    "newDefectsCount": 1,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، مع وجود عيوب تصنيفية مسجلة من المحرك الحتمي."
   },
   "openDefectsCount": {
     "blocker": 0,
-    "significant": 7,
+    "significant": 8,
     "minor": 0
   },
   "lastPromptSent": null,
@@ -472,11 +549,11 @@
     "github": {
       "configured": true,
       "httpStatus": 200,
-      "remaining": 4997,
+      "remaining": 4996,
       "limit": 5000,
       "resetUtc": 1798583171,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T21:23:59Z"
+      "lastCheckedUtc": "2026-12-29T22:16:16Z"
     },
     "gemini": {
       "configuredCount": 6,
@@ -490,6 +567,8 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
@@ -497,7 +576,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:16:11Z"
+      "lastCheckedUtc": "2026-12-29T22:18:49Z"
     },
     "groq": {
       "configured": true,
@@ -511,12 +590,12 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:16:16Z",
-  "lastUpdatedCairo": "2026-12-30 00:16:16 EET",
-  "lastDefectSource": "stockfish",
+  "lastUpdatedUtc": "2026-12-29T22:18:56Z",
+  "lastUpdatedCairo": "2026-12-30 00:18:56 EET",
+  "lastDefectSource": "chesscom",
   "recentDefectBands": [
-    "sf_mid",
     "high",
-    "sf_unequal"
+    "sf_unequal",
+    "advanced"
   ]
 }

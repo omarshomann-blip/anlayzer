@@ -32,7 +32,8 @@
     "3363a942575d7e0fd7255026",
     "6493eed14121f62db189b30b",
     "ec5f3992839df81771d1ebfe",
-    "4aa879fb5645aae0884ec559"
+    "4aa879fb5645aae0884ec559",
+    "b8eb4e58e2214d0e85ad8c78"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -64,7 +65,8 @@
     "sf_2200v600_3363a94257",
     "edge_insufficient_material_knights",
     "edge_overloading_deflection",
-    "li_4aa879fb5645"
+    "li_4aa879fb5645",
+    "cc_1031874642"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -96,6 +98,7 @@
     "3363a942575d7e0fd7255026",
     "6493eed14121f62db189b30b",
     "ec5f3992839df81771d1ebfe",
-    "4aa879fb5645aae0884ec559"
+    "4aa879fb5645aae0884ec559",
+    "b8eb4e58e2214d0e85ad8c78"
   ]
 }
