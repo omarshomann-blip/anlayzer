@@ -82,7 +82,7 @@ CANARY_CASES: List[Dict[str, Any]] = [
     {
         "id": "canary_7_valid_sacrifice",
         "kind": "valid_sacrifice",
-        "fen": "rnbq1rk1/ppp2ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
+        "fen": "rnbq1rk1/ppp2ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 7",
         "moveUci": "d3h7",
     },
     {
