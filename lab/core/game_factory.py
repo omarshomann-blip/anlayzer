@@ -696,7 +696,10 @@ def _generate_stockfish_game(
         ping_fn = getattr(engine, "ping", None)
         if callable(ping_fn):
             ping_fn()
+        deadline = time.monotonic() + 30.0
         for ply in range(max_plies):
+            if time.monotonic() >= deadline:
+                break
             cur_ply = ply
             if not board.is_valid() or board.is_game_over(claim_draw=True) or board.legal_moves.count() == 0:
                 break
