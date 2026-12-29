@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 28,
+  "campaignGamesAnalyzed": 29,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -428,16 +428,16 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 28,
+    "total": 29,
     "chesscom": 6,
     "lichess": 5,
     "stockfish": 6,
-    "edgeCase": 11
+    "edgeCase": 12
   },
-  "totalGamesAllTime": 29,
+  "totalGamesAllTime": 30,
   "currentGame": null,
   "lastGame": {
-    "id": "edge_insufficient_material_knights",
+    "id": "edge_overloading_deflection",
     "source": "edgeCase",
     "rating": null,
     "whiteRating": null,
@@ -446,21 +446,21 @@
     "lengthBucket": "short_lt40",
     "stratum": "edgeCase:edgeCase:short_lt40",
     "timeControl": "synthetic",
-    "category": "insufficient_material_knights",
+    "category": "overloading_deflection",
     "halfmoveClock": 0,
     "plies": 3,
-    "durationSec": 1.5,
-    "movesFingerprint": "6493eed14121f62db189b30b",
+    "durationSec": 2.55,
+    "movesFingerprint": "ec5f3992839df81771d1ebfe",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
     "oracleCaps": 100.0,
     "newDefectsCount": 0,
-    "geminiVerdict": "PASS",
+    "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "مطابقة دلالية صحيحة بين التقييم الرقمي والشرح العربي."
+    "advisorySummary": "تم رصد تناقض دلالي في تصنيف النقلة الأولى وتوصيفها النصي مقارنة ببيانات المحرك الحتمي."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -496,7 +496,7 @@
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:15:07Z"
+      "lastCheckedUtc": "2026-12-29T22:15:13Z"
     },
     "groq": {
       "configured": true,
@@ -510,8 +510,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:15:08Z",
-  "lastUpdatedCairo": "2026-12-30 00:15:08 EET",
+  "lastUpdatedUtc": "2026-12-29T22:15:14Z",
+  "lastUpdatedCairo": "2026-12-30 00:15:14 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
