@@ -36,7 +36,8 @@
     "b8eb4e58e2214d0e85ad8c78",
     "684b54d0c10b1466a842c517",
     "60fb8f0a03fe2cd548213e89",
-    "3763ba043f6a464a057aa548"
+    "3763ba043f6a464a057aa548",
+    "84d1fa6a31ff03ff771320f1"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -72,7 +73,8 @@
     "cc_1031874642",
     "edge_back_rank_mate",
     "edge_tactical_skewer",
-    "sf_1100v1100_3763ba043f"
+    "sf_1100v1100_3763ba043f",
+    "cc_184804309552"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -108,6 +110,7 @@
     "b8eb4e58e2214d0e85ad8c78",
     "684b54d0c10b1466a842c517",
     "60fb8f0a03fe2cd548213e89",
-    "3763ba043f6a464a057aa548"
+    "3763ba043f6a464a057aa548",
+    "84d1fa6a31ff03ff771320f1"
   ]
 }
