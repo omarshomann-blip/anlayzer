@@ -1,4 +1,4 @@
-name: ChessLab PR Guard (v8.0)
+name: ChessLab PR Guard
 
 on:
   pull_request:
@@ -38,6 +38,7 @@ jobs:
       - name: Run Silent-Deletion PR Guard
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
