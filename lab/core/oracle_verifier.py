@@ -1041,7 +1041,7 @@ def verify_game_with_oracle(
     runner_cfg = config.get("runner") or {}
     oracle_timeout_sec = max(
         30,
-        int(oracle_cfg.get("oracleTimeoutSec") or runner_cfg.get("perGameTimeoutSec") or 180),
+        int(oracle_cfg.get("oracleTimeoutSec") or runner_cfg.get("oracleTimeoutSec") or runner_cfg.get("perGameTimeoutSec") or 180),
     )
     deadline_monotonic = time.monotonic() + float(oracle_timeout_sec)
     oracle_timed_out = False
@@ -1059,26 +1059,30 @@ def verify_game_with_oracle(
 
         board = game.board()
         mainline = list(game.mainline_moves())
-        sweep_limit = chess.engine.Limit(depth=sweep_depth)
-        deep_limit = chess.engine.Limit(depth=deep_depth)
 
-        # Pass 1: Fast sweep (sequential, validated board, single-retry crash recovery)
+        # Pass 1: Fast sweep (sequential, validated board, per-call time cap, single-retry crash recovery)
         sweep_infos: List[List[Dict[str, Any]]] = []
         fens_before: List[str] = []
         prev_uci: Optional[str] = None
         for ply_idx, mv in enumerate(mainline):
-            if time.monotonic() >= deadline_monotonic:
+            remaining_sec = deadline_monotonic - time.monotonic()
+            if remaining_sec <= 0:
                 oracle_timed_out = True
+                print(
+                    f"[oracle_verifier] TIMEOUT in Pass 1 for {game_id} at ply={ply_idx + 1} (limit={oracle_timeout_sec}s)",
+                    flush=True,
+                )
                 break
             fens_before.append(board.fen())
             if not _is_analyzable_board(board):
                 sweep_infos.append([])
                 break
+            cur_sweep_limit = chess.engine.Limit(depth=sweep_depth, time=min(8.0, max(1.0, remaining_sec)))
             info = _analyse_with_single_recovery(
                 engine_holder=engine_holder,
                 cfg_holder=cfg_holder,
                 board=board,
-                limit=sweep_limit,
+                limit=cur_sweep_limit,
                 multipv=sweep_mpv,
                 chess_engine_mod=chess.engine,
                 sf_path=sf_path,
@@ -1090,12 +1094,13 @@ def verify_game_with_oracle(
             sweep_infos.append(info if isinstance(info, list) else ([info] if info else []))
             board.push(mv)
             prev_uci = mv.uci()
+        final_remaining = deadline_monotonic - time.monotonic()
         final_info = (
             _analyse_with_single_recovery(
                 engine_holder=engine_holder,
                 cfg_holder=cfg_holder,
                 board=board,
-                limit=sweep_limit,
+                limit=chess.engine.Limit(depth=sweep_depth, time=min(8.0, max(1.0, final_remaining))),
                 multipv=1,
                 chess_engine_mod=chess.engine,
                 sf_path=sf_path,
@@ -1104,7 +1109,7 @@ def verify_game_with_oracle(
                 last_move=prev_uci,
                 recovery_used=recovery_used,
             )
-            if (not oracle_timed_out and _is_analyzable_board(board))
+            if (not oracle_timed_out and final_remaining > 0 and _is_analyzable_board(board))
             else []
         )
         final_list = final_info if isinstance(final_info, list) else ([final_info] if final_info else [])
@@ -1216,15 +1221,17 @@ def verify_game_with_oracle(
             oracle_depth_used = sweep_depth
             eff_b_cp, eff_b_mate = b_cp, b_mate
             eff_a_cp, eff_a_mate = a_cp, a_mate
-            if is_critical and not board.is_game_over(claim_draw=True) and time.monotonic() < deadline_monotonic:
+            deep_remaining = deadline_monotonic - time.monotonic()
+            if is_critical and not board.is_game_over(claim_draw=True) and deep_remaining > 1.0:
                 # Match analyzerDepth when analyzer searched deeper than default deep_depth (bounded for safety)
                 target_deep = deep_depth
                 if a_depth_hint is not None and int(a_depth_hint) > target_deep:
                     target_deep = min(int(a_depth_hint), deep_depth + 4)
+                per_call_deep_time = min(15.0, max(1.0, deep_remaining))
                 move_deep_limit = (
-                    chess.engine.Limit(depth=target_deep, nodes=deep_nodes)
+                    chess.engine.Limit(depth=target_deep, nodes=deep_nodes, time=per_call_deep_time)
                     if deep_nodes > 0 and target_deep == deep_depth
-                    else chess.engine.Limit(depth=target_deep)
+                    else chess.engine.Limit(depth=target_deep, time=per_call_deep_time)
                 )
                 prev_board = chess.Board(fen_b)
                 if not _is_analyzable_board(prev_board):
@@ -1258,19 +1265,29 @@ def verify_game_with_oracle(
                             if pvm in tmp.legal_moves:
                                 pv_san.append(tmp.san(pvm))
                                 tmp.push(pvm)
-                    da_info = _analyse_with_single_recovery(
-                        engine_holder=engine_holder,
-                        cfg_holder=cfg_holder,
-                        board=board,
-                        limit=move_deep_limit,
-                        multipv=1,
-                        chess_engine_mod=chess.engine,
-                        sf_path=sf_path,
-                        game_id=game_id,
-                        ply=ply,
-                        last_move=mv.uci(),
-                        recovery_used=recovery_used,
-                    )
+                    da_remaining = deadline_monotonic - time.monotonic()
+                    if da_remaining <= 1.0:
+                        oracle_timed_out = True
+                        da_info = []
+                    else:
+                        da_limit = (
+                            chess.engine.Limit(depth=target_deep, nodes=deep_nodes, time=min(15.0, max(1.0, da_remaining)))
+                            if deep_nodes > 0 and target_deep == deep_depth
+                            else chess.engine.Limit(depth=target_deep, time=min(15.0, max(1.0, da_remaining)))
+                        )
+                        da_info = _analyse_with_single_recovery(
+                            engine_holder=engine_holder,
+                            cfg_holder=cfg_holder,
+                            board=board,
+                            limit=da_limit,
+                            multipv=1,
+                            chess_engine_mod=chess.engine,
+                            sf_path=sf_path,
+                            game_id=game_id,
+                            ply=ply,
+                            last_move=mv.uci(),
+                            recovery_used=recovery_used,
+                        )
                     da_top = da_info[0] if (isinstance(da_info, list) and da_info) else (da_info if isinstance(da_info, dict) else None)
                     da_cp, da_mate = (
                         _score_to_cp_mate(da_top["score"], pov_white=mover_white)
