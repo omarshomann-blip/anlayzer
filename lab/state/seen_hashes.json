@@ -17,7 +17,8 @@
     "1de032cedc84f0b90440c830",
     "31239ebbd3955be474ddbee9",
     "85f55e6960074df8ea133284",
-    "b6e82fdf3d45ba10dbaa01ca"
+    "b6e82fdf3d45ba10dbaa01ca",
+    "e2b6392439b2daa53e19ed5b"
   ],
   "gameIds": [
     "edge_en_passant_legal",
@@ -34,7 +35,8 @@
     "cc_187607295311",
     "edge_underpromotion_rook_mate",
     "sf_500v2200_85f55e6960",
-    "li_b6e82fdf3d45"
+    "li_b6e82fdf3d45",
+    "edge_threefold_repetition"
   ],
   "movesFingerprints": [
     "bab07772478242d98e9b587e",
@@ -51,6 +53,7 @@
     "1de032cedc84f0b90440c830",
     "31239ebbd3955be474ddbee9",
     "85f55e6960074df8ea133284",
-    "b6e82fdf3d45ba10dbaa01ca"
+    "b6e82fdf3d45ba10dbaa01ca",
+    "e2b6392439b2daa53e19ed5b"
   ]
 }

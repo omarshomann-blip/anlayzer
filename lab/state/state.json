@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 15,
+  "campaignGamesAnalyzed": 16,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -306,39 +306,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 15,
+    "total": 16,
     "chesscom": 3,
     "lichess": 4,
     "stockfish": 4,
-    "edgeCase": 4
+    "edgeCase": 5
   },
-  "totalGamesAllTime": 16,
+  "totalGamesAllTime": 17,
   "currentGame": null,
   "lastGame": {
-    "id": "li_b6e82fdf3d45",
-    "source": "lichess",
-    "rating": 1581,
-    "whiteRating": 1663,
-    "blackRating": 1500,
-    "ratingBand": "intermediate",
-    "lengthBucket": "mid_40_100",
-    "stratum": "lichess:intermediate:mid_40_100",
-    "timeControl": "classical",
-    "category": "online_real",
+    "id": "edge_threefold_repetition",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "threefold_repetition",
     "halfmoveClock": null,
-    "plies": 58,
-    "durationSec": 146.09,
-    "movesFingerprint": "b6e82fdf3d45ba10dbaa01ca",
+    "plies": 12,
+    "durationSec": 20.0,
+    "movesFingerprint": "e2b6392439b2daa53e19ed5b",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 93.9,
+    "oracleCaps": 87.21,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات (reasonAr) مقارنة بالبيانات الرقمية في JSON."
+    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية المستخرجة من المحرك (oracle)."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -368,16 +368,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:15:07Z"
+      "lastCheckedUtc": "2026-12-29T21:15:39Z"
     },
     "groq": {
       "configured": true,
@@ -391,8 +388,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:15:14Z",
-  "lastUpdatedCairo": "2026-12-29 23:15:14 EET",
+  "lastUpdatedUtc": "2026-12-29T21:15:40Z",
+  "lastUpdatedCairo": "2026-12-29 23:15:40 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "sf_mid",
