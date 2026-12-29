@@ -1,19 +1,19 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-001`)
 
-- Generated UTC: `2026-12-29T14:50:08Z` | Cairo: `2026-12-29 16:50:08 EET`
-- HEAD: `9f40b6c | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-29T14:43:10Z`
-- Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=ERROR_STOPPED`
+- Generated UTC: `2026-12-29T15:17:00Z` | Cairo: `2026-12-29 17:17:00 EET`
+- HEAD: `fbb3649 | chore(clean): reset to v8 clean baseline [skip ci] | 2026-12-29T15:15:56Z`
+- Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-001` | `STATUS=PAUSED_MANUAL`
 - Campaign: `0 / 50` games | WATCHLIST: `0` | CONFIRMED: `0`
-- `ANALYZER_HASH` live: `45ffa42ef633839e` | state: `1a6164219f22ec29` | labBundle: `absent`
+- `ANALYZER_HASH` live: `45ffa42ef633839e` | state: `unset` | labBundle: `absent`
 - `LAB_BUNDLE_HASH`: `1c36ac1e1b1ab15e`
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- fbb3649 chore(clean): reset to v8 clean baseline [skip ci] (2026-12-29)
+- b4df5c8 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - 9f40b6c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - c90f810 chore: auto-sync ChessLab bundles [skip ci] (2026-12-29)
 - 2bafbe0 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- 3430789 Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
-- 41dc9ec Update .github/workflows/v8-clean-reset.yml (ChessLab v6.0 rev 800) (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -61,8 +61,8 @@
     - `PASS  v4.4 rev 412 great/brilliant exclusions, threefold detection, CAPS blend, mate tags`
     - `PASS  v4.4 rev 412 decoupled Mate/Sacrifice helpers, zero_loss_is_best, depth_sanity, invariants`
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52545242046`, sha `9f40b6c1`)
-- `v8-clean-reset.yml`: `success` (run `52545195047`, sha `9f40b6c1`)
+- `update-live-context.yml`: `in_progress` (run `52550242580`, sha `fbb3649b`)
+- `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
 ## Locked Rules
