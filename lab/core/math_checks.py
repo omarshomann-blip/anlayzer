@@ -1,4 +1,4 @@
-"""6 deterministic mathematical & parity tests for ChessLab v7.0 (zero AI keys required).
+"""6 deterministic mathematical & parity tests for ChessLab (zero AI keys required).
 
 Tests:
 1. Sign consistency across all fields and White/Black mover perspectives.
