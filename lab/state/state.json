@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 8,
+  "campaignGamesAnalyzed": 9,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -217,39 +217,39 @@
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 8,
+    "total": 9,
     "chesscom": 1,
     "lichess": 2,
     "stockfish": 3,
-    "edgeCase": 2
+    "edgeCase": 3
   },
-  "totalGamesAllTime": 9,
+  "totalGamesAllTime": 10,
   "currentGame": null,
   "lastGame": {
-    "id": "sf_1900v1900_6aac744df2",
-    "source": "stockfish",
-    "rating": 1900,
-    "whiteRating": 1900,
-    "blackRating": 1900,
-    "ratingBand": "sf_mid",
-    "lengthBucket": "long_gt100",
-    "stratum": "stockfish:sf_mid:long_gt100",
-    "timeControl": "local_engine",
-    "category": "sparring_1900v1900",
-    "halfmoveClock": null,
-    "plies": 102,
-    "durationSec": 193.15,
-    "movesFingerprint": "6aac744df2d14d5bd46f4b02",
+    "id": "edge_perpetual_check",
+    "source": "edgeCase",
+    "rating": null,
+    "whiteRating": null,
+    "blackRating": null,
+    "ratingBand": "edgeCase",
+    "lengthBucket": "short_lt40",
+    "stratum": "edgeCase:edgeCase:short_lt40",
+    "timeControl": "synthetic",
+    "category": "perpetual_check",
+    "halfmoveClock": 0,
+    "plies": 1,
+    "durationSec": 2.27,
+    "movesFingerprint": "b2355f273f139be40148aa93",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 90.89,
-    "newDefectsCount": 1,
+    "oracleCaps": 100.0,
+    "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، مع وجود عيب تصنيفي حتمي مسجل."
+    "advisorySummary": "تناقض دلالي بين الوصف العربي والبيانات الرقمية للمحرك."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -279,14 +279,13 @@
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3-flash-preview",
             "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T21:00:55Z"
+      "lastCheckedUtc": "2026-12-29T21:01:06Z"
     },
     "groq": {
       "configured": true,
@@ -300,8 +299,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T21:01:01Z",
-  "lastUpdatedCairo": "2026-12-29 23:01:01 EET",
+  "lastUpdatedUtc": "2026-12-29T21:01:07Z",
+  "lastUpdatedCairo": "2026-12-29 23:01:07 EET",
   "lastDefectSource": "stockfish",
   "recentDefectBands": [
     "advanced",
