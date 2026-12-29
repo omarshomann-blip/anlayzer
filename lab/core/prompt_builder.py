@@ -1,6 +1,6 @@
 """Defect registry, escalation policy, sequential numeric prompt writer, and update-lock controller.
 
-ChessLab v6.0 (rev 600):
+ChessLab dynamic escalation rules (version read from lab/config.json):
 - Escalates on:
   1. Any open `blocker` (`>= 1` distinct game).
   2. Any open `significant` appearing in `>= 5` distinct games (configurable via `escalation.significantRepeatGames`).
