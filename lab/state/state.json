@@ -6,7 +6,7 @@
   "status": "RUNNING",
   "statusReason": "تم التشغيل/الاستئناف بواسطة OMARSH0MAN.",
   "campaignTargetGames": 50,
-  "campaignGamesAnalyzed": 38,
+  "campaignGamesAnalyzed": 39,
   "watchedBuckets": {
     "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss": {
       "clusterKey": "epoch-002::classification_mismatch::over_penalize::inaccuracy_winloss",
@@ -632,46 +632,46 @@
       "confirmed": true
     }
   },
-  "commitSha": "db04c27f6f1f990bfa2b5d7901dd4cbb282fa223",
+  "commitSha": "818a7715950d41bc95cfb33edb41f9ec0a7bf515",
   "analyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedCommitSha": "c94814efd0af6668454d1ec85587e75b58b8e161",
   "lockedAnalyzerHash": "f24aba864808e4c21abb1ba1f93dfa6fb37e2a7f25452ad8e167dd82bd0af202",
   "lockedAtUtc": "2026-12-29T20:40:50Z",
   "updateCycle": 2,
   "gamesSinceLastPrompt": {
-    "total": 38,
+    "total": 39,
     "chesscom": 8,
     "lichess": 7,
-    "stockfish": 7,
+    "stockfish": 8,
     "edgeCase": 16
   },
-  "totalGamesAllTime": 39,
+  "totalGamesAllTime": 40,
   "currentGame": null,
   "lastGame": {
-    "id": "li_29b906e9a120",
-    "source": "lichess",
-    "rating": 2064,
-    "whiteRating": 2628,
-    "blackRating": 1500,
-    "ratingBand": "advanced",
-    "lengthBucket": "short_lt40",
-    "stratum": "lichess:advanced:short_lt40",
-    "timeControl": "rapid",
-    "category": "online_real",
+    "id": "sf_1000v1800_9379d03d1a",
+    "source": "stockfish",
+    "rating": 1400,
+    "whiteRating": 1000,
+    "blackRating": 1800,
+    "ratingBand": "sf_unequal",
+    "lengthBucket": "mid_40_100",
+    "stratum": "stockfish:sf_unequal:mid_40_100",
+    "timeControl": "local_engine",
+    "category": "sparring_1000v1800",
     "halfmoveClock": null,
-    "plies": 16,
-    "durationSec": 1.93,
-    "movesFingerprint": "29b906e9a12021a3a85da1f9",
+    "plies": 81,
+    "durationSec": 151.71,
+    "movesFingerprint": "9379d03d1ab4ec25f37bf0ca",
     "analyzerCaps": {
       "white": null,
       "black": null
     },
-    "oracleCaps": 100.0,
+    "oracleCaps": 93.44,
     "newDefectsCount": 0,
     "geminiVerdict": "WARN",
     "groqVerdict": "SKIPPED(priority)",
     "openrouterVerdict": "SKIPPED(priority)",
-    "advisorySummary": "تم رصد تناقض دلالي في وصف النقلة الثانية (ply 2) حيث وُصفت بأنها 'إجبارية' بينما تشير البيانات الرقمية إلى أنها نقلة 'best' عادية."
+    "advisorySummary": "تم رصد تناقضات دلالية في أوصاف النقلات حيث لا تتطابق القيم الرقمية (cpLoss) مع التوصيف النصي (reasonAr)."
   },
   "openDefectsCount": {
     "blocker": 0,
@@ -683,11 +683,11 @@
     "github": {
       "configured": true,
       "httpStatus": 200,
-      "remaining": 4996,
+      "remaining": 4994,
       "limit": 5000,
       "resetUtc": 1798583171,
       "quotaSource": "ترويسة/نقطة GitHub API المباشرة",
-      "lastCheckedUtc": "2026-12-29T22:16:16Z"
+      "lastCheckedUtc": "2026-12-29T22:24:34Z"
     },
     "gemini": {
       "configuredCount": 6,
@@ -697,17 +697,20 @@
           "id": "k1",
           "keyFormat": "AQ",
           "httpStatus": 200,
-          "model": "gemini-3.1-flash-lite-preview",
+          "model": "gemini-3.1-flash-lite",
           "apiVersion": "v1beta",
           "finishReason": "STOP",
           "triedModels": [
-            "gemini-3.1-flash-lite-preview"
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3-flash-preview",
+            "gemini-3.1-flash-lite"
           ],
           "status": "ok"
         }
       ],
       "quotaSource": "(تتبع محلي — لا يعرض API رصيداً مباشراً)",
-      "lastCheckedUtc": "2026-12-29T22:24:30Z"
+      "lastCheckedUtc": "2026-12-29T22:27:32Z"
     },
     "groq": {
       "configured": true,
@@ -721,8 +724,8 @@
     }
   },
   "lastError": null,
-  "lastUpdatedUtc": "2026-12-29T22:24:34Z",
-  "lastUpdatedCairo": "2026-12-30 00:24:34 EET",
+  "lastUpdatedUtc": "2026-12-29T22:27:45Z",
+  "lastUpdatedCairo": "2026-12-30 00:27:45 EET",
   "lastDefectSource": "edgeCase",
   "recentDefectBands": [
     "sf_mid",
