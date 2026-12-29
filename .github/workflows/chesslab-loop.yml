@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'scripts/**'
+      - 'scripts/analyzer_core/**'
       - 'src/review/**'
       - 'lab/core/**'
       - 'lab/main.py'
