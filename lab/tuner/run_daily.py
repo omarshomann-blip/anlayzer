@@ -22,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from lab.core.storage import redact_secrets
+from lab.core.storage import get_lab_version, get_version_label, redact_secrets
 from .build_corpus import load_corpus_jsonl, stratified_train_holdout_split
 from .optimizer import run_coordinate_search
 
@@ -84,7 +84,7 @@ def _create_github_pr(branch: str, title: str, body: str) -> tuple[Optional[int]
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
-            "User-Agent": "ChessLab-Tuner/7.0",
+            "User-Agent": f"ChessLab-Tuner/{get_lab_version()[0]}",
             "Content-Type": "application/json",
         },
         method="POST",
@@ -275,7 +275,7 @@ def _run_daily_inner(dry_run: bool = False, corpus_override: Optional[Path] = No
         return 1
 
     _send_telegram_with_buttons(
-        f"📊 مقترح مُحسِّن ChessLab v7.0 (PR #{pr_num})\n"
+        f"📊 مقترح مُحسِّن ChessLab {get_version_label()} (PR #{pr_num})\n"
         f"تحسّن Holdout: {delta_hold:.2f}%\n"
         f"QWK: {result['baseHoldout']['qwk']} ← {result['candHoldout']['qwk']}\n"
         f"Brier: {result['baseHoldout']['brier']} ← {result['candHoldout']['brier']}\n"
@@ -291,7 +291,7 @@ def _run_daily_inner(dry_run: bool = False, corpus_override: Optional[Path] = No
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="ChessLab v7.0 daily isolated mathematical tuner.")
+    parser = argparse.ArgumentParser(description=f"ChessLab {get_version_label()} daily isolated mathematical tuner.")
     parser.add_argument("--dry-run", action="store_true", help="Evaluate only: no PR, no Telegram, no tuned_params.json writes.")
     parser.add_argument("--corpus", default="", help="Optional path to corpus.jsonl override.")
     args = parser.parse_args(argv)
