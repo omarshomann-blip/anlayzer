@@ -1,4 +1,4 @@
-"""Stdlib-only mathematical objectives for ChessLab v7.0 tuner.
+"""Stdlib-only mathematical objectives for ChessLab tuner.
 
 Includes:
 - Inverse-frequency band weights (preventing dominant rating bands from drowning rare bands)
