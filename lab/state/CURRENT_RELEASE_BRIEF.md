@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2026-12-30T04:19:48Z` | Cairo: `2026-12-30 06:19:48 EET`
-- HEAD: `1df6ed4 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-30T01:25:06Z`
+- Generated UTC: `2026-12-30T08:39:35Z` | Cairo: `2026-12-30 10:39:35 EET`
+- HEAD: `7618ab6 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-30T04:19:54Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=PAUSED_MANUAL`
 - Campaign: `50 / 50` games | WATCHLIST: `8` | CONFIRMED: `3`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- 7618ab6 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-30)
 - 1df6ed4 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-30)
 - 9104a0e chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - d072d96 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - fee6f29 chore(chesslab): pause manually (rev 800) [skip ci] (2026-12-29)
-- 315a54b chore(control): pause [skip ci] (2026-12-30)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -43,7 +43,7 @@
 - تم رصد تناقضات دلالية في وصف النقلات (reasonAr) مقارنة بالقيم الرقمية في JSON، بالإضافة إلى وجود عيوب تصنيفية وتكتيكية جسيمة تم رصدها بواسطة Oracle.
 
 ## Workflows & Open PRs
-- `ai-watchdog.yml`: `success` (run `52654124149`, sha `9104a0e3`)
+- `ai-watchdog.yml`: `success` (run `52713460624`, sha `7618ab63`)
 - `analyze-chess.yml`: `success` (run `52422052138`, sha `349cbaa5`)
 - `auto-tuner.yml`: `failure` (run `52557275927`, sha `4197f811`)
   - job `daily_tuner` failed log excerpt:
@@ -66,7 +66,7 @@
 - `deploy-worker.yml`: `success` (run `52619949728`, sha `bdf31377`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52677896063`, sha `1df6ed4d`)
+- `update-live-context.yml`: `in_progress` (run `52713525369`, sha `7618ab63`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
