@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2026-12-30T08:39:35Z` | Cairo: `2026-12-30 10:39:35 EET`
-- HEAD: `7618ab6 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-30T04:19:54Z`
+- Generated UTC: `2026-12-30T10:22:18Z` | Cairo: `2026-12-30 12:22:18 EET`
+- HEAD: `e13b878 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2026-12-30T08:39:40Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=PAUSED_MANUAL`
 - Campaign: `50 / 50` games | WATCHLIST: `8` | CONFIRMED: `3`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- e13b878 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-30)
 - 7618ab6 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-30)
 - 1df6ed4 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-30)
 - 9104a0e chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
 - d072d96 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2026-12-29)
-- fee6f29 chore(chesslab): pause manually (rev 800) [skip ci] (2026-12-29)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -45,20 +45,20 @@
 ## Workflows & Open PRs
 - `ai-watchdog.yml`: `success` (run `52713460624`, sha `7618ab63`)
 - `analyze-chess.yml`: `success` (run `52422052138`, sha `349cbaa5`)
-- `auto-tuner.yml`: `failure` (run `52557275927`, sha `4197f811`)
+- `auto-tuner.yml`: `failure` (run `52729137246`, sha `e13b878c`)
   - job `daily_tuner` failed log excerpt:
     - `raise SystemExit("ERROR: lab/tuner/corpus.jsonl is missing or empty after build step.")`
     - `raise SystemExit("ERROR: lab/tuner/corpus.jsonl contains 0 valid JSON objects.")`
-    - `FAIL  v4.4 rev 415 kqk_win, bestMove guard, allowed_mate, 0cp/0%w, recap diag, shards, Phase 1 guards: TypeError: classify_move_v4() got an unexpected keyword argument 'mate_after_`
-    - `CORE: 33/34 | REGRESSIONS: 0/0 | TOTAL: 33/34`
-    - `Golden Test Summary: 33/34 passed`
+    - `CORE: 34/34 | REGRESSIONS: 0/0 | TOTAL: 34/34`
+    - `Golden Test Summary: 34/34 passed`
     - `##[error]Process completed with exit code 1.`
     - `except Exception as exc:`
     - `LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib`
     - `STOCKFISH_PATH: /usr/games/stockfish`
     - `TELEGRAM_BOT_TOKEN: ***`
     - `TELEGRAM_CHAT_ID: ***`
-    - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52557275927`
+    - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/52729137246`
+    - `STEP_DEPS: success`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52619549742`, sha `e18ed08a`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
@@ -66,7 +66,7 @@
 - `deploy-worker.yml`: `success` (run `52619949728`, sha `bdf31377`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `52713525369`, sha `7618ab63`)
+- `update-live-context.yml`: `in_progress` (run `52729803387`, sha `e13b878c`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
