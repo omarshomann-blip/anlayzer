@@ -2,12 +2,12 @@
   "schemaVersion": "7.0",
   "enabled": true,
   "description": "Single-source-of-truth calibrated classification, Win% logistic curve, and CAPS parameters shared across scripts/analyze_pgn.py, src/review/classifier.ts, and lab/core/oracle_verifier.py. Modified ONLY via isolated daily tuner PRs after human approval.",
-  "winProbScale": 0.00368208,
+  "winProbScale": 0.00398208,
   "mateScoreCapCp": 1000,
   "thresholds": {
     "standard": {
       "bestMaxWinLoss": 0.0,
-      "excellentMaxWinLoss": 3.5,
+      "excellentMaxWinLoss": 3.25,
       "excellentMaxCpLoss": 95,
       "goodMaxWinLoss": 5.0,
       "goodMaxCpLoss": 120,
