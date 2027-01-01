@@ -250,4 +250,53 @@ describe('INITIAL_BRANCH_SNAPSHOT first-sync bootstrap & safety guards', () => {
     const syntheticLeak = Buffer.from(`const t = "${['ghp', '1234567890ABCDEFGHIJKLMN'].join('_')}";`);
     assert.equal(scanContentForSecrets('src/example.ts', syntheticLeak), 'github_classic_pat');
   });
+
+  it('does not falsely report bun.lock or remote paths present on disk outside manifest as local_deleted/remote_added', async () => {
+    const root = makeTempRepo({
+      'README.md': 'same\n',
+      'bun.lock': 'lock-v9\n',
+      'public/stockfish/sf.js': 'sf-code\n',
+    });
+    try {
+      const lockSha = computeGitBlobSha1Text('lock-v9\n');
+      saveSyncBaseline(root, {
+        repoKey: 'omarshomann-blip/anlayzer@v9-preservation-20270101',
+        branch: 'v9-preservation-20270101',
+        lastCommitSha: LIVE_SHA,
+        updatedAtUtc: '2027-01-01T12:00:00Z',
+        files: {
+          'README.md': { sha: computeGitBlobSha1Text('same\n'), syncedAtUtc: '2027-01-01T12:00:00Z' },
+          'bun.lock': { sha: lockSha, syncedAtUtc: '2027-01-01T12:00:00Z' },
+        },
+      });
+      const mockFetch = makeMockFetch({
+        branchExists: true,
+        baseBranchSha: LIVE_SHA,
+        baseTreeSha: TREE_SHA,
+        remoteFiles: {
+          'README.md': 'same\n',
+          'bun.lock': 'lock-v9\n',
+          'public/stockfish/sf.js': 'sf-code\n',
+          '.gitignore': 'node_modules/\n',
+        },
+      });
+      const plan = await planSync({
+        repoRoot: root,
+        owner: 'omarshomann-blip',
+        repo: 'anlayzer',
+        branch: 'v9-preservation-20270101',
+        token: 'dummy_test_only',
+        fetchImpl: mockFetch,
+      });
+      assert.equal(plan.ok, true);
+      const byPath = new Map(plan.entries.map((e) => [e.path, e]));
+      assert.equal(byPath.get('bun.lock')?.kind, 'unchanged');
+      assert.equal(byPath.get('public/stockfish/sf.js')?.kind, 'unchanged');
+      assert.equal(byPath.get('.gitignore')?.kind, 'remote_added');
+      assert.equal(plan.summary.localDeleted, 0);
+      assert.equal(plan.summary.remoteAdded, 1);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

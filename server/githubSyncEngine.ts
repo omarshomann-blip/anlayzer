@@ -1328,11 +1328,38 @@ export async function planSync(params: {
   };
 
   for (const p of Array.from(allPaths).sort()) {
-    const loc = localMap.get(p) ?? null;
+    let loc = localMap.get(p) ?? null;
     const remSha = remote.blobs.get(p) ?? null;
     const baseSha = baseline?.files[p]?.sha ?? null;
     const prot = isProtectedPath(p, manifest);
     const createOnly = isCreateIfMissingPath(p, manifest);
+
+    // Prevent false local_deleted / remote_added for files that live on disk outside
+    // manifest includeRoots/includeRootFiles (e.g. bun.lock pushed via extraExactPaths
+    // or public/stockfish/* already present on disk).
+    if (!loc && !isExcludedPath(p, manifest) && !isSecretPath(p)) {
+      try {
+        const abs = resolveConfinedPath(params.repoRoot, p);
+        if (fs.existsSync(abs)) {
+          const lst = fs.lstatSync(abs);
+          if (lst.isFile() && !lst.isSymbolicLink() && lst.size <= manifest.maxFileBytes) {
+            const buf = fs.readFileSync(abs);
+            const secretReason = scanContentForSecrets(p, buf);
+            loc = {
+              path: p,
+              sha: computeGitBlobSha1Bytes(buf),
+              size: buf.byteLength,
+              protected: prot,
+              createIfMissingOnly: createOnly,
+              secretBlocked: secretReason !== null,
+              ...(secretReason ? { secretReason } : {}),
+            };
+          }
+        }
+      } catch {
+        // Invalid/escaping path stays treated as absent locally
+      }
+    }
 
     if (loc?.secretBlocked) {
       summary.secretBlocked += 1;

@@ -99,6 +99,7 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
   const [activePhase, setActivePhase] = useState<string>('');
   const [repoStatus, setRepoStatus] = useState<LiveSyncStatus | null>(null);
   const [plan, setPlan] = useState<LiveSyncPlan | null>(null);
+  const [planSavedAtMs, setPlanSavedAtMs] = useState<number | null>(null);
   const [execResult, setExecResult] = useState<LiveSyncExecutionResult | null>(null);
   const [commitMessage, setCommitMessage] = useState<string>('');
   const [baseBranchForNew, setBaseBranchForNew] = useState<string>('main');
@@ -116,6 +117,40 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
   const isMainBranch = cleanBranch === 'main' || cleanBranch === 'master';
   const hasCoords = Boolean(settings.githubOwner.trim() && settings.githubRepo.trim());
   const canAuthenticate = isLabConfigured(settings) || Boolean(repoStatus?.serverTokenConfigured);
+  const planCacheKey = hasCoords
+    ? `chesslab_last_sync_plan_v1::${settings.githubOwner.trim()}/${settings.githubRepo.trim()}@${cleanBranch}`
+    : null;
+
+  useEffect(() => {
+    if (!planCacheKey) return;
+    try {
+      const raw = window.localStorage.getItem(planCacheKey);
+      if (!raw) {
+        setPlan(null);
+        setPlanSavedAtMs(null);
+        return;
+      }
+      const parsed = JSON.parse(raw) as {
+        savedAtMs?: number;
+        plan?: LiveSyncPlan;
+        repoStatus?: LiveSyncStatus;
+      };
+      if (parsed?.plan && typeof parsed.plan === 'object' && Array.isArray(parsed.plan.entries)) {
+        setPlan(parsed.plan);
+        setPlanSavedAtMs(typeof parsed.savedAtMs === 'number' ? parsed.savedAtMs : null);
+        if (parsed.repoStatus && typeof parsed.repoStatus === 'object') {
+          setRepoStatus(parsed.repoStatus);
+        }
+        const nextChoices: Record<string, ConflictResolutionChoice> = {};
+        for (const e of parsed.plan.entries) {
+          if (e.kind === 'conflict') nextChoices[e.path] = 'skip';
+        }
+        setConflictChoices(nextChoices);
+      }
+    } catch {
+      // Ignore corrupt local cache silently without crashing UI
+    }
+  }, [planCacheKey]);
 
   const refreshCheckpoints = useCallback(async () => {
     const res = await listSyncCheckpoints();
@@ -183,6 +218,8 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
       ]);
       setRepoStatus(statusRes);
       setPlan(planRes);
+      const nowMs = Date.now();
+      setPlanSavedAtMs(nowMs);
       setConfirmConflicts(false);
       if (planRes.ok) {
         const nextChoices: Record<string, ConflictResolutionChoice> = {};
@@ -190,6 +227,16 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
           if (e.kind === 'conflict') nextChoices[e.path] = 'skip';
         }
         setConflictChoices(nextChoices);
+      }
+      if (planCacheKey) {
+        try {
+          window.localStorage.setItem(
+            planCacheKey,
+            JSON.stringify({ savedAtMs: nowMs, plan: planRes, repoStatus: statusRes }),
+          );
+        } catch {
+          // Ignore storage quota errors gracefully
+        }
       }
     } finally {
       setSyncBusy(false);
@@ -484,6 +531,31 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
               </div>
             ) : (
               <>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span>
+                    آخر فحص محفوظ:{' '}
+                    {planSavedAtMs ? new Date(planSavedAtMs).toLocaleString('ar-EG') : 'الآن'}
+                    {' · '}
+                    اضغط <span className="font-mono">Plan</span> للتحديث الحي
+                  </span>
+                  {planCacheKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          window.localStorage.removeItem(planCacheKey);
+                        } catch {
+                          // ignore
+                        }
+                        setPlan(null);
+                        setPlanSavedAtMs(null);
+                      }}
+                      className="text-slate-500 hover:text-slate-800 underline shrink-0"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-4 gap-1 text-center text-[11px]">
                   <div className="border border-slate-200 p-1.5 rounded-[2px]">
                     <div className="text-slate-500">مكتشف محلياً</div>
@@ -496,9 +568,12 @@ export const LabSettingsTab: React.FC<LabSettingsTabProps> = ({
                     </div>
                   </div>
                   <div className="border border-slate-200 p-1.5 rounded-[2px]">
-                    <div className="text-slate-500">بعيد متقدم</div>
+                    <div className="text-slate-500">بعيد فقط/متقدم</div>
                     <div className="font-bold font-mono text-sky-700">
                       {plan.summary.remoteAdded + plan.summary.remoteModified}
+                    </div>
+                    <div className="text-[9px] text-slate-500 leading-tight">
+                      {plan.summary.remoteAdded} فقط · {plan.summary.remoteModified} معدّل
                     </div>
                   </div>
                   <div className="border border-slate-200 p-1.5 rounded-[2px]">
