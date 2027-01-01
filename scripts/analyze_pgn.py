@@ -140,6 +140,23 @@ from analyzer_core.reporting import (
     run_analysis,
 )
 
+def _write_invalid_input_result(job_id: str, reason: str, message: str) -> None:
+    output_path = Path(f"results/{job_id}.json")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schemaVersion": SCHEMA_VERSION,
+        "scriptRev": SCRIPT_REV,
+        "jobId": job_id,
+        "status": "invalid_input",
+        "invalidInput": True,
+        "reason": reason,
+        "message": message,
+        "positions": [],
+    }
+    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"INVALID_INPUT ({reason}) for {job_id}: {message}")
+
+
 def main() -> None:
     job_id = os.environ.get("JOB_ID", "").strip()
     if not job_id:
@@ -147,7 +164,8 @@ def main() -> None:
 
     pgn_text = os.environ.get("PGN_INPUT", "").strip()
     if not pgn_text:
-        raise SystemExit("Error: PGN_INPUT environment variable is empty")
+        _write_invalid_input_result(job_id, "empty_pgn", "PGN_INPUT environment variable is empty")
+        raise SystemExit(2)
 
     cfg = load_review_config()
     raw_depth = os.environ.get("DEPTH", "").strip()
@@ -162,16 +180,27 @@ def main() -> None:
     no_cloud_eval = _env_flag_enabled("NO_CLOUD_EVAL") or benchmark_mode
     no_tablebase = _env_flag_enabled("NO_TABLEBASE") or benchmark_mode
 
-    result = run_analysis(
-        pgn_text=pgn_text,
-        deep_depth=deep_depth,
-        base_depth=None,
-        job_id=job_id,
-        config=cfg,
-        benchmark_mode=benchmark_mode,
-        no_cloud_eval=no_cloud_eval,
-        no_tablebase=no_tablebase,
-    )
+    try:
+        result = run_analysis(
+            pgn_text=pgn_text,
+            deep_depth=deep_depth,
+            base_depth=None,
+            job_id=job_id,
+            config=cfg,
+            benchmark_mode=benchmark_mode,
+            no_cloud_eval=no_cloud_eval,
+            no_tablebase=no_tablebase,
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        if msg.startswith("invalid_input:") or msg in ("PGN has zero moves", "Invalid PGN text"):
+            parts = msg.split(":", 2)
+            reason = parts[1] if len(parts) >= 2 and msg.startswith("invalid_input:") else (
+                "empty_pgn" if "zero moves" in msg else "invalid_pgn"
+            )
+            _write_invalid_input_result(job_id, reason, msg)
+            raise SystemExit(2)
+        raise
 
     output_path = Path(f"results/{job_id}.json")
     output_path.parent.mkdir(parents=True, exist_ok=True)

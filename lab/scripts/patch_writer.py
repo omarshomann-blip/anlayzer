@@ -234,178 +234,22 @@ def generate_patch_for_defect(
     merge_ledger_path: Optional[Path] = None,
     cooldown_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    cfg = _load_json(CONFIG_FILE) or {}
-    evo = cfg.get("evolution") or {}
-    max_lines = int(evo.get("maxPatchChangedLines", MAX_PATCH_LINES))
-    max_files = int(evo.get("maxPatchFiles", MAX_PATCH_FILES))
-    max_merges = int(evo.get("maxAutoMergesPer24h", 3))
-
-    merge_ok, merge_cnt, merge_reason = can_auto_merge(merge_ledger_path, max_merges=max_merges)
-    if not merge_ok:
-        return {
-            "schemaVersion": SCHEMA_VERSION,
-            "scriptRev": SCRIPT_REV,
-            "hypothesisId": sel.get("id"),
-            "provider": "none",
-            "status": f"DEFERRED:{merge_reason}",
-            "reasonAr": f"تم بلوغ سقف الدمجات التلقائية اليومي ({merge_cnt}/{max_merges}).",
-        }
-
-    is_struct, struct_reason = is_structural_or_ui_defect(sel)
-    if is_struct:
-        prompt_ar = build_ai_studio_prompt_ar(sel, struct_reason)
-        record_defect_attempt(
-            str(sel.get("id") or sel.get("signature") or "structural"),
-            improved=False,
-            reason=struct_reason,
-            cooldown_path=cooldown_path,
-            notify_fn=notify_fn,
-        )
-        return {
-            "schemaVersion": SCHEMA_VERSION,
-            "scriptRev": SCRIPT_REV,
-            "hypothesisId": sel.get("id"),
-            "provider": "none",
-            "status": f"ESCALATED_TO_AI_STUDIO:{struct_reason}",
-            "aiStudioPrompt": prompt_ar,
-            "reasonAr": f"خلل هيكلي/متعدد الملفات/واجهة ({struct_reason}) — أُحيل إلى Google AI Studio.",
-        }
-
-    allowed_files = list(sel.get("allowedFiles") or [])
-    ok, reason = validate_patch_target(allowed_files, max_lines, 0, max_files=max_files)
-    if not ok:
-        return {
-            "schemaVersion": SCHEMA_VERSION,
-            "scriptRev": SCRIPT_REV,
-            "hypothesisId": sel.get("id"),
-            "provider": "none",
-            "status": f"BLOCKED:{reason}",
-            "reasonAr": f"حظر أمني: {reason}",
-        }
-
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
-    branch_name = f"challenger/{ts}-{_slugify(str(sel.get('id') or 'fix'))}"
-
-    # Context compression: send targeted code snippet + error line + tuned_params only
-    primary_file = allowed_files[0] if allowed_files else ""
-    snippet = _extract_compact_snippet(primary_file, f"{sel.get('signature', '')} {sel.get('functionName', '')}") if primary_file else ""
-    tp_now = (_load_json(TUNED_PARAMS_FILE) or {}).get("params") or {}
-    prompt = (
-        "Return ONLY JSON: {\"summary\",\"tunedParams\":{...}} OR {\"summary\",\"file\",\"old\",\"new\"}. "
-        "Prefer tunedParams within hard bounds when possible. "
-        "NEVER modify workflows, judges, audit_checks, hourly_auditor, evolution_loop, state_guard, anchor83, or holdout.\n"
-        f"Defect: {sel.get('signature')} | Error: {str(sel.get('proposedChange') or '')[:220]}\n"
-        f"Current tuned_params: {json.dumps(tp_now, ensure_ascii=False)}\n"
-        f"Target file: {primary_file}\nSnippet:\n{snippet}"
-    )
-
-    # Role routing: deep code patching uses GEMINI_API_KEYS EXCLUSIVELY
-    provider_used, raw_reply, attempts = call_with_fallback(
-        prompt,
-        ledger_path=ledger_path,
-        call_fn=call_fn,
-        notify_fn=notify_fn,
-        order=DEEP_PROVIDER_ORDER,
-    )
-    out_meta: Dict[str, Any] = {
+    """Disabled in ChessLab V9: autonomous source code / parameter patching is forbidden."""
+    _ = (call_fn, notify_fn, ledger_path, merge_ledger_path, cooldown_path)
+    return {
         "schemaVersion": SCHEMA_VERSION,
         "scriptRev": SCRIPT_REV,
-        "branch": branch_name,
-        "hypothesisId": sel.get("id"),
-        "provider": provider_used or "none",
-        "providerAttempts": attempts,
-        "allowedFiles": allowed_files,
-        "status": "NO_PROVIDER_AVAILABLE" if not provider_used else "READY_FOR_APPLY",
-        "reasonAr": format_attempts_detail_ar(attempts) if not provider_used else "",
+        "hypothesisId": sel.get("id") if isinstance(sel, dict) else None,
+        "provider": "none",
+        "status": "DISABLED_LEGACY_READONLY",
+        "patched": False,
+        "reasonAr": "تم تعطيل التعديل التلقائي للكود والمعاملات في ChessLab V9. أي تعديل يتطلب تفويضاً بشرياً صريحاً.",
     }
-
-    if provider_used and raw_reply:
-        m = re.search(r"\{[\s\S]*\}", raw_reply)
-        if not m:
-            out_meta["status"] = "INVALID_PROVIDER_JSON"
-            out_meta["reasonAr"] = f"رد المزود ({provider_used}) لم يحتوِ على JSON صالح."
-        else:
-            try:
-                patch_obj = json.loads(m.group(0))
-                if isinstance(patch_obj.get("tunedParams"), dict) and patch_obj["tunedParams"]:
-                    tp_ok, new_params, tp_viols = validate_tuned_params_update(patch_obj["tunedParams"])
-                    if not tp_ok:
-                        out_meta["status"] = f"REJECTED:tuned_params_bounds:{','.join(tp_viols)}"
-                        out_meta["reasonAr"] = f"معامل خارج الحدود الصلبة: {', '.join(tp_viols)}"
-                    else:
-                        tp_full = _load_json(TUNED_PARAMS_FILE) or {}
-                        tp_full["params"] = new_params
-                        tp_full["updatedAtUtc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                        tp_full["updatedBy"] = "patch_writer"
-                        safe_write_json(TUNED_PARAMS_FILE, tp_full)
-                        out_meta["status"] = "TUNED_PARAMS_APPLIED"
-                        out_meta["summary"] = str(patch_obj.get("summary") or "")[:180]
-                        out_meta["reasonAr"] = "تم تحديث tuned_params.json ضمن الحدود الصلبة."
-                else:
-                    target = str(patch_obj.get("file") or "")
-                    old_s = str(patch_obj.get("old") or "")
-                    new_s = str(patch_obj.get("new") or "")
-                    if target not in allowed_files:
-                        out_meta["status"] = f"REJECTED:target_not_allowed:{target}"
-                        out_meta["reasonAr"] = f"الملف المستهدف ({target}) خارج القائمة المسموحة."
-                    elif not old_s or not new_s or old_s == new_s:
-                        out_meta["status"] = "REJECTED:empty_or_noop_patch"
-                        out_meta["reasonAr"] = "المقترح فارغ أو لا يغيّر الكود."
-                    else:
-                        delta_lines = len(old_s.splitlines()) + len(new_s.splitlines())
-                        ok_p, p_reason = validate_patch_target([target], max_lines, delta_lines, max_files=max_files)
-                        if not ok_p:
-                            out_meta["status"] = f"REJECTED:{p_reason}"
-                            out_meta["reasonAr"] = f"حظر أمني: {p_reason}"
-                        else:
-                            tp = assert_not_holdout(str(REPO_ROOT / target))
-                            if tp.is_file():
-                                content = tp.read_text(encoding="utf-8")
-                                if content.count(old_s) == 1:
-                                    tp.write_text(content.replace(old_s, new_s, 1), encoding="utf-8")
-                                    syn_ok, syn_msg = run_fast_preflight_checks([target])
-                                    if not syn_ok:
-                                        tp.write_text(content, encoding="utf-8")
-                                        out_meta["status"] = f"PREFLIGHT_REVERTED:{syn_msg}"
-                                        out_meta["reasonAr"] = f"فشل الفحص المسبق وتم التراجع فوراً: {syn_msg}"
-                                    else:
-                                        out_meta["status"] = "PATCH_APPLIED"
-                                        out_meta["summary"] = str(patch_obj.get("summary") or "")[:180]
-                                        out_meta["reasonAr"] = f"تم تطبيق تعديل على {target} واجتاز الفحص المسبق."
-                                else:
-                                    out_meta["status"] = "OLD_SNIPPET_NOT_UNIQUE"
-                                    out_meta["reasonAr"] = f"النص القديم غير فريد داخل {target}."
-                            else:
-                                out_meta["status"] = "TARGET_FILE_MISSING"
-                                out_meta["reasonAr"] = f"الملف غير موجود: {target}."
-            except Exception as exc:
-                out_meta["status"] = f"INVALID_PROVIDER_JSON:{type(exc).__name__}"
-                out_meta["reasonAr"] = f"فشل قراءة JSON من المزود: {type(exc).__name__}"
-
-    safe_write_json(LAST_PATCH_FILE, out_meta)
-    return out_meta
 
 
 def main() -> int:
-    hyp_path = assert_not_holdout(os.environ.get("PATCH_HYPOTHESIS_PATH", str(HYPOTHESIS_FILE)))
-    hyp = _load_json(hyp_path) or {}
-    sel = hyp.get("selectedHypothesis")
-    if not sel:
-        skip_reason = (
-            "تجميد العيب بقاطع الدائرة" if hyp.get("circuitBreakerFrozenIds") else "لا توجد فرضية نشطة تتطلب تدخلاً"
-        )
-        safe_write_json(LAST_PATCH_FILE, {
-            "schemaVersion": SCHEMA_VERSION,
-            "scriptRev": SCRIPT_REV,
-            "status": "SKIPPED",
-            "reasonAr": skip_reason,
-            "hypothesisId": None,
-        })
-        print(f"PATCH_WRITER_SKIP: {skip_reason}")
-        return 0
-
-    out_meta = generate_patch_for_defect(sel)
-    print(f"PATCH_WRITER_DONE: status={out_meta['status']} provider={out_meta['provider']} reason={out_meta.get('reasonAr', '')}")
+    msg = "PATCH_WRITER_DISABLED: Autonomous patching is permanently disabled in ChessLab V9 (read-only archive)."
+    print(msg)
     return 0
 
 

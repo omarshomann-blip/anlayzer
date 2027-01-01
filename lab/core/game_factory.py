@@ -53,8 +53,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
     {
         "category": "underpromotion_knight_check",
         "title": "ترقية جزئية لحصان مع كش (Underpromotion N+)",
-        "fen": "r3k3/3P4/8/8/8/8/8/4K3 w - - 0 1",
-        "moves_san": ["d8=N", "Kxd8"],
+        "fen": "r7/3P1k2/8/8/8/8/8/4K3 w - - 0 1",
+        "moves_san": ["d8=N+", "Rxd8"],
         "result": "0-1",
         "termination": "underpromotion",
     },
@@ -69,8 +69,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
     {
         "category": "underpromotion_bishop",
         "title": "ترقية جزئية لفيل لتفادي الخنق",
-        "fen": "7k/6P1/5K2/8/8/8/8/8 w - - 0 1",
-        "moves_san": ["g8=B", "Kxg8"],
+        "fen": "8/6Pk/8/5K2/8/8/8/8 w - - 0 1",
+        "moves_san": ["g8=B+", "Kxg8"],
         "result": "1/2-1/2",
         "termination": "insufficient_material",
     },
@@ -189,8 +189,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
     {
         "category": "discovered_attack",
         "title": "هجوم مكشوف (Discovered Attack)",
-        "fen": "4k3/8/8/3B4/8/8/8/4R1K1 w - - 0 1",
-        "moves_san": ["Bc6+", "Kd8", "Rd1+"],
+        "fen": "4k3/8/8/4B3/8/8/8/4R1K1 w - - 0 1",
+        "moves_san": ["Bc7+", "Kd7", "Rc1"],
         "result": "1-0",
         "termination": "discovered_attack",
     },
@@ -213,8 +213,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
     {
         "category": "knight_endgame",
         "title": "نهاية حصان وبيدق سالك",
-        "fen": "8/5k2/4P3/8/3N4/8/8/4K3 w - - 0 1",
-        "moves_san": ["Kd2", "Ke7", "Ke3", "Kd6", "Ke4"],
+        "fen": "8/4k3/4P3/8/3N4/8/8/4K3 w - - 0 1",
+        "moves_san": ["Kd2", "Kd6", "Ke3", "Ke5", "e7"],
         "result": "1-0",
         "termination": "knight_endgame",
     },
@@ -238,8 +238,8 @@ EDGE_CASE_CATALOG: List[Dict[str, Any]] = [
     {
         "category": "sudden_collapse",
         "title": "انهيار مفاجئ بعد تفوّق ساحق",
-        "fen": "4k3/8/8/8/8/8/4QPPP/6K1 w - - 0 1",
-        "moves_san": ["Qe6+", "Kd8", "Qf7", "Kc8", "Qe7", "Kb8", "Qd7", "Ka8", "h4"],
+        "fen": "3k4/8/8/8/8/8/4QPPP/6K1 w - - 0 1",
+        "moves_san": ["Qe6", "Kc7", "Qf7+", "Kd6", "Qe8", "Kd5", "Qd7+", "Ke4", "h4"],
         "result": "1-0",
         "termination": "sudden_collapse_test",
     },
@@ -285,6 +285,146 @@ def _format_pgn(case: Dict[str, Any], game_id: str) -> str:
         body_tokens.append(san)
     body_tokens.append(str(case.get("result") or "*"))
     return "\n".join(headers) + "\n\n" + " ".join(body_tokens) + "\n"
+
+
+_FEN_FILES = "abcdefgh"
+
+
+def _fen_square_attacked(grid: Dict[Tuple[int, int], str], sq: Tuple[int, int], by_white: bool) -> bool:
+    tf, tr = sq
+    p_char = "P" if by_white else "p"
+    p_rank = tr - 1 if by_white else tr + 1
+    for df in (-1, 1):
+        if grid.get((tf + df, p_rank)) == p_char:
+            return True
+    n_char = "N" if by_white else "n"
+    for df, dr in ((1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)):
+        if grid.get((tf + df, tr + dr)) == n_char:
+            return True
+    k_char = "K" if by_white else "k"
+    for df in (-1, 0, 1):
+        for dr in (-1, 0, 1):
+            if (df or dr) and grid.get((tf + df, tr + dr)) == k_char:
+                return True
+    rq = ("R", "Q") if by_white else ("r", "q")
+    for df, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        cf, cr = tf + df, tr + dr
+        while 0 <= cf < 8 and 0 <= cr < 8:
+            pc = grid.get((cf, cr))
+            if pc:
+                if pc in rq:
+                    return True
+                break
+            cf += df
+            cr += dr
+    bq = ("B", "Q") if by_white else ("b", "q")
+    for df, dr in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        cf, cr = tf + df, tr + dr
+        while 0 <= cf < 8 and 0 <= cr < 8:
+            pc = grid.get((cf, cr))
+            if pc:
+                if pc in bq:
+                    return True
+                break
+            cf += df
+            cr += dr
+    return False
+
+
+def validate_fen_legality(fen: str) -> Tuple[bool, str]:
+    """Validate FEN legality using pure-Python rules AND `python-chess` `board.is_valid()` when available."""
+    raw = str(fen or "").strip()
+    parts = raw.split()
+    if len(parts) != 6:
+        return False, f"expected 6 FEN fields, got {len(parts)}"
+    placement, turn, castling, ep, halfmove, fullmove = parts
+    rows = placement.split("/")
+    if len(rows) != 8:
+        return False, f"expected 8 FEN ranks, got {len(rows)}"
+    grid: Dict[Tuple[int, int], str] = {}
+    for r_idx, row in enumerate(rows):
+        rank = 7 - r_idx
+        f_idx = 0
+        for ch in row:
+            if ch.isdigit():
+                f_idx += int(ch)
+            elif ch in "PNBRQKpnbrqk":
+                if f_idx >= 8:
+                    return False, f"rank overflow in {row!r}"
+                grid[(f_idx, rank)] = ch
+                f_idx += 1
+            else:
+                return False, f"invalid FEN piece char {ch!r}"
+        if f_idx != 8:
+            return False, f"rank width != 8 in {row!r}"
+
+    if turn not in ("w", "b"):
+        return False, f"invalid side to move {turn!r}"
+    if not halfmove.isdigit() or not fullmove.isdigit() or int(fullmove) < 1:
+        return False, "invalid move counters"
+
+    w_kings = [sq for sq, pc in grid.items() if pc == "K"]
+    b_kings = [sq for sq, pc in grid.items() if pc == "k"]
+    if len(w_kings) != 1 or len(b_kings) != 1:
+        return False, f"invalid king counts W={len(w_kings)} B={len(b_kings)}"
+
+    for (_, r), pc in grid.items():
+        if pc in ("P", "p") and not (0 < r < 7):
+            return False, f"pawn {pc} on illegal rank {r + 1}"
+
+    if castling != "-":
+        seen_c: set[str] = set()
+        for ch in castling:
+            if ch not in "KQkq" or ch in seen_c:
+                return False, f"invalid castling field {castling!r}"
+            seen_c.add(ch)
+        if "K" in castling and not (grid.get((4, 0)) == "K" and grid.get((7, 0)) == "R"):
+            return False, "illegal White kingside castling right"
+        if "Q" in castling and not (grid.get((4, 0)) == "K" and grid.get((0, 0)) == "R"):
+            return False, "illegal White queenside castling right"
+        if "k" in castling and not (grid.get((4, 7)) == "k" and grid.get((7, 7)) == "r"):
+            return False, "illegal Black kingside castling right"
+        if "q" in castling and not (grid.get((4, 7)) == "k" and grid.get((0, 7)) == "r"):
+            return False, "illegal Black queenside castling right"
+
+    if ep != "-":
+        if len(ep) != 2 or ep[0] not in _FEN_FILES or ep[1] not in ("3", "6"):
+            return False, f"invalid en-passant square {ep!r}"
+        expected_ep_rank = "6" if turn == "w" else "3"
+        if ep[1] != expected_ep_rank:
+            return False, f"en-passant rank mismatch for turn={turn}"
+
+    opp_king = b_kings[0] if turn == "w" else w_kings[0]
+    if _fen_square_attacked(grid, opp_king, by_white=(turn == "w")):
+        return False, "side not to move has king in check"
+
+    try:
+        import chess  # type: ignore
+
+        b = chess.Board(raw)
+        if hasattr(b, "is_valid") and not b.is_valid():
+            return False, f"python-chess board.is_valid()=False ({b.status()})"
+    except ImportError:
+        pass
+    except Exception as exc:
+        return False, f"invalid FEN for python-chess: {type(exc).__name__}: {exc}"
+
+    return True, ""
+
+
+def validate_pgn_nonempty(pgn_text: str) -> Tuple[bool, str]:
+    """Reject empty or header-only PGNs before analysis."""
+    raw = str(pgn_text or "").strip()
+    if not raw:
+        return False, "empty_pgn"
+    # Strip header lines and comments
+    lines = [ln for ln in raw.splitlines() if not ln.strip().startswith("[")]
+    body = " ".join(lines).strip()
+    for token in ("1-0", "0-1", "1/2-1/2", "*"):
+        body = body.replace(token, " ")
+    if not body.strip():
+        return False, "empty_pgn"
+    return True, ""
 
 
 def _http_get_text(
@@ -602,7 +742,15 @@ def _pick_edge_case_game(
         chosen = (case, gid, pgn, phash)
 
     case, gid, pgn, phash = chosen
-    # Validate legality AND category semantics with python-chess when available
+    # Strict legality & non-empty move validation (pure-Python + python-chess when installed)
+    fen_val = case.get("fen")
+    if isinstance(fen_val, str) and fen_val.strip():
+        fen_ok, fen_err = validate_fen_legality(fen_val)
+        if not fen_ok:
+            raise ValueError(f"Illegal FEN in {case['category']}: {fen_err}")
+    if not case.get("moves_san"):
+        raise ValueError(f"Empty moves_san in {case['category']}")
+
     try:
         import chess  # type: ignore
         import chess.pgn  # type: ignore
@@ -611,6 +759,8 @@ def _pick_edge_case_game(
         if game is None:
             raise ValueError("Failed to parse edge-case PGN")
         board = game.board()
+        if not board.is_valid():
+            raise ValueError(f"Invalid starting board in {case['category']}: {board.fen()}")
         for mv in game.mainline_moves():
             if mv not in board.legal_moves:
                 raise ValueError(f"Illegal move {mv.uci()} in {case['category']}")

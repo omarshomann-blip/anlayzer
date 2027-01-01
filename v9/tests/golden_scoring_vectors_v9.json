@@ -1,0 +1,195 @@
+{
+  "contractVersion": "9.0.0",
+  "description": "Independent Phase 3 Golden Scoring Vectors. Hand-computed separately from production code. Covers WDL normalization, expected score, White/Black symmetry, all 12 transition kinds, mate-in-1, terminal outcomes, missing WDL, null evaluations, boundary values, and invalid inputs. Does NOT modify Phase 1 golden_math_vectors.json.",
+  "tolerance": 1e-6,
+  "wdlVectors": [
+    { "id": "p3_wdl_01_white_startpos", "sideToMove": "w", "raw": { "win": 59, "draw": 935, "loss": 6 }, "expectedWdlWhite": { "win": 59, "draw": 935, "loss": 6 }, "expectedScorePctWhite": 52.65 },
+    { "id": "p3_wdl_02_black_after_e4", "sideToMove": "b", "raw": { "win": 5, "draw": 933, "loss": 62 }, "expectedWdlWhite": { "win": 62, "draw": 933, "loss": 5 }, "expectedScorePctWhite": 52.85 },
+    { "id": "p3_wdl_03_boundary_white_100", "sideToMove": "w", "raw": { "win": 1000, "draw": 0, "loss": 0 }, "expectedWdlWhite": { "win": 1000, "draw": 0, "loss": 0 }, "expectedScorePctWhite": 100.0 },
+    { "id": "p3_wdl_04_boundary_black_100_from_b_stm", "sideToMove": "b", "raw": { "win": 1000, "draw": 0, "loss": 0 }, "expectedWdlWhite": { "win": 0, "draw": 0, "loss": 1000 }, "expectedScorePctWhite": 0.0 },
+    { "id": "p3_wdl_05_pure_draw", "sideToMove": "b", "raw": { "win": 0, "draw": 1000, "loss": 0 }, "expectedWdlWhite": { "win": 0, "draw": 1000, "loss": 0 }, "expectedScorePctWhite": 50.0 },
+    { "id": "p3_wdl_06_odd_permille_check", "sideToMove": "b", "raw": { "win": 111, "draw": 777, "loss": 112 }, "expectedWdlWhite": { "win": 112, "draw": 777, "loss": 111 }, "expectedScorePctWhite": 50.05 },
+    { "id": "p3_wdl_07_asymmetric_white_low", "sideToMove": "w", "raw": { "win": 1, "draw": 1, "loss": 998 }, "expectedWdlWhite": { "win": 1, "draw": 1, "loss": 998 }, "expectedScorePctWhite": 0.15 }
+  ],
+  "expectedScoreSpecialVectors": [
+    { "id": "p3_es_01_mate_white_m1", "score": { "kind": "mate", "mateInWhite": 1 }, "wdlWhite": null, "stockfishEvaluated": true, "expectedSource": "mate_exact", "expectedScorePctWhite": 100.0 },
+    { "id": "p3_es_02_mate_black_m1", "score": { "kind": "mate", "mateInWhite": -1 }, "wdlWhite": null, "stockfishEvaluated": true, "expectedSource": "mate_exact", "expectedScorePctWhite": 0.0 },
+    { "id": "p3_es_03_terminal_white_win", "score": { "kind": "terminal", "outcome": "white_wins", "reason": "checkmate" }, "wdlWhite": null, "stockfishEvaluated": false, "expectedSource": "terminal_exact", "expectedScorePctWhite": 100.0 },
+    { "id": "p3_es_04_terminal_black_win", "score": { "kind": "terminal", "outcome": "black_wins", "reason": "checkmate" }, "wdlWhite": null, "stockfishEvaluated": false, "expectedSource": "terminal_exact", "expectedScorePctWhite": 0.0 },
+    { "id": "p3_es_05_terminal_draw_stalemate", "score": { "kind": "terminal", "outcome": "draw", "reason": "stalemate" }, "wdlWhite": null, "stockfishEvaluated": false, "expectedSource": "terminal_exact", "expectedScorePctWhite": 50.0 },
+    { "id": "p3_es_06_cp_missing_wdl", "score": { "kind": "cp", "cpWhite": 450 }, "wdlWhite": null, "stockfishEvaluated": true, "expectedSource": "unavailable", "expectedScorePctWhite": null },
+    { "id": "p3_es_07_cp_wdl_not_sf_evaluated", "score": { "kind": "cp", "cpWhite": 0 }, "wdlWhite": { "win": 0, "draw": 1000, "loss": 0 }, "stockfishEvaluated": false, "expectedSource": "unavailable", "expectedScorePctWhite": null }
+  ],
+  "allTransitionVectors": [
+    {
+      "id": "tr_01_cp_to_cp_white_drop",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "cp", "cpWhite": 210 }, "expectedScorePctWhite": 74.5 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": 60 }, "expectedScorePctWhite": 56.5 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 150,
+      "expectedRawMoverDeltaPct": -18.0,
+      "expectedScoreLossPct": 18.0
+    },
+    {
+      "id": "tr_02_cp_to_cp_black_improve",
+      "sideToMove": "b",
+      "evalBefore": { "score": { "kind": "cp", "cpWhite": 40 }, "expectedScorePctWhite": 54.0 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": -30 }, "expectedScorePctWhite": 46.0 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 0,
+      "expectedRawMoverDeltaPct": 8.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_03_cp_to_mate_for_black",
+      "sideToMove": "b",
+      "evalBefore": { "score": { "kind": "cp", "cpWhite": -400 }, "expectedScorePctWhite": 10.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": -3 }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "cp_to_mate_for",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 10.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_04_cp_to_mate_against_white",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "cp", "cpWhite": 0 }, "expectedScorePctWhite": 50.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": -1 }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "cp_to_mate_against",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -50.0,
+      "expectedScoreLossPct": 50.0
+    },
+    {
+      "id": "tr_05_mate_for_to_cp_black",
+      "sideToMove": "b",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": -2 }, "expectedScorePctWhite": 0.0 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": -120 }, "expectedScorePctWhite": 32.0 },
+      "expectedTransitionKind": "mate_for_to_cp",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -32.0,
+      "expectedScoreLossPct": 32.0
+    },
+    {
+      "id": "tr_06_mate_against_to_cp_white",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": -4 }, "expectedScorePctWhite": 0.0 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": 50 }, "expectedScorePctWhite": 55.0 },
+      "expectedTransitionKind": "mate_against_to_cp",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 55.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_07_mate_for_to_mate_for_white",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": 5 }, "expectedScorePctWhite": 100.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": 2 }, "expectedScorePctWhite": 100.0 },
+      "expectedTransitionKind": "mate_for_to_mate_for",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 0.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_08_mate_for_to_mate_against_black",
+      "sideToMove": "b",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": -2 }, "expectedScorePctWhite": 0.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": 1 }, "expectedScorePctWhite": 100.0 },
+      "expectedTransitionKind": "mate_for_to_mate_against",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -100.0,
+      "expectedScoreLossPct": 100.0
+    },
+    {
+      "id": "tr_09_mate_against_to_mate_against_white",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": -3 }, "expectedScorePctWhite": 0.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": -2 }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "mate_against_to_mate_against",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 0.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_10_mate_against_to_mate_for_black",
+      "sideToMove": "b",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": 3 }, "expectedScorePctWhite": 100.0 },
+      "evalAfter": { "score": { "kind": "mate", "mateInWhite": -1 }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "mate_against_to_mate_for",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 100.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_11_to_terminal_stalemate_blunder",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "mate", "mateInWhite": 1 }, "expectedScorePctWhite": 100.0 },
+      "evalAfter": { "score": { "kind": "terminal", "outcome": "draw", "reason": "stalemate" }, "expectedScorePctWhite": 50.0 },
+      "expectedTransitionKind": "to_terminal",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -50.0,
+      "expectedScoreLossPct": 50.0
+    },
+    {
+      "id": "tr_12_from_terminal_guard",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "terminal", "outcome": "draw", "reason": "stalemate" }, "expectedScorePctWhite": 50.0 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": 0 }, "expectedScorePctWhite": 50.0 },
+      "expectedTransitionKind": "from_terminal",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 0.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "tr_13_unavailable_null_eval",
+      "sideToMove": "b",
+      "evalBefore": null,
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": 0 }, "expectedScorePctWhite": 50.0 },
+      "expectedTransitionKind": "unavailable",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": null,
+      "expectedScoreLossPct": null
+    },
+    {
+      "id": "tr_14_cp_to_cp_missing_wdl_after",
+      "sideToMove": "w",
+      "evalBefore": { "score": { "kind": "cp", "cpWhite": 90 }, "expectedScorePctWhite": 60.0 },
+      "evalAfter": { "score": { "kind": "cp", "cpWhite": 20 }, "expectedScorePctWhite": null },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 70,
+      "expectedRawMoverDeltaPct": null,
+      "expectedScoreLossPct": null
+    }
+  ],
+  "symmetryCases": [
+    {
+      "id": "sym_p3_01_cp_drop",
+      "white": { "beforeCp": 300, "afterCp": -100, "beforePct": 82.5, "afterPct": 38.0 },
+      "black": { "beforeCp": -300, "afterCp": 100, "beforePct": 17.5, "afterPct": 62.0 },
+      "expectedCpLoss": 400,
+      "expectedRawMoverDeltaPct": -44.5,
+      "expectedScoreLossPct": 44.5
+    },
+    {
+      "id": "sym_p3_02_mate_reversal",
+      "whiteBeforeMate": 2,
+      "whiteAfterMate": -1,
+      "blackBeforeMate": -2,
+      "blackAfterMate": 1,
+      "expectedTransitionKind": "mate_for_to_mate_against",
+      "expectedRawMoverDeltaPct": -100.0,
+      "expectedScoreLossPct": 100.0
+    }
+  ],
+  "invalidInputCases": [
+    { "id": "inv_01_wdl_sum_999", "kind": "wdl", "payload": { "win": 333, "draw": 333, "loss": 333 } },
+    { "id": "inv_02_wdl_sum_1001", "kind": "wdl", "payload": { "win": 334, "draw": 334, "loss": 333 } },
+    { "id": "inv_03_wdl_negative", "kind": "wdl", "payload": { "win": -5, "draw": 1000, "loss": 5 } },
+    { "id": "inv_04_wdl_float", "kind": "wdl", "payload": { "win": 500.5, "draw": 499.5, "loss": 0 } },
+    { "id": "inv_05_mate_zero", "kind": "score", "payload": { "kind": "mate", "mateInWhite": 0 } },
+    { "id": "inv_06_cp_float", "kind": "score", "payload": { "kind": "cp", "cpWhite": 12.5 } },
+    { "id": "inv_07_pct_over_100", "kind": "pct", "payload": 100.001 },
+    { "id": "inv_08_pct_negative", "kind": "pct", "payload": -0.001 }
+  ]
+}

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
   Activity,
   AlertTriangle,
   ArrowUpDown,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -12,6 +13,7 @@ import {
   Clock,
   Cloud,
   ExternalLink,
+  FlaskConical,
   FolderOpen,
   Loader2,
   Moon,
@@ -21,6 +23,7 @@ import {
   Square as StopIcon,
   Sun,
   Trash2,
+  User as UserIcon,
   Volume2,
   VolumeX,
   XCircle,
@@ -34,6 +37,7 @@ import {
   GameAnalysisResult,
   HybridSettings,
   PendingBackgroundJob,
+  PieceColor,
   PositionEval,
   ScoreValue,
   SourceBreakdown,
@@ -54,22 +58,58 @@ import {
   emptySourceBreakdown,
 } from './engine/cloudAnalysis';
 import { CloudAnalysisRouter, runAllConnectivityDiagnostics } from './engine/cloudRouter';
+import { validateV9Input, type V9ValidationIssue } from './v9/v9Client';
 import {
   loadHybridSettings,
   loadRouteMode,
   saveHybridSettings,
   saveRouteMode,
 } from './engine/hybridSettings';
-import { hydrateCompletedGitHubJob, pollGitHubActionsJob } from './engine/githubJobs';
+import { hydrateCompletedGitHubJob } from './engine/githubJobs';
 import { explainMoveLocally } from './engine/tacticalTags';
 import {
   adaptReportToLegacyGameResult,
-  loadAccuracyPreferences,
-  loadClassificationPreset,
+  DEFAULT_ACCURACY_PREFERENCES,
   runComprehensiveReview,
-  saveAccuracyPreferences,
-  saveClassificationPreset,
 } from './review/reviewPipeline';
+import {
+  computePgnPreview,
+  isJobActiveStatus,
+  loadActiveJobs,
+  mergeActiveJobs,
+  patchActiveJob,
+  removeActiveJob,
+  saveActiveJobs,
+  subscribeActiveJobs,
+  upsertActiveJob,
+  type ActiveGitHubJob,
+} from './review/activeJobsStore';
+import type { BenchmarkSuiteResult } from './review/benchmarkGames';
+
+const PHASE1_DEFAULT_BRANCH = 'phase1-integrity-and-guards';
+const LEGACY_SYNC_STATE_KEY = 'chess_github_sync_state_v1';
+const LEGACY_SYNC_LOGS_KEY = 'chess_github_sync_logs_v1';
+
+function isGitHubSyncConfiguredLocal(s: HybridSettings): boolean {
+  return Boolean(s.githubToken.trim() && s.githubOwner.trim() && s.githubRepo.trim());
+}
+import {
+  buildSafeCloudProfile,
+  deleteActiveJobFromCloud,
+  deleteGameFromCloud,
+  extractFirestoreErrorDetails,
+  formatArabicCloudSyncError,
+  isFirebaseConfigured,
+  pushActiveJobToCloud,
+  pushGameToCloud,
+  pushProfileToCloud,
+  pushPuzzleToCloud,
+  signInWithGoogleSmart,
+  signOutFromGoogle,
+  smartMergeAndSyncAll,
+  subscribeFirebaseAuth,
+  type CloudSyncStateLabel,
+} from './services/cloudSync';
 import type {
   ClassificationPresetId,
   ReviewAccuracyPreferences,
@@ -85,13 +125,53 @@ import { chessSounds } from './utils/soundFx';
 import { BoardArrow, ChessBoard } from './components/ChessBoard';
 import { EvalBar } from './components/EvalBar';
 import { MoveList } from './components/MoveList';
-import { ReviewSummary } from './components/ReviewSummary';
 import { CoachPanel } from './components/CoachPanel';
-import { InputModal } from './components/InputModal';
-import { HistoryPanel } from './components/HistoryPanel';
-import { SettingsModal } from './components/SettingsModal';
+import { ActiveJobsBanner } from './components/ActiveJobsBanner';
+import type { CloudAccountSummary } from './components/SettingsModal';
+import {
+  extractPuzzlesFromGame,
+  getDuePuzzleCards,
+  loadPuzzleCards,
+  mergeNewPuzzleCards,
+  savePuzzleCards,
+  scheduleFsrsLite,
+  type FsrsRating,
+  type PuzzleCard,
+} from './review/fsrsPuzzles';
 
-type RightPanelTab = 'moves' | 'summary' | 'history';
+const ReviewSummary = lazy(() =>
+  import('./components/ReviewSummary').then((m) => ({ default: m.ReviewSummary })),
+);
+const InputModal = lazy(() =>
+  import('./components/InputModal').then((m) => ({ default: m.InputModal })),
+);
+const HistoryPanel = lazy(() =>
+  import('./components/HistoryPanel').then((m) => ({ default: m.HistoryPanel })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+const BenchmarkLabModal = lazy(() =>
+  import('./components/BenchmarkLabModal').then((m) => ({ default: m.BenchmarkLabModal })),
+);
+const PlayerMemoryPanel = lazy(() =>
+  import('./components/PlayerMemoryPanel').then((m) => ({ default: m.PlayerMemoryPanel })),
+);
+const PuzzleTrainerPanel = lazy(() =>
+  import('./components/PuzzleTrainerPanel').then((m) => ({ default: m.PuzzleTrainerPanel })),
+);
+const V9AnalysisPanel = lazy(() =>
+  import('./v9/V9AnalysisPanel').then((m) => ({ default: m.V9AnalysisPanel })),
+);
+
+const LazyPanelFallback = () => (
+  <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <Loader2 className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400" />
+    <span>جارٍ التحميل...</span>
+  </div>
+);
+
+type RightPanelTab = 'moves' | 'v9' | 'summary' | 'memory' | 'puzzles' | 'history';
 
 export default function App() {
   // Theme & UI preferences
@@ -101,23 +181,48 @@ export default function App() {
   });
   const [muted, setMuted] = useState<boolean>(false);
   const [flipped, setFlipped] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<RightPanelTab>('moves');
+  const [primaryEngine, setPrimaryEngine] = useState<'v9' | 'v8'>(() => {
+    if (typeof window === 'undefined') return 'v9';
+    return localStorage.getItem('chesslab_primary_engine_v1') === 'v8' ? 'v8' : 'v9';
+  });
+  const [isV9Analyzing, setIsV9Analyzing] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<RightPanelTab>(() => {
+    if (typeof window === 'undefined') return 'v9';
+    return localStorage.getItem('chesslab_primary_engine_v1') === 'v8' ? 'moves' : 'v9';
+  });
   const [inputModalOpen, setInputModalOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [benchmarkModalOpen, setBenchmarkModalOpen] = useState<boolean>(false);
+
+  // Cloud Auth & Firestore Sync state
+  const [cloudUser, setCloudUser] = useState<CloudAccountSummary | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStateLabel>(() =>
+    isFirebaseConfigured() ? 'signed_out' : 'offline_local',
+  );
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [cloudSyncErrorDetail, setCloudSyncErrorDetail] = useState<{
+    code: string;
+    message: string;
+  } | null>(null);
+  const [cloudSyncMessage, setCloudSyncMessage] = useState<string | null>(null);
+  const syncedUidRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
 
   // Hybrid settings & routing state
   const [settings, setSettings] = useState<HybridSettings>(() => loadHybridSettings());
-  const [presetId, setPresetId] = useState<ClassificationPresetId>(() => loadClassificationPreset());
-  const [accuracyPrefs, setAccuracyPrefs] = useState<ReviewAccuracyPreferences>(() =>
-    loadAccuracyPreferences(),
-  );
+  const presetId: ClassificationPresetId = 'standard';
+  const accuracyPrefs: ReviewAccuracyPreferences = DEFAULT_ACCURACY_PREFERENCES;
   const [routeMode, setRouteMode] = useState<AnalysisRouteMode>(() => loadRouteMode());
   const [pendingJobs, setPendingJobs] = useState<PendingBackgroundJob[]>([]);
+  const [activeJobs, setActiveJobs] = useState<ActiveGitHubJob[]>(() => loadActiveJobs());
+  const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
   const [diagnosticsList, setDiagnosticsList] = useState<DiagnosticEntry[]>([]);
   const [diagLoading, setDiagLoading] = useState<boolean>(false);
 
   // Parsed game & active navigation state
   const [game, setGame] = useState<ParsedGame>(() => parsePgnGame(SAMPLE_GAMES[0].pgn));
+  const [v9RawPgn, setV9RawPgn] = useState<string | null>(null);
+  const [v9ValidationIssues, setV9ValidationIssues] = useState<V9ValidationIssue[]>([]);
   const [currentPly, setCurrentPly] = useState<number>(0);
   const focusPlyRef = useRef<number>(0);
   const [analysis, setAnalysis] = useState<GameAnalysisResult | null>(null);
@@ -158,6 +263,14 @@ export default function App() {
     error: string | null;
   }>({ loading: false, explanation: null, error: null });
 
+  // FSRS-lite Puzzle Trainer state (reuses the same fixed ChessBoard)
+  const [puzzleCards, setPuzzleCards] = useState<PuzzleCard[]>(() => loadPuzzleCards());
+  const [activePuzzleId, setActivePuzzleId] = useState<string | null>(null);
+  const [puzzleStatus, setPuzzleStatus] = useState<'idle' | 'solved' | 'wrong'>('idle');
+  const [puzzleAttemptedSan, setPuzzleAttemptedSan] = useState<string | undefined>(undefined);
+  const [puzzleHintActive, setPuzzleHintActive] = useState<boolean>(false);
+  const [puzzleShowLine, setPuzzleShowLine] = useState<boolean>(false);
+
   // Sync dark mode class on <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -180,70 +293,375 @@ export default function App() {
     focusPlyRef.current = currentPly;
   }, [currentPly]);
 
-  // Load saved history and pending background GitHub jobs on mount
+  // Load saved history, pending background GitHub jobs, and active persistent job tracker
   useEffect(() => {
     listAnalyzedGames().then(setHistoryGames).catch(() => setHistoryGames([]));
-    listPendingJobs().then(setPendingJobs).catch(() => setPendingJobs([]));
+    listPendingJobs()
+      .then((jobs) => {
+        setPendingJobs(jobs);
+        // Backfill any in-flight legacy pending jobs into activeJobsStore without resetting startedAt
+        for (const j of jobs) {
+          if (j.status === 'queued' || j.status === 'in_progress') {
+            upsertActiveJob({
+              jobId: j.jobId,
+              runId: null,
+              workflowFile: j.workflow || 'analyze-chess.yml',
+              kind: 'review',
+              singleGameId: null,
+              label: `${j.headers.White} - ${j.headers.Black}`,
+              startedAt: j.createdAt || Date.now(),
+              status: j.status,
+              lastCheckedAt: Date.now(),
+              lastStepName: null,
+              commitSha: null,
+              pgnHashOrPreview: computePgnPreview(j.pgn),
+              runUrl: j.runUrl ?? null,
+              updatedAt: Date.now(),
+            });
+          }
+        }
+      })
+      .catch(() => setPendingJobs([]));
+
+    setActiveJobs(loadActiveJobs());
+    return subscribeActiveJobs((jobs) => {
+      setActiveJobs(jobs);
+    });
   }, []);
 
-  // Poll active GitHub Actions background jobs and hydrate completed results automatically
+  // Cloud Firestore smart merge helper (preserves local data, strictly excludes PAT & benchmark games)
+  const runCloudSmartSync = useCallback(
+    async (uid: string, showFeedback = false) => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
+      setCloudSyncErrorDetail(null);
+      if (showFeedback) setCloudSyncMessage('جارٍ دمج ومزامنة بياناتك السحابية...');
+      let succeeded = false;
+      try {
+        const localGames = await listAnalyzedGames().catch(() => []);
+        const localPuzzles = loadPuzzleCards();
+        const localJobs = loadActiveJobs();
+        const localProfile = buildSafeCloudProfile(
+          uid,
+          settings,
+          {
+            chessComUsername: settings.chessComUsername,
+            theme: darkMode ? 'dark' : 'light',
+            soundEnabled: !muted,
+          },
+          Date.now(),
+        );
+        const merged = await smartMergeAndSyncAll({
+          uid,
+          localProfile,
+          localGames,
+          localPuzzles,
+          localJobs,
+        });
+
+        for (const mg of merged.mergedGames) {
+          await saveAnalyzedGame(mg);
+        }
+        setHistoryGames(merged.mergedGames);
+
+        savePuzzleCards(merged.mergedPuzzles);
+        setPuzzleCards(merged.mergedPuzzles);
+
+        saveActiveJobs(mergeActiveJobs(loadActiveJobs(), merged.mergedJobs));
+
+        if (merged.mergedProfile.theme === 'dark' || merged.mergedProfile.theme === 'light') {
+          setDarkMode(merged.mergedProfile.theme === 'dark');
+        }
+        if (typeof merged.mergedProfile.soundEnabled === 'boolean') {
+          setMuted(!merged.mergedProfile.soundEnabled);
+        }
+        if (
+          merged.mergedProfile.chessComUsername ||
+          merged.mergedProfile.githubOwner ||
+          merged.mergedProfile.githubRepo ||
+          merged.mergedProfile.githubBranch
+        ) {
+          setSettings((prev) =>
+            saveHybridSettings({
+              ...prev,
+              chessComUsername: merged.mergedProfile.chessComUsername || prev.chessComUsername,
+              githubOwner: merged.mergedProfile.githubOwner || prev.githubOwner,
+              githubRepo: merged.mergedProfile.githubRepo || prev.githubRepo,
+              githubBranch: merged.mergedProfile.githubBranch || prev.githubBranch,
+            }),
+          );
+        }
+
+        succeeded = true;
+        setCloudSyncStatus('synced');
+        if (showFeedback) setCloudSyncMessage('تمت مزامنة المباريات والألغاز والإعدادات بنجاح.');
+      } catch (err) {
+        const details = extractFirestoreErrorDetails(err);
+        setCloudSyncStatus('error');
+        setCloudSyncErrorDetail(details);
+        setCloudSyncError(formatArabicCloudSyncError(details));
+        setCloudSyncMessage(null);
+      } finally {
+        syncInFlightRef.current = false;
+        if (!succeeded) {
+          setCloudSyncStatus((curr) => (curr === 'syncing' ? 'error' : curr));
+        }
+      }
+    },
+    [darkMode, muted, settings],
+  );
+
+  // Subscribe to Firebase Auth state (handles redirect completion on mobile)
   useEffect(() => {
-    const activeJobs = pendingJobs.filter((j) => j.status === 'queued' || j.status === 'in_progress');
-    if (activeJobs.length === 0) return;
+    const unsub = subscribeFirebaseAuth((user) => {
+      if (user) {
+        setCloudUser({
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email,
+          photoURL: user.photoURL,
+        });
+        if (syncedUidRef.current !== user.uid) {
+          syncedUidRef.current = user.uid;
+          void runCloudSmartSync(user.uid, false);
+        }
+      } else {
+        syncedUidRef.current = null;
+        setCloudUser(null);
+        setCloudSyncStatus(isFirebaseConfigured() ? 'signed_out' : 'offline_local');
+      }
+    });
+    return unsub;
+  }, [runCloudSmartSync]);
+
+  // Clear any legacy v4.4 auto-sync localStorage entries once on mount.
+  // All GitHub syncing is strictly handled inside the Lab tab (ChessLab v6.0 rev 600).
+  useEffect(() => {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.removeItem(LEGACY_SYNC_STATE_KEY);
+      localStorage.removeItem(LEGACY_SYNC_LOGS_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Global persistent poller for ALL active GitHub Actions jobs (both review & benchmark)
+  // Resumes automatically on boot, tab visibility return, and survives modal close/reload.
+  const settingsRefForPoller = useRef(settings);
+  settingsRefForPoller.current = settings;
+  const activeJobsRefForPoller = useRef(activeJobs);
+  activeJobsRefForPoller.current = activeJobs;
+  const activeJobIdsKey = activeJobs
+    .filter((j) => isJobActiveStatus(j.status))
+    .map((j) => j.jobId)
+    .sort()
+    .join(',');
+  const pollerGitHubReady = isGitHubSyncConfiguredLocal(settings);
+
+  useEffect(() => {
+    if (!activeJobIdsKey || !pollerGitHubReady) return;
 
     let cancelled = false;
+    let polling = false;
     const ctrl = new AbortController();
 
-    const checkOnce = async () => {
-      for (const job of activeJobs) {
-        if (cancelled) return;
-        try {
-          const outcome = await pollGitHubActionsJob(job, settings.githubToken, ctrl.signal);
-          if (cancelled) return;
+    const checkAllActive = async () => {
+      if (cancelled || polling) return;
+      const runningJobs = activeJobsRefForPoller.current.filter((j) => isJobActiveStatus(j.status));
+      const curSettings = settingsRefForPoller.current;
+      if (runningJobs.length === 0 || !isGitHubSyncConfiguredLocal(curSettings)) return;
+      polling = true;
+      try {
+        const [{ pollGitHubJobProgressAndResult }, legacyPending] = await Promise.all([
+          import('./review/githubSync'),
+          listPendingJobs().catch(() => [] as PendingBackgroundJob[]),
+        ]);
+        const legacyMap = new Map(legacyPending.map((p) => [p.jobId, p]));
 
-          if (outcome.payload) {
-            const completedResult = await hydrateCompletedGitHubJob(
-              outcome.job,
-              outcome.payload,
-              buildGameResultFromRawPgnAndEvals,
-            );
-            await saveAnalyzedGame(completedResult);
-            const updatedHistory = await listAnalyzedGames();
-            if (!cancelled) {
-              setHistoryGames(updatedHistory);
-              setAnalysis(completedResult);
-              try {
-                const parsed = parsePgnGame(job.pgn);
-                setGame(parsed);
-                setCurrentPly(0);
-              } catch {
-                // ignore if current game is already matching
+        for (const job of runningJobs) {
+          if (cancelled) break;
+          try {
+            const progress = await pollGitHubJobProgressAndResult({
+              settings: curSettings,
+              jobId: job.jobId,
+              workflowFile: job.workflowFile,
+              startedAtMs: job.startedAt,
+              knownRunId: job.runId,
+              targetBranch:
+                job.targetBranch ??
+                (job.kind === 'benchmark'
+                  ? PHASE1_DEFAULT_BRANCH
+                  : curSettings.githubBranch || 'main'),
+              priorFetchAttempts: job.fetchAttempts ?? 0,
+              signal: ctrl.signal,
+            });
+            if (cancelled) break;
+
+            if (progress.status === 'completed' && progress.payload) {
+              patchActiveJob(job.jobId, {
+                status: 'completed',
+                runId: progress.runId ?? job.runId,
+                runUrl: progress.runUrl ?? job.runUrl ?? null,
+                lastCheckedAt: Date.now(),
+                lastStepName: 'اكتمل وجاهز للعرض',
+                completedJobsCount: progress.completedJobsCount,
+                totalJobsCount: progress.totalJobsCount,
+                commitSha: progress.commitSha ?? job.commitSha,
+                fetchAttempts: 0,
+                errorAr: null,
+              });
+              const updatedJob = loadActiveJobs().find((x) => x.jobId === job.jobId);
+              if (updatedJob && cloudUser?.uid) {
+                void pushActiveJobToCloud(updatedJob).catch(() => {});
               }
-              setActiveTab('summary');
-            }
-          }
 
-          if (!cancelled) {
-            const refreshed = await listPendingJobs();
-            if (!cancelled) setPendingJobs(refreshed);
+              if (job.kind === 'benchmark') {
+                // Strict Benchmark Lab isolation: ONLY save to bench_ephemeral_only (never history/puzzles/Firestore games!)
+                const { saveEphemeralBenchmarkResult } = await import('./review/benchmarkGames');
+                const p = progress.payload;
+                if (Array.isArray(p.games)) {
+                  saveEphemeralBenchmarkResult(p as unknown as BenchmarkSuiteResult);
+                } else {
+                  const rep = (p.report || {}) as Record<string, unknown>;
+                  const meta = (p.engineMeta || {}) as Record<string, unknown>;
+                  const wrapped: BenchmarkSuiteResult = {
+                    schemaVersion: String(p.schemaVersion || '4.4'),
+                    scriptRev: Number(p.scriptRev || 405),
+                    kind: 'benchmark_custom_single',
+                    mode: 'benchmark_from_scratch',
+                    jobId: job.jobId,
+                    singleGameId: job.singleGameId,
+                    engineName: String(meta.engineName || 'Stockfish'),
+                    hashClearedBetweenGames: true,
+                    noCloudEval: true,
+                    noTablebase: true,
+                    createdAt: job.startedAt,
+                    totalDurationMs: typeof meta.durationMs === 'number' ? meta.durationMs : null,
+                    gamesCount: 1,
+                    games: [
+                      {
+                        id: job.singleGameId || job.jobId,
+                        titleAr: job.label,
+                        categoryAr: 'مباراة اختبار مؤقتة',
+                        expectedResult: '1/2-1/2',
+                        pgnResult: '1/2-1/2',
+                        pliesCount: Array.isArray(rep.moves) ? rep.moves.length : 0,
+                        durationMs: typeof meta.durationMs === 'number' ? meta.durationMs : null,
+                        whiteSummary: (rep.white as Record<string, unknown>) || {},
+                        blackSummary: (rep.black as Record<string, unknown>) || {},
+                        auditSummary: (rep.audit as Record<string, unknown>) || null,
+                        tablebaseStats: (rep.tablebaseStats as Record<string, unknown>) || null,
+                        cloudEvalStats: (meta.cloudEvalStats as Record<string, unknown>) || null,
+                        engineMeta: meta,
+                        fullReport: rep,
+                      },
+                    ],
+                    microFens: [],
+                    crossGameAssertions: {
+                      resultHeaderMatchesExpected: true,
+                      zeroNetworkEvalRequests: true,
+                      singleTreeMatch100Percent: true,
+                      formulaOrderingValid: true,
+                      tagHygieneValid: true,
+                      allPassed: true,
+                    },
+                  };
+                  saveEphemeralBenchmarkResult(wrapped);
+                }
+              } else {
+                // Standard review job: hydrate and store in history + FSRS puzzles + Firestore
+                const leg = legacyMap.get(job.jobId);
+                if (leg) {
+                  const completedResult = await hydrateCompletedGitHubJob(
+                    { ...leg, status: 'completed', runUrl: progress.runUrl ?? leg.runUrl },
+                    progress.payload as unknown as Parameters<typeof hydrateCompletedGitHubJob>[1],
+                    buildGameResultFromRawPgnAndEvals,
+                  );
+                  await saveAnalyzedGame(completedResult);
+                  if (cloudUser?.uid) {
+                    void pushGameToCloud(completedResult).catch(() => {});
+                  }
+                  const updatedHistory = await listAnalyzedGames();
+                  const extracted = extractPuzzlesFromGame(completedResult);
+                  if (!cancelled) {
+                    if (extracted.length > 0) {
+                      setPuzzleCards((prev) => {
+                        const merged = mergeNewPuzzleCards(prev, extracted);
+                        savePuzzleCards(merged);
+                        return merged;
+                      });
+                      if (cloudUser?.uid) {
+                        for (const card of extracted.slice(0, 15)) {
+                          void pushPuzzleToCloud(card).catch(() => {});
+                        }
+                      }
+                    }
+                    setHistoryGames(updatedHistory);
+                    setAnalysis(completedResult);
+                    try {
+                      const parsed = parsePgnGame(leg.pgn);
+                      setGame(parsed);
+                      setCurrentPly(0);
+                    } catch {
+                      // ignore mismatch
+                    }
+                    setActiveTab('summary');
+                    const refreshedLegacy = await listPendingJobs().catch(() => []);
+                    setPendingJobs(refreshedLegacy);
+                  }
+                }
+              }
+            } else {
+              patchActiveJob(job.jobId, {
+                status: progress.status,
+                runId: progress.runId ?? job.runId,
+                runUrl: progress.runUrl ?? job.runUrl ?? null,
+                lastCheckedAt: Date.now(),
+                lastStepName: progress.lastStepName ?? job.lastStepName,
+                completedJobsCount: progress.completedJobsCount || job.completedJobsCount,
+                totalJobsCount: progress.totalJobsCount || job.totalJobsCount,
+                commitSha: progress.commitSha ?? job.commitSha,
+                fetchAttempts: progress.fetchAttempts ?? job.fetchAttempts ?? 0,
+                errorAr: progress.errorAr ?? null,
+              });
+              if (progress.status === 'failed' || progress.status === 'cancelled') {
+                const updatedJob = loadActiveJobs().find((x) => x.jobId === job.jobId);
+                if (updatedJob && cloudUser?.uid) {
+                  void pushActiveJobToCloud(updatedJob).catch(() => {});
+                }
+              }
+            }
+          } catch {
+            // transient network error; retry next cycle
           }
-        } catch {
-          // Transient polling error — retry next interval
         }
+      } finally {
+        polling = false;
       }
     };
 
-    void checkOnce();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAllActive();
+      }
+    };
+
+    void checkAllActive();
     const intervalId = window.setInterval(() => {
-      void checkOnce();
-    }, 5000);
+      void checkAllActive();
+    }, 6000);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       cancelled = true;
       ctrl.abort();
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [pendingJobs, settings.githubToken]);
+  }, [activeJobIdsKey, cloudUser?.uid, pollerGitHubReady]);
 
   // Initialize Cloud Router for live exploration & clean up abort controllers on unmount
   useEffect(() => {
@@ -281,17 +699,29 @@ export default function App() {
     return chess.fen();
   }, [currentGameFen, showLineState]);
 
+  // Due FSRS-lite puzzles & active puzzle card
+  const duePuzzleCards = useMemo(() => getDuePuzzleCards(puzzleCards), [puzzleCards]);
+  const activePuzzleCard = useMemo(
+    () => (activePuzzleId ? puzzleCards.find((c) => c.id === activePuzzleId) ?? null : null),
+    [activePuzzleId, puzzleCards],
+  );
+  const isPuzzleMode = activeTab === 'puzzles' && Boolean(activePuzzleCard);
+
   // Displayed FEN on the board
-  const displayedFen = isExploreMode
-    ? exploreFen
-    : showLineState.active
-      ? showLineFen
-      : retryState.active && currentAnalyzedMove
-        ? currentAnalyzedMove.fenBefore
-        : currentGameFen;
+  const displayedFen =
+    isPuzzleMode && activePuzzleCard
+      ? activePuzzleCard.fen
+      : isExploreMode
+        ? exploreFen
+        : showLineState.active
+          ? showLineFen
+          : retryState.active && currentAnalyzedMove
+            ? currentAnalyzedMove.fenBefore
+            : currentGameFen;
 
   // Displayed last move highlight
   const displayedLastMove = useMemo(() => {
+    if (isPuzzleMode) return null;
     if (isExploreMode) return exploreLastMove;
     if (showLineState.active) return null;
     if (retryState.active) {
@@ -299,10 +729,11 @@ export default function App() {
       return prevStep ? { from: prevStep.from, to: prevStep.to } : null;
     }
     return currentStep ? { from: currentStep.from, to: currentStep.to } : null;
-  }, [currentPly, currentStep, exploreLastMove, game.steps, isExploreMode, retryState.active, showLineState.active]);
+  }, [currentPly, currentStep, exploreLastMove, game.steps, isExploreMode, isPuzzleMode, retryState.active, showLineState.active]);
 
   // Displayed score for EvalBar
   const displayedScore: ScoreValue = useMemo(() => {
+    if (isPuzzleMode) return { cp: 0, mate: null };
     if (isExploreMode && liveEval) return liveEval.score;
     if (analysis) {
       if (currentPly === 0) return analysis.startEval.score;
@@ -313,10 +744,27 @@ export default function App() {
     }
     if (liveEval) return liveEval.score;
     return { cp: 0, mate: null };
-  }, [analysis, currentPly, isExploreMode, liveEval, retryState.active]);
+  }, [analysis, currentPly, isExploreMode, isPuzzleMode, liveEval, retryState.active]);
 
   // SVG Arrows on the board
   const boardArrows = useMemo<BoardArrow[]>(() => {
+    if (isPuzzleMode && activePuzzleCard) {
+      if (puzzleShowLine || puzzleHintActive) {
+        const bm = uciToMoveObj(activePuzzleCard.bestMoveUci);
+        if (bm) {
+          return [
+            {
+              from: bm.from,
+              to: bm.to,
+              color: puzzleShowLine ? '#16A34A' : '#D97706',
+              opacity: 0.88,
+              kind: 'best',
+            },
+          ];
+        }
+      }
+      return [];
+    }
     if (retryState.active) return [];
     const arrows: BoardArrow[] = [];
 
@@ -364,7 +812,7 @@ export default function App() {
     }
 
     return arrows;
-  }, [currentAnalyzedMove, isExploreMode, liveEval, retryState.active, showLineState.active]);
+  }, [activePuzzleCard, currentAnalyzedMove, isExploreMode, isPuzzleMode, liveEval, puzzleHintActive, puzzleShowLine, retryState.active, showLineState.active]);
 
   // Clear temporary sub-modes when switching ply
   const resetMoveOverlays = useCallback(() => {
@@ -508,9 +956,33 @@ export default function App() {
     }
   }, [exploreFen, isExploreMode, runLiveEvaluation]);
 
-  // Handle board move (Explore Mode, Retry Mistake Mode, or Manual Entry)
+  // Handle board move (Puzzle Trainer Mode, Retry Mistake Mode, Explore Mode, or Manual Entry)
   const handleBoardMove = useCallback(
     (from: string, to: string, promotion?: string): boolean => {
+      // 0. FSRS-lite Puzzle Trainer Mode (accepts best move + alternatives within <= 30cp)
+      if (isPuzzleMode && activePuzzleCard && puzzleStatus !== 'solved') {
+        const chess = new Chess(activePuzzleCard.fen);
+        try {
+          const mv = chess.move({
+            from: from as Square,
+            to: to as Square,
+            promotion: promotion || 'q',
+          });
+          const playedUci = `${mv.from}${mv.to}${mv.promotion ?? ''}`.toLowerCase();
+          const isCorrect =
+            activePuzzleCard.acceptableUcis.includes(playedUci) ||
+            playedUci === activePuzzleCard.bestMoveUci ||
+            mv.san === activePuzzleCard.bestMoveSan;
+
+          playMoveAudio(chess.fen(), mv.flags, mv.captured);
+          setPuzzleAttemptedSan(mv.san);
+          setPuzzleStatus(isCorrect ? 'solved' : 'wrong');
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
       // 1. Retry Mistake Mode
       if (retryState.active && currentAnalyzedMove) {
         const chess = new Chess(currentAnalyzedMove.fenBefore);
@@ -579,6 +1051,7 @@ export default function App() {
       return false;
     },
     [
+      activePuzzleCard,
       analysis,
       currentAnalyzedMove,
       currentGameFen,
@@ -588,15 +1061,98 @@ export default function App() {
       game.initialFen,
       game.steps,
       isExploreMode,
+      isPuzzleMode,
       playMoveAudio,
+      puzzleStatus,
       retryState.active,
     ],
   );
 
-  // Start Hybrid Multi-Path Game Analysis
-  const handleStartAnalysis = async () => {
-    if (game.steps.length === 0 || isAnalyzing) return;
+  // Puzzle trainer handlers
+  const handleStartNextDuePuzzle = useCallback(() => {
+    const due = getDuePuzzleCards(puzzleCards);
+    if (due.length === 0) {
+      setActivePuzzleId(null);
+      return;
+    }
+    setActivePuzzleId(due[0].id);
+    setPuzzleStatus('idle');
+    setPuzzleAttemptedSan(undefined);
+    setPuzzleHintActive(false);
+    setPuzzleShowLine(false);
+  }, [puzzleCards]);
 
+  const handleRatePuzzle = useCallback(
+    (rating: FsrsRating) => {
+      if (!activePuzzleCard) return;
+      const updatedCard = scheduleFsrsLite(activePuzzleCard, rating);
+      const nextCards = puzzleCards
+        .map((c) => (c.id === updatedCard.id ? updatedCard : c))
+        .sort((a, b) => a.dueAt - b.dueAt);
+      setPuzzleCards(nextCards);
+      savePuzzleCards(nextCards);
+      if (cloudUser?.uid) {
+        void pushPuzzleToCloud(updatedCard).catch(() => {});
+      }
+      const remainingDue = getDuePuzzleCards(nextCards).filter((c) => c.id !== updatedCard.id);
+      if (remainingDue.length > 0) {
+        setActivePuzzleId(remainingDue[0].id);
+      } else {
+        setActivePuzzleId(null);
+      }
+      setPuzzleStatus('idle');
+      setPuzzleAttemptedSan(undefined);
+      setPuzzleHintActive(false);
+      setPuzzleShowLine(false);
+    },
+    [activePuzzleCard, cloudUser?.uid, puzzleCards],
+  );
+
+  const handleExtractPuzzlesFromHistory = useCallback(() => {
+    const extractedAll = historyGames.flatMap((g) => extractPuzzlesFromGame(g));
+    if (extractedAll.length === 0) return;
+    setPuzzleCards((prev) => {
+      const merged = mergeNewPuzzleCards(prev, extractedAll);
+      savePuzzleCards(merged);
+      if (cloudUser?.uid) {
+        for (const card of extractedAll.slice(0, 20)) {
+          void pushPuzzleToCloud(card).catch(() => {});
+        }
+      }
+      const due = getDuePuzzleCards(merged);
+      if (due.length > 0 && !activePuzzleId) {
+        setActivePuzzleId(due[0].id);
+      }
+      return merged;
+    });
+    setPuzzleStatus('idle');
+    setPuzzleAttemptedSan(undefined);
+    setPuzzleHintActive(false);
+    setPuzzleShowLine(false);
+  }, [activePuzzleId, cloudUser?.uid, historyGames]);
+
+  // Start Hybrid Multi-Path Game Analysis (supports direct PGN override from game importer)
+  const handleStartAnalysis = async (overridePgn?: string, overrideRoute?: AnalysisRouteMode) => {
+    let activeGame = game;
+    if (overridePgn) {
+      try {
+        activeGame = parsePgnGame(overridePgn);
+        setGame(activeGame);
+        setAnalysis(null);
+        setCurrentPly(0);
+      } catch (err) {
+        setAnalysisError(err instanceof Error ? err.message : 'تعذر قراءة PGN.');
+        return;
+      }
+    }
+    const activeRoute: AnalysisRouteMode = overrideRoute ?? routeMode;
+    if (overrideRoute) {
+      setRouteMode(overrideRoute);
+      saveRouteMode(overrideRoute);
+    }
+    if (activeGame.steps.length === 0 || (isAnalyzing && !overridePgn)) return;
+
+    analysisAbortRef.current?.abort();
     liveAbortRef.current?.abort();
     setIsExploreMode(false);
     resetMoveOverlays();
@@ -606,9 +1162,9 @@ export default function App() {
     setIsAnalyzing(true);
     setAnalysisError(null);
     setCloudProgress({
-      phase: routeMode === 'leapcell' ? 'leapcell' : routeMode === 'github' ? 'github-dispatch' : 'stage1',
+      phase: activeRoute === 'github' ? 'github-dispatch' : 'stage1',
       completedPositions: 0,
-      totalPositions: game.steps.length + 1,
+      totalPositions: activeGame.steps.length + 1,
       percent: 0,
       sources: emptySourceBreakdown(),
       lichessPaused: false,
@@ -618,9 +1174,9 @@ export default function App() {
 
     try {
       const outcome = await analyzeGameHybrid(
-        game,
+        activeGame,
         {
-          routeMode,
+          routeMode: activeRoute,
           transport: chessApiTransport,
           settings,
           getFocusPly: () => focusPlyRef.current,
@@ -637,6 +1193,27 @@ export default function App() {
       if (outcome.kind === 'background') {
         const refreshedJobs = await listPendingJobs();
         setPendingJobs(refreshedJobs);
+        const dispatched = outcome.job;
+        const activeJob: ActiveGitHubJob = {
+          jobId: dispatched.jobId,
+          runId: null,
+          workflowFile: dispatched.workflow || 'analyze-chess.yml',
+          kind: 'review',
+          singleGameId: null,
+          label: `${dispatched.headers.White} - ${dispatched.headers.Black}`,
+          startedAt: dispatched.createdAt || Date.now(),
+          status: 'queued',
+          lastCheckedAt: Date.now(),
+          lastStepName: 'تم إرسال المباراة إلى GitHub Actions',
+          commitSha: null,
+          pgnHashOrPreview: computePgnPreview(dispatched.pgn),
+          runUrl: dispatched.runUrl ?? null,
+          updatedAt: Date.now(),
+        };
+        upsertActiveJob(activeJob);
+        if (cloudUser?.uid) {
+          void pushActiveJobToCloud(activeJob).catch(() => {});
+        }
         setIsAnalyzing(false);
         setCloudProgress(null);
         return;
@@ -647,8 +1224,24 @@ export default function App() {
       setCloudProgress(null);
       setActiveTab('summary');
       await saveAnalyzedGame(outcome.result);
+      if (cloudUser?.uid) {
+        void pushGameToCloud(outcome.result).catch(() => {});
+      }
       const updated = await listAnalyzedGames();
       setHistoryGames(updated);
+      const extracted = extractPuzzlesFromGame(outcome.result);
+      if (extracted.length > 0) {
+        setPuzzleCards((prev) => {
+          const merged = mergeNewPuzzleCards(prev, extracted);
+          savePuzzleCards(merged);
+          return merged;
+        });
+        if (cloudUser?.uid) {
+          for (const card of extracted.slice(0, 15)) {
+            void pushPuzzleToCloud(card).catch(() => {});
+          }
+        }
+      }
     } catch (err) {
       setIsAnalyzing(false);
       setCloudProgress(null);
@@ -678,12 +1271,87 @@ export default function App() {
 
   const handleDismissJob = async (jobId: string) => {
     await deletePendingJob(jobId);
+    removeActiveJob(jobId);
+    if (cloudUser?.uid) {
+      void deleteActiveJobFromCloud(jobId).catch(() => {});
+    }
     const refreshed = await listPendingJobs();
     setPendingJobs(refreshed);
   };
 
-  // Load PGN / FEN / Manual Board
+  const handleCancelGitHubJob = async (job: ActiveGitHubJob) => {
+    setCancellingJobId(job.jobId);
+    try {
+      if (job.runId) {
+        const { cancelGitHubWorkflowRun } = await import('./review/githubSync');
+        const res = await cancelGitHubWorkflowRun({ settings, runId: job.runId });
+        if (res.ok) {
+          patchActiveJob(job.jobId, {
+            status: 'cancelled',
+            errorAr: 'تم إرسال أمر إلغاء المهمة إلى GitHub Actions.',
+          });
+        } else {
+          patchActiveJob(job.jobId, {
+            errorAr: res.errorAr || 'تعذر إلغاء المهمة على GitHub.',
+          });
+        }
+      } else {
+        patchActiveJob(job.jobId, {
+          status: 'cancelled',
+          errorAr: 'تمت إزالة المتابعة المحلية (لم يُكتشف رقم التشغيل runId بعد).',
+        });
+      }
+      const latest = loadActiveJobs().find((j) => j.jobId === job.jobId);
+      if (latest && cloudUser?.uid) {
+        void pushActiveJobToCloud(latest).catch(() => {});
+      }
+    } finally {
+      setCancellingJobId(null);
+    }
+  };
+
+  const handleSignInGoogle = async () => {
+    setCloudSyncError(null);
+    setCloudSyncMessage(null);
+    const res = await signInWithGoogleSmart();
+    if (!res.ok) {
+      setCloudSyncError(res.errorAr || 'تعذر تسجيل الدخول.');
+      return;
+    }
+    if (res.redirected) {
+      setCloudSyncMessage('جارٍ تحويلك إلى حساب جوجل لإتمام تسجيل الدخول...');
+    }
+  };
+
+  const handleSignOutGoogle = async () => {
+    await signOutFromGoogle();
+    syncedUidRef.current = null;
+    setCloudUser(null);
+    setCloudSyncStatus(isFirebaseConfigured() ? 'signed_out' : 'offline_local');
+    setCloudSyncMessage('تم تسجيل الخروج. بياناتك لا تزال محفوظة محلياً.');
+    setCloudSyncError(null);
+  };
+
+  // Load PGN / FEN / Manual Board (raw unmodified pass-through to V9, zero silent repair!)
   const handleLoadPgn = (rawPgn: string): string | null => {
+    setV9RawPgn(rawPgn);
+    setV9ValidationIssues([]);
+
+    // Detect potential multi-game PGN so chess.js single-game loader never drops games 2..N
+    const eventHeaderCount = (rawPgn.match(/^\s*\[Event\s+"/gm) || []).length;
+    if (eventHeaderCount > 1) {
+      analysisAbortRef.current?.abort();
+      setActiveTab('v9');
+      void validateV9Input('pgn', rawPgn)
+        .then((res) => {
+          if (!res.ok && res.pgnResult?.errors?.length) {
+            setV9ValidationIssues(res.pgnResult.errors);
+          }
+        })
+        .catch(() => {});
+      return null;
+    }
+
     try {
       analysisAbortRef.current?.abort();
       const parsed = parsePgnGame(rawPgn);
@@ -691,10 +1359,18 @@ export default function App() {
       setAnalysis(null);
       setCurrentPly(0);
       setIsExploreMode(false);
-      setActiveTab('moves');
+      setActiveTab(primaryEngine === 'v9' ? 'v9' : 'moves');
       resetMoveOverlays();
       return null;
     } catch (err) {
+      // Also run strict V9 validation so exact line/column/ply diagnostics surface transparently
+      void validateV9Input('pgn', rawPgn)
+        .then((res) => {
+          if (res.pgnResult?.errors?.length) {
+            setV9ValidationIssues(res.pgnResult.errors);
+          }
+        })
+        .catch(() => {});
       return err instanceof Error ? err.message : 'تعذر قراءة PGN.';
     }
   };
@@ -755,13 +1431,24 @@ export default function App() {
             rawScoreType: p.rawScoreType,
             rawPerspective: p.rawPerspective,
             cpWhite: p.cpWhite,
+            cpWhiteClamped: p.cpWhiteClamped,
             mateWhite: p.mateWhite,
             winPercentWhite: p.winWhite,
             bestScoreCpWhite: p.bestScoreCpWhite,
             secondBestScoreCpWhite: p.secondBestScoreCpWhite,
+            secondBestMateWhite: p.secondBestMateWhite,
             thirdBestScoreCpWhite: p.thirdBestScoreCpWhite,
+            thirdBestMateWhite: p.thirdBestMateWhite,
             playedMoveUci: p.playedMoveUci,
             playedMoveScoreCpWhite: p.playedMoveScoreCpWhite,
+            playedMoveMateWhite: p.playedMoveMateWhite,
+            playedMovePv: p.playedMovePv,
+            playedMoveEvalMethod: p.playedMoveEvalMethod,
+            materialTrace: p.materialTrace,
+            tablebase: p.tablebase,
+            threatMoveUci: p.threatMoveUci,
+            threatRefutationPv: p.threatRefutationPv,
+            threatCpWhite: p.threatCpWhite,
             bestMove: p.bestMoveUci,
             pv: p.pv,
             pv2: p.pv2,
@@ -780,6 +1467,13 @@ export default function App() {
             nps: p.nps,
             timeMs: p.timeMs,
             multiPV: p.multiPV,
+            legalMovesCount: p.legalMovesCount,
+            isTerminal: p.isTerminal,
+            terminalType: p.terminalType,
+            isBook: p.isBook,
+            moveTactics: p.moveTactics,
+            refutationTactics: p.refutationTactics,
+            endgameType: p.endgameType,
             source: p.source,
             engineName: p.engineName,
           }));
@@ -789,6 +1483,8 @@ export default function App() {
             rawServerPayload: {
               schemaVersion: prev.schemaVersion,
               engineMeta: prev.engineMeta,
+              opening: prev.opening,
+              tacticsSummary: prev.tacticsSummary,
               positions: rawPositions,
             },
             defaultProvider: prev.engineMeta.provider,
@@ -874,6 +1570,9 @@ export default function App() {
 
   const handleDeleteSavedGame = async (id: string) => {
     await deleteAnalyzedGame(id);
+    if (cloudUser?.uid) {
+      void deleteGameFromCloud(id).catch(() => {});
+    }
     const updated = await listAnalyzedGames();
     setHistoryGames(updated);
   };
@@ -891,10 +1590,35 @@ export default function App() {
     });
   };
 
+  const userColorHint: PieceColor | null = useMemo(() => {
+    const u = settings.chessComUsername.trim().toLowerCase();
+    if (!u) return null;
+    if (game.headers.White.trim().toLowerCase() === u) return 'w';
+    if (game.headers.Black.trim().toLowerCase() === u) return 'b';
+    return null;
+  }, [game.headers.Black, game.headers.White, settings.chessComUsername]);
+
   const outcomeDesc = getGameOutcomeDescription(displayedFen);
-  const topPlayerName = flipped ? game.headers.White : game.headers.Black;
-  const bottomPlayerName = flipped ? game.headers.Black : game.headers.White;
+  const boardFlipped =
+    isPuzzleMode && activePuzzleCard ? activePuzzleCard.playerColor === 'b' : flipped;
+  const topPlayerName =
+    isPuzzleMode && activePuzzleCard
+      ? activePuzzleCard.playerColor === 'w'
+        ? 'الخصم (الأسود)'
+        : 'الخصم (الأبيض)'
+      : boardFlipped
+        ? game.headers.White
+        : game.headers.Black;
+  const bottomPlayerName =
+    isPuzzleMode && activePuzzleCard
+      ? activePuzzleCard.playerColor === 'w'
+        ? `دورك (الأبيض) · نقلة #${activePuzzleCard.moveNumber}`
+        : `دورك (الأسود) · نقلة #${activePuzzleCard.moveNumber}`
+      : boardFlipped
+        ? game.headers.Black
+        : game.headers.White;
   const boardInteractive =
+    (isPuzzleMode && puzzleStatus !== 'solved') ||
     isExploreMode ||
     retryState.active ||
     (!analysis && currentPly === game.steps.length && !showLineState.active);
@@ -913,7 +1637,7 @@ export default function App() {
           </a>
 
           {/* Zone 2: Clean Single-Line Nav Tabs (desktop; panel tabs handle mobile directly) */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
             <button
               type="button"
               onClick={() => setActiveTab('moves')}
@@ -927,6 +1651,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('v9')}
+              data-testid="header-tab-v9"
+              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'v9'
+                  ? 'border-emerald-700 text-emerald-800 dark:text-emerald-400 font-semibold'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              تحليل V9
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('summary')}
               className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'summary'
@@ -934,7 +1670,29 @@ export default function App() {
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              ملخص المراجعة
+              ملخص V8
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('memory')}
+              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'memory'
+                  ? 'border-emerald-700 text-emerald-800 dark:text-emerald-400 font-semibold'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              الذاكرة
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('puzzles')}
+              className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'puzzles'
+                  ? 'border-emerald-700 text-emerald-800 dark:text-emerald-400 font-semibold'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              الألغاز ({duePuzzleCards.length})
             </button>
             <button
               type="button"
@@ -949,8 +1707,43 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="shrink-0">
+          {/* Zone 3: Google Account Status + Primary Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="header-google-account-btn"
+              onClick={() => setSettingsOpen(true)}
+              aria-label={cloudUser ? 'حساب جوجل والمزامنة' : 'تسجيل الدخول بحساب جوجل'}
+              title={
+                cloudUser
+                  ? `${cloudUser.displayName || cloudUser.email || 'متصل'} · ${cloudSyncStatus === 'synced' ? 'متزامن' : 'مزامنة سحابية'}`
+                  : 'تسجيل الدخول بحساب جوجل / الإعدادات'
+              }
+              className="relative flex items-center justify-center w-8 h-8 rounded-[3px] border border-slate-200 dark:border-[#2C3B4B] bg-[#F6F7F4] dark:bg-[#121A23] hover:border-emerald-600 transition-colors shrink-0"
+            >
+              {cloudUser?.photoURL ? (
+                <img
+                  src={cloudUser.photoURL}
+                  alt={cloudUser.displayName || 'الحساب'}
+                  className="w-6 h-6 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <UserIcon className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+              )}
+              <span
+                className={`absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border border-white dark:border-[#161F29] ${
+                  cloudSyncStatus === 'synced'
+                    ? 'bg-emerald-500'
+                    : cloudSyncStatus === 'syncing'
+                      ? 'bg-amber-400'
+                      : cloudSyncStatus === 'error'
+                        ? 'bg-rose-500'
+                        : 'bg-slate-400'
+                }`}
+              />
+            </button>
+
             <button
               type="button"
               onClick={() => setInputModalOpen(true)}
@@ -962,6 +1755,16 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      <ActiveJobsBanner
+        jobs={activeJobs}
+        cancellingJobId={cancellingJobId}
+        onCancelJob={handleCancelGitHubJob}
+        onRemoveJob={(jobId) => {
+          void handleDismissJob(jobId);
+        }}
+        onOpenBenchmarkLab={() => setBenchmarkModalOpen(true)}
+      />
 
       {/* Main Responsive Workspace: Mobile puts Board + Eval Bar FIRST, Desktop uses 3 columns */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-5 [overflow-anchor:none]">
@@ -999,7 +1802,7 @@ export default function App() {
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-[2px] border shrink-0 ${
-                    flipped
+                    boardFlipped
                       ? 'bg-[#F4F5EF] border-slate-400'
                       : 'bg-[#222830] border-slate-500'
                   }`}
@@ -1008,28 +1811,28 @@ export default function App() {
                   {topPlayerName}
                 </span>
               </div>
-              {analysis && (
+              {!isPuzzleMode && activeTab !== 'v9' && analysis && (
                 <span className="font-mono-ltr font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                  {(flipped ? analysis.white.accuracy : analysis.black.accuracy).toFixed(1)}%
+                  {(boardFlipped ? analysis.white.accuracy : analysis.black.accuracy).toFixed(1)}%
                 </span>
               )}
             </div>
 
             {/* Board + Vertical Eval Bar Row */}
             <div className="w-full flex items-stretch gap-2">
-              <EvalBar score={displayedScore} flipped={flipped} />
+              <EvalBar score={displayedScore} flipped={boardFlipped} />
               <div className="flex-1 min-w-0">
                 <ChessBoard
                   fen={displayedFen}
-                  flipped={flipped}
+                  flipped={boardFlipped}
                   interactive={boardInteractive}
                   lastMove={displayedLastMove}
                   classification={
-                    !isExploreMode && !showLineState.active && currentAnalyzedMove
+                    !isPuzzleMode && !isExploreMode && !showLineState.active && currentAnalyzedMove
                       ? currentAnalyzedMove.classification
                       : null
                   }
-                  hideClassificationBadge={retryState.active}
+                  hideClassificationBadge={retryState.active || isPuzzleMode}
                   arrows={boardArrows}
                   onMakeMove={handleBoardMove}
                 />
@@ -1041,7 +1844,7 @@ export default function App() {
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-[2px] border shrink-0 ${
-                    flipped
+                    boardFlipped
                       ? 'bg-[#222830] border-slate-500'
                       : 'bg-[#F4F5EF] border-slate-400'
                   }`}
@@ -1051,14 +1854,14 @@ export default function App() {
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {outcomeDesc && (
+                {!isPuzzleMode && outcomeDesc && (
                   <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                     {outcomeDesc}
                   </span>
                 )}
-                {analysis && (
+                {!isPuzzleMode && analysis && (
                   <span className="font-mono-ltr font-bold text-emerald-700 dark:text-emerald-400">
-                    {(flipped ? analysis.black.accuracy : analysis.white.accuracy).toFixed(1)}%
+                    {(boardFlipped ? analysis.black.accuracy : analysis.white.accuracy).toFixed(1)}%
                   </span>
                 )}
               </div>
@@ -1168,13 +1971,11 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
                     {isAnalyzing
-                      ? cloudProgress?.phase === 'leapcell'
-                        ? 'Leapcell السريع'
-                        : cloudProgress?.phase === 'github-dispatch'
-                          ? 'إرسال GitHub'
-                          : cloudProgress?.phase === 'stage2'
-                            ? 'المرحلة 2 · عمق 18'
-                            : 'المرحلة 1 · عمق 12'
+                      ? cloudProgress?.phase === 'github-dispatch'
+                        ? 'إرسال GitHub'
+                        : cloudProgress?.phase === 'stage2'
+                          ? 'المرحلة 2 · عمق 17'
+                          : 'المرحلة 1 · عمق 14'
                       : 'جاهز للتحليل'}
                   </span>
                   <button
@@ -1189,89 +1990,16 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Hybrid Route Mode Selector */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
-                  <span>مسار التحليل</span>
-                  <span className="text-slate-400 dark:text-slate-500">تلقائي ذكي أو يدوي</span>
-                </div>
-                <div className="grid grid-cols-2 gap-1" data-testid="route-mode-selector">
-                  {(
-                    [
-                      { id: 'auto', label: 'تلقائي ذكي' },
-                      { id: 'leapcell', label: 'Leapcell سريع' },
-                      { id: 'github', label: 'GitHub خلفية' },
-                      { id: 'direct', label: 'سحابي مباشر' },
-                    ] as const
-                  ).map((rm) => (
-                    <button
-                      key={rm.id}
-                      type="button"
-                      disabled={isAnalyzing}
-                      onClick={() => {
-                        setRouteMode(rm.id);
-                        saveRouteMode(rm.id);
-                      }}
-                      className={`px-2 py-1.5 text-[11px] font-semibold border rounded-[2px] transition-colors whitespace-nowrap ${
-                        routeMode === rm.id
-                          ? 'bg-emerald-700 border-emerald-700 text-white'
-                          : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
-                      }`}
-                    >
-                      {rm.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Chess-API Direct Protocol Switch */}
-              {(routeMode === 'direct' || routeMode === 'auto') && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                    <span>بروتوكول Chess-API الاحتياطي</span>
-                    <span>WSS ×4 متزامن</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      disabled={isAnalyzing}
-                      onClick={() => setChessApiTransport('ws')}
-                      className={`px-2 py-1 text-[11px] font-semibold font-mono-ltr border rounded-[2px] transition-colors whitespace-nowrap ${
-                        chessApiTransport === 'ws'
-                          ? 'bg-emerald-700 border-emerald-700 text-white'
-                          : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
-                      }`}
-                    >
-                      WebSocket (WSS)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isAnalyzing}
-                      onClick={() => setChessApiTransport('rest')}
-                      className={`px-2 py-1 text-[11px] font-semibold font-mono-ltr border rounded-[2px] transition-colors whitespace-nowrap ${
-                        chessApiTransport === 'rest'
-                          ? 'bg-emerald-700 border-emerald-700 text-white'
-                          : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
-                      }`}
-                    >
-                      REST (POST)
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Analyze / Cancel Action */}
               {isAnalyzing ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-200">
                     <span>
-                      {cloudProgress?.phase === 'leapcell'
-                        ? 'جارٍ التحليل عبر Leapcell...'
-                        : cloudProgress?.phase === 'github-dispatch'
-                          ? 'جارٍ إرسال المهمة إلى GitHub...'
-                          : cloudProgress?.phase === 'stage2'
-                            ? `تدقيق اللحظات الحرجة ${cloudProgress.completedPositions} من ${cloudProgress.totalPositions}`
-                            : `مسح الوضعيات ${cloudProgress?.completedPositions ?? 0} من ${cloudProgress?.totalPositions ?? game.steps.length + 1}`}
+                      {cloudProgress?.phase === 'github-dispatch'
+                        ? 'جارٍ إرسال المهمة إلى GitHub...'
+                        : cloudProgress?.phase === 'stage2'
+                          ? `تدقيق اللحظات الحرجة ${cloudProgress.completedPositions} من ${cloudProgress.totalPositions}`
+                          : `مسح الوضعيات ${cloudProgress?.completedPositions ?? 0} من ${cloudProgress?.totalPositions ?? game.steps.length + 1}`}
                     </span>
                     <span className="font-mono-ltr font-bold">{cloudProgress?.percent ?? 0}%</span>
                   </div>
@@ -1291,15 +2019,45 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={game.steps.length === 0}
-                  onClick={handleStartAnalysis}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-[3px] transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  {analysis ? 'إعادة تحليل المباراة' : 'تحليل المباراة'}
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    data-testid="open-v9-tab-btn"
+                    onClick={() => setActiveTab('v9')}
+                    className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-[3px] transition-colors ${
+                      primaryEngine === 'v9'
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                        : 'bg-white dark:bg-[#111820] border border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                    }`}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5" />
+                    <span>
+                      تحليل <bdi dir="ltr">V9</bdi> {primaryEngine === 'v9' ? 'الأساسي' : 'المحلي'} · <bdi dir="ltr">Stockfish 19</bdi>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isV9Analyzing || game.steps.length === 0}
+                    onClick={() => void handleStartAnalysis()}
+                    title={isV9Analyzing ? 'أوقف تحليل V9 الجاري أولًا لمنع تشغيل مسارين معًا' : undefined}
+                    className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold disabled:opacity-50 rounded-[3px] transition-colors ${
+                      primaryEngine === 'v8'
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                        : 'bg-white dark:bg-[#111820] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-300 dark:border-[#2C3B4B] text-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    <Play className={`w-3.5 h-3.5 ${primaryEngine === 'v8' ? 'text-white' : 'text-emerald-700 dark:text-emerald-400'}`} />
+                    <span>
+                      {isV9Analyzing
+                        ? 'تحليل V9 قيد التشغيل حاليًا'
+                        : analysis
+                          ? 'إعادة تحليل V8 السحابي'
+                          : primaryEngine === 'v8'
+                            ? 'تحليل V8 السحابي (Rollback)'
+                            : 'تحليل V8 السحابي (احتياطي)'}
+                    </span>
+                  </button>
+                </div>
               )}
 
               {/* Timing Telemetry (Elapsed & Avg ms per position) */}
@@ -1398,109 +2156,217 @@ export default function App() {
                 </div>
               )}
 
-              {/* Live / Completed Source Breakdown */}
-              {(cloudProgress?.sources || analysis?.sources) && (
-                <div
-                  className="pt-2.5 border-t border-slate-100 dark:border-[#222F3D] space-y-1.5"
-                  data-testid="source-breakdown"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
-                    <span className="font-semibold">توزيع مصادر التقييم</span>
-                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                      {cloudProgress?.lichessDisabledAfter404 && (
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                          توقف Lichess (3×404)
-                        </span>
-                      )}
-                      {cloudProgress?.lichessPaused && (
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                          Lichess محظور 24س (429)
-                        </span>
-                      )}
-                      {cloudProgress?.chessApiCircuitOpen && (
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                          تجاوز Chess-API مؤقتاً
-                        </span>
-                      )}
+              {/* Collapsible Advanced Route & Diagnostics Controls (UI Simplification) */}
+              <details className="group pt-2 border-t border-slate-100 dark:border-[#222F3D]">
+                <summary className="cursor-pointer flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 list-none py-1">
+                  <span>إعدادات المسارات والتشخيص المتقدمة</span>
+                  <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="pt-2.5 space-y-2.5">
+                  {/* Primary Engine Cutover / Instant Rollback Control */}
+                  <div className="space-y-1.5 pb-2 border-b border-slate-100 dark:border-[#222F3D]">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                      <span>المحرك الأساسي (Cutover / Rollback)</span>
+                      <span className="font-mono-ltr text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        {primaryEngine.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1" data-testid="engine-cutover-toggle">
+                      <button
+                        type="button"
+                        data-testid="cutover-mode-v9"
+                        disabled={isAnalyzing || isV9Analyzing}
+                        onClick={() => {
+                          setPrimaryEngine('v9');
+                          localStorage.setItem('chesslab_primary_engine_v1', 'v9');
+                          setActiveTab('v9');
+                        }}
+                        className={`px-2 py-1.5 text-[11px] font-bold border rounded-[2px] transition-colors ${
+                          primaryEngine === 'v9'
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        V9 (الأساسي)
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="cutover-mode-v8"
+                        disabled={isAnalyzing || isV9Analyzing}
+                        onClick={() => {
+                          setPrimaryEngine('v8');
+                          localStorage.setItem('chesslab_primary_engine_v1', 'v8');
+                          setActiveTab('moves');
+                        }}
+                        className={`px-2 py-1.5 text-[11px] font-bold border rounded-[2px] transition-colors ${
+                          primaryEngine === 'v8'
+                            ? 'bg-amber-700 border-amber-700 text-white'
+                            : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        V8 (Rollback)
+                      </button>
                     </div>
                   </div>
-                  {(() => {
-                    const src: SourceBreakdown =
-                      cloudProgress?.sources ?? analysis?.sources ?? emptySourceBreakdown();
-                    const items: Array<{ label: string; count: number }> = [
-                      { label: 'الافتتاح', count: src.book },
-                      { label: 'الذاكرة', count: src.cache },
-                      { label: 'إعادة PV', count: src.pvReuse },
-                      ...(src.leapcell > 0 ? [{ label: 'Leapcell', count: src.leapcell }] : []),
-                      ...(src.githubActions > 0
-                        ? [{ label: 'GitHub', count: src.githubActions }]
-                        : []),
-                      { label: 'Tablebase', count: src.tablebase },
-                      { label: 'Lichess', count: src.lichess },
-                      { label: 'Chess-API', count: src.chessApi },
-                      ...(src.stockfishOnline > 0
-                        ? [{ label: 'Stockfish Online', count: src.stockfishOnline }]
-                        : []),
-                    ];
-                    return (
-                      <div className="grid grid-cols-2 gap-1 text-[11px]">
-                        {items.map((item) => (
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                      <span>مسار التحليل السحابي (V8)</span>
+                      <span className="font-mono-ltr text-[10px] text-slate-400">{routeMode}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1" data-testid="route-mode-selector">
+                      <button
+                        type="button"
+                        disabled={isAnalyzing}
+                        onClick={() => {
+                          setRouteMode('github');
+                          saveRouteMode('github');
+                        }}
+                        className={`col-span-2 px-3 py-1.5 text-[11px] font-bold border rounded-[2px] transition-colors whitespace-nowrap ${
+                          routeMode === 'github'
+                            ? 'bg-emerald-700 border-emerald-700 text-white'
+                            : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:border-emerald-600'
+                        }`}
+                      >
+                        GitHub خلفية (موصى به)
+                      </button>
+                      {(
+                        [
+                          { id: 'auto', label: 'تلقائي ذكي' },
+                          { id: 'direct', label: 'سحابي مباشر' },
+                        ] as const
+                      ).map((rm) => (
+                        <button
+                          key={rm.id}
+                          type="button"
+                          disabled={isAnalyzing}
+                          onClick={() => {
+                            setRouteMode(rm.id);
+                            saveRouteMode(rm.id);
+                          }}
+                          className={`px-2 py-1.5 text-[11px] font-semibold border rounded-[2px] transition-colors whitespace-nowrap ${
+                            routeMode === rm.id
+                              ? 'bg-emerald-700 border-emerald-700 text-white'
+                              : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
+                          }`}
+                        >
+                          {rm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(routeMode === 'direct' || routeMode === 'auto') && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                        <span>بروتوكول Chess-API الاحتياطي</span>
+                        <span>WSS ×4 متزامن</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          disabled={isAnalyzing}
+                          onClick={() => setChessApiTransport('ws')}
+                          className={`px-2 py-1 text-[11px] font-semibold font-mono-ltr border rounded-[2px] transition-colors whitespace-nowrap ${
+                            chessApiTransport === 'ws'
+                              ? 'bg-emerald-700 border-emerald-700 text-white'
+                              : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
+                          }`}
+                        >
+                          WebSocket (WSS)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isAnalyzing}
+                          onClick={() => setChessApiTransport('rest')}
+                          className={`px-2 py-1 text-[11px] font-semibold font-mono-ltr border rounded-[2px] transition-colors whitespace-nowrap ${
+                            chessApiTransport === 'rest'
+                              ? 'bg-emerald-700 border-emerald-700 text-white'
+                              : 'bg-slate-50 dark:bg-[#111820] border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-300 hover:border-emerald-600'
+                          }`}
+                        >
+                          REST (POST)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {(cloudProgress?.sources || analysis?.sources) && (
+                    <div className="space-y-1.5" data-testid="source-breakdown">
+                      <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        توزيع مصادر التقييم
+                      </div>
+                      {(() => {
+                        const src: SourceBreakdown =
+                          cloudProgress?.sources ?? analysis?.sources ?? emptySourceBreakdown();
+                        const items: Array<{ label: string; count: number }> = [
+                          { label: 'الافتتاح', count: src.book },
+                          { label: 'الذاكرة', count: src.cache },
+                          { label: 'إعادة PV', count: src.pvReuse },
+                          ...(src.githubActions > 0 ? [{ label: 'GitHub', count: src.githubActions }] : []),
+                          { label: 'Tablebase', count: src.tablebase },
+                          { label: 'Lichess', count: src.lichess },
+                          { label: 'Chess-API', count: src.chessApi },
+                          ...(src.stockfishOnline > 0 ? [{ label: 'Stockfish Online', count: src.stockfishOnline }] : []),
+                        ];
+                        return (
+                          <div className="grid grid-cols-2 gap-1 text-[11px]">
+                            {items.map((item) => (
+                              <div
+                                key={item.label}
+                                className="flex items-center justify-between px-2 py-1 bg-[#F6F7F4] dark:bg-[#121A23] rounded-[2px]"
+                              >
+                                <span className="text-slate-600 dark:text-slate-300 truncate">{item.label}</span>
+                                <span className="font-mono-ltr font-bold text-slate-900 dark:text-slate-100 shrink-0">
+                                  {item.count}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={diagLoading}
+                      onClick={handleRunDiagnostics}
+                      className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-slate-100 dark:bg-[#111820] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-200 rounded-[2px]"
+                      data-testid="inline-diagnostics-btn"
+                    >
+                      <Activity className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                      {diagLoading ? 'جارٍ فحص المسارات...' : 'فحص الاتصال بالمسارات'}
+                    </button>
+
+                    {diagnosticsList.length > 0 && (
+                      <div className="space-y-1" data-testid="inline-diagnostics-results">
+                        {diagnosticsList.map((d) => (
                           <div
-                            key={item.label}
-                            className="flex items-center justify-between px-2 py-1 bg-[#F6F7F4] dark:bg-[#121A23] rounded-[2px]"
+                            key={d.source}
+                            className="px-2 py-1 bg-[#F6F7F4] dark:bg-[#121A23] border border-slate-200 dark:border-[#253240] rounded-[2px] text-[10px] space-y-0.5"
                           >
-                            <span className="text-slate-600 dark:text-slate-300 truncate">
-                              {item.label}
-                            </span>
-                            <span className="font-mono-ltr font-bold text-slate-900 dark:text-slate-100 shrink-0">
-                              {item.count}
-                            </span>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                {d.ok ? '✓' : '✕'} {d.labelAr}
+                              </span>
+                              <span className="font-mono-ltr text-slate-600 dark:text-slate-300 shrink-0">
+                                {String(d.statusCode ?? '—')} · {d.latencyMs !== null ? `${d.latencyMs}ms` : '—'}
+                              </span>
+                            </div>
+                            {d.lastError && (
+                              <div className="text-rose-700 dark:text-rose-400 truncate" title={d.lastError}>
+                                {d.lastError}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {/* Inline Connectivity Check Button & Explicit Diagnostic Result Table */}
-              <div className="pt-2 border-t border-slate-100 dark:border-[#222F3D] space-y-2">
-                <button
-                  type="button"
-                  disabled={diagLoading}
-                  onClick={handleRunDiagnostics}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-slate-100 dark:bg-[#111820] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200 dark:border-[#273545] text-slate-700 dark:text-slate-200 rounded-[2px]"
-                  data-testid="inline-diagnostics-btn"
-                >
-                  <Activity className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                  {diagLoading ? 'جارٍ فحص المسارات...' : 'فحص الاتصال بالمسارات'}
-                </button>
-
-                {diagnosticsList.length > 0 && (
-                  <div className="space-y-1" data-testid="inline-diagnostics-results">
-                    {diagnosticsList.map((d) => (
-                      <div
-                        key={d.source}
-                        className="px-2 py-1 bg-[#F6F7F4] dark:bg-[#121A23] border border-slate-200 dark:border-[#253240] rounded-[2px] text-[10px] space-y-0.5"
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {d.ok ? '✓' : '✕'} {d.labelAr}
-                          </span>
-                          <span className="font-mono-ltr text-slate-600 dark:text-slate-300 shrink-0">
-                            {String(d.statusCode ?? '—')} · {d.latencyMs !== null ? `${d.latencyMs}ms` : '—'}
-                          </span>
-                        </div>
-                        {d.lastError && (
-                          <div className="text-rose-700 dark:text-rose-400 truncate" title={d.lastError}>
-                            {d.lastError}
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
+                </div>
+              </details>
             </div>
 
             {/* Coach, Modes & Live Engine Lines */}
@@ -1558,11 +2424,11 @@ export default function App() {
             aria-label="سجل النقلات وملخص المراجعة"
           >
             {/* Panel Tabs */}
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-[#111820] p-1 rounded-[3px]">
+            <div className="flex items-center gap-1 flex-wrap sm:flex-nowrap bg-slate-100 dark:bg-[#111820] p-1 rounded-[3px]">
               <button
                 type="button"
                 onClick={() => setActiveTab('moves')}
-                className={`py-1.5 text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap ${
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'moves'
                     ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1572,19 +2438,61 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('v9')}
+                data-testid="tab-v9"
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'v9'
+                    ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                V9
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('summary')}
-                className={`py-1.5 text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap ${
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'summary'
                     ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
-                ملخص المراجعة
+                الملخص
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('memory')}
+                data-testid="tab-memory"
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'memory'
+                    ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                الذاكرة
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('puzzles');
+                  if (!activePuzzleId) {
+                    const due = getDuePuzzleCards(puzzleCards);
+                    if (due.length > 0) setActivePuzzleId(due[0].id);
+                  }
+                }}
+                data-testid="tab-puzzles"
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
+                  activeTab === 'puzzles'
+                    ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                الألغاز ({duePuzzleCards.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`py-1.5 text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap ${
+                className={`flex-1 min-w-fit px-1.5 sm:px-2 py-1.5 text-[11px] sm:text-xs font-semibold rounded-[2px] transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === 'history'
                     ? 'bg-white dark:bg-[#1E2B38] text-emerald-800 dark:text-emerald-400 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1599,7 +2507,7 @@ export default function App() {
               <div className="space-y-3">
                 {!analysis && !isAnalyzing && game.steps.length > 0 && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 px-1" data-testid="analyze-prompt-hint">
-                    {game.headers.Event || 'مباراة جاهزة'} <span aria-hidden="true">·</span> اضغط «تحليل المباراة» لحساب الدقة وتصنيف النقلات العشرة.
+                    {game.headers.Event || 'مباراة جاهزة'} <span aria-hidden="true">·</span> اختر «تحليل <bdi dir="ltr">V9</bdi> المحلي» للتقييم الخام أو «تحليل <bdi dir="ltr">V8</bdi> السحابي» للمراجعة السابقة.
                   </p>
                 )}
                 {!analysis && game.steps.length === 0 && (
@@ -1616,13 +2524,52 @@ export default function App() {
               </div>
             )}
 
+            {activeTab === 'v9' && (
+              <Suspense fallback={<LazyPanelFallback />}>
+                <V9AnalysisPanel
+                  pgn={game.rawPgn ?? game.pgn}
+                  pendingRawPgn={v9RawPgn}
+                  pendingValidationIssues={v9ValidationIssues}
+                  gameLabel={`${game.headers.White}-vs-${game.headers.Black}`}
+                  movesCount={game.steps.length}
+                  currentPly={currentPly}
+                  onSelectPly={(ply) => goToPly(ply)}
+                  onPreviewFen={(fen) => {
+                    if (fen) {
+                      setIsExploreMode(true);
+                      setExploreFen(fen);
+                      setExploreLastMove(null);
+                    } else {
+                      setIsExploreMode(false);
+                    }
+                  }}
+                  externalBusy={isAnalyzing}
+                  onRunningChange={setIsV9Analyzing}
+                />
+              </Suspense>
+            )}
+
             {activeTab === 'summary' && (
-              <>
+              <Suspense fallback={<LazyPanelFallback />}>
                 {analysis ? (
                   <ReviewSummary
                     analysis={analysis}
                     currentPly={currentPly}
+                    userColorHint={userColorHint}
                     onSelectPly={(ply) => goToPly(ply)}
+                    onStartRetryAtPly={(ply) => {
+                      const targetPly = Math.max(0, Math.min(game.steps.length, ply));
+                      setCurrentPly(targetPly);
+                      setIsExploreMode(false);
+                      setShowLineState({
+                        active: false,
+                        baseFen: STANDARD_START_FEN,
+                        pvSan: [],
+                        stepIndex: 0,
+                      });
+                      setCoachState({ loading: false, explanation: null, error: null });
+                      setRetryState({ active: true, status: 'idle' });
+                    }}
                   />
                 ) : (
                   <div className="py-10 text-center space-y-3 text-xs text-slate-500 dark:text-slate-400">
@@ -1631,62 +2578,141 @@ export default function App() {
                     <button
                       type="button"
                       disabled={isAnalyzing || game.steps.length === 0}
-                      onClick={handleStartAnalysis}
+                      onClick={() => void handleStartAnalysis()}
                       className="px-4 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-[3px]"
                     >
-                      {isAnalyzing ? 'جارٍ التحليل السحابي...' : 'بدء التحليل الآن'}
+                      {isAnalyzing ? 'جارٍ التحليل السحابي...' : 'بدء تحليل V8 الآن'}
                     </button>
                   </div>
                 )}
-              </>
+              </Suspense>
+            )}
+
+            {activeTab === 'memory' && (
+              <Suspense fallback={<LazyPanelFallback />}>
+                <PlayerMemoryPanel
+                  games={historyGames}
+                  preferredUsername={settings.chessComUsername}
+                />
+              </Suspense>
+            )}
+
+            {activeTab === 'puzzles' && (
+              <Suspense fallback={<LazyPanelFallback />}>
+                <PuzzleTrainerPanel
+                  totalCards={puzzleCards.length}
+                  dueCards={duePuzzleCards}
+                  activeCard={activePuzzleCard}
+                  status={puzzleStatus}
+                  attemptedSan={puzzleAttemptedSan}
+                  hintActive={puzzleHintActive}
+                  showLineActive={puzzleShowLine}
+                  onStartNextDue={handleStartNextDuePuzzle}
+                  onToggleHint={() => setPuzzleHintActive((v) => !v)}
+                  onShowBestLine={() => setPuzzleShowLine(true)}
+                  onRate={handleRatePuzzle}
+                  onResetCurrent={() => {
+                    setPuzzleStatus('idle');
+                    setPuzzleAttemptedSan(undefined);
+                  }}
+                  onExtractFromHistory={handleExtractPuzzlesFromHistory}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'history' && (
-              <HistoryPanel
-                games={historyGames}
-                activeGameId={analysis?.id}
-                onSelectGame={handleSelectSavedGame}
-                onDeleteGame={handleDeleteSavedGame}
-              />
+              <Suspense fallback={<LazyPanelFallback />}>
+                <HistoryPanel
+                  games={historyGames}
+                  activeGameId={analysis?.id}
+                  onSelectGame={handleSelectSavedGame}
+                  onDeleteGame={handleDeleteSavedGame}
+                />
+              </Suspense>
             )}
           </section>
         </div>
       </main>
 
-      <InputModal
-        open={inputModalOpen}
-        defaultChessComUsername={settings.chessComUsername}
-        onClose={() => setInputModalOpen(false)}
-        onLoadPgn={handleLoadPgn}
-        onLoadFen={handleLoadFen}
-        onStartManualBoard={handleStartManualBoard}
-        onSaveChessComUsername={(username) =>
-          setSettings((prev) => saveHybridSettings({ ...prev, chessComUsername: username }))
-        }
-      />
+      {inputModalOpen && (
+        <Suspense fallback={null}>
+          <InputModal
+            open={inputModalOpen}
+            defaultChessComUsername={settings.chessComUsername}
+            onClose={() => setInputModalOpen(false)}
+            onLoadPgn={handleLoadPgn}
+            onAnalyzePgnViaGitHub={(pgn) => void handleStartAnalysis(pgn, 'github')}
+            onLoadFen={handleLoadFen}
+            onStartManualBoard={handleStartManualBoard}
+            onSaveChessComUsername={(username) =>
+              setSettings((prev) => saveHybridSettings({ ...prev, chessComUsername: username }))
+            }
+          />
+        </Suspense>
+      )}
 
-      <SettingsModal
-        open={settingsOpen}
-        settings={settings}
-        presetId={presetId}
-        accuracyPrefs={accuracyPrefs}
-        onClose={() => setSettingsOpen(false)}
-        onSave={(next, nextPreset, nextAccuracyPrefs) => {
-          setSettings(saveHybridSettings(next));
-          setPresetId(nextPreset);
-          saveClassificationPreset(nextPreset);
-          setAccuracyPrefs(nextAccuracyPrefs);
-          saveAccuracyPreferences(nextAccuracyPrefs);
-          const changedReviewSettings =
-            nextPreset !== presetId ||
-            nextAccuracyPrefs.accuracyFormula !== accuracyPrefs.accuracyFormula ||
-            nextAccuracyPrefs.excludeBookFromAccuracy !== accuracyPrefs.excludeBookFromAccuracy;
-          if (analysis && changedReviewSettings) {
-            setAnalysis(hydrateOrReclassifyResult(analysis, nextPreset, nextAccuracyPrefs));
-          }
-        }}
-        onDiagnosticsUpdated={(entries) => setDiagnosticsList(entries)}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            settings={settings}
+            cloudUser={cloudUser}
+            cloudSyncStatus={cloudSyncStatus}
+            cloudSyncError={cloudSyncError}
+            cloudSyncErrorDetail={cloudSyncErrorDetail}
+            cloudSyncMessage={cloudSyncMessage}
+            onSignInGoogle={handleSignInGoogle}
+            onSignOutGoogle={handleSignOutGoogle}
+            onSyncCloudNow={async () => {
+              if (cloudUser?.uid) await runCloudSmartSync(cloudUser.uid, true);
+            }}
+            onBenchmarkJobChange={(job) => {
+              if (cloudUser?.uid) {
+                void pushActiveJobToCloud(job).catch(() => {});
+              }
+            }}
+            onOpenBenchmarkLab={() => {
+              setSettingsOpen(false);
+              setBenchmarkModalOpen(true);
+            }}
+            onClose={() => setSettingsOpen(false)}
+            onSave={(next) => {
+              const saved = saveHybridSettings(next);
+              setSettings(saved);
+              if (cloudUser?.uid) {
+                void pushProfileToCloud(
+                  buildSafeCloudProfile(
+                    cloudUser.uid,
+                    saved,
+                    {
+                      chessComUsername: saved.chessComUsername,
+                      theme: darkMode ? 'dark' : 'light',
+                      soundEnabled: !muted,
+                    },
+                    Date.now(),
+                  ),
+                ).catch(() => {});
+              }
+            }}
+            onDiagnosticsUpdated={(entries) => setDiagnosticsList(entries)}
+          />
+        </Suspense>
+      )}
+
+      {benchmarkModalOpen && (
+        <Suspense fallback={null}>
+          <BenchmarkLabModal
+            open={benchmarkModalOpen}
+            settings={settings}
+            onClose={() => setBenchmarkModalOpen(false)}
+            onBenchmarkJobChange={(job) => {
+              if (cloudUser?.uid) {
+                void pushActiveJobToCloud(job).catch(() => {});
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

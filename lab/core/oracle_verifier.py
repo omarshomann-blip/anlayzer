@@ -597,7 +597,19 @@ def compare_analyzer_with_oracle(
             continue
         om = oracle_by_ply[int(ply)]
         a_cls = str(mv.get("classification") or "")
-        o_cls = str(om.get("classification") or "")
+        o_cls_raw = om.get("classification")
+        o_eval_status = str(om.get("evaluationStatus") or "valid").strip().lower()
+        if o_eval_status != "valid" or not o_cls_raw:
+            if inconclusive_out is not None:
+                inconclusive_out.append({
+                    "gameId": game_id,
+                    "ply": int(ply),
+                    "san": mv.get("san") or om.get("san"),
+                    "status": o_eval_status if o_eval_status != "valid" else "missing_reference_eval",
+                    "reason": om.get("inconclusiveReason") or "missing_oracle_classification_or_eval",
+                })
+            continue
+        o_cls = str(o_cls_raw)
         san = str(om.get("san") or mv.get("san") or "").strip()
         best_san = str(om.get("bestSan") or "").strip()
         a_best_san = mv.get("bestMoveSan")
@@ -626,21 +638,27 @@ def compare_analyzer_with_oracle(
         o_depth_num = _to_float_or_none(o_depth)
         a_nodes_num = _to_float_or_none(_first_present(mv, "nodes", "pass2Nodes", "pass1Nodes"))
         o_nodes_num = _to_float_or_none(_first_present(om, "nodes", "nodeBudget"))
-        if (a_depth_num is not None and o_depth_num is not None and int(o_depth_num) < int(a_depth_num)) or (
-            a_nodes_num is not None and o_nodes_num is not None and float(o_nodes_num) < float(a_nodes_num)
-        ):
+        oracle_depth_low = a_depth_num is not None and o_depth_num is not None and int(o_depth_num) < int(a_depth_num)
+        oracle_nodes_low = a_nodes_num is not None and o_nodes_num is not None and float(o_nodes_num) < float(a_nodes_num)
+        if oracle_depth_low or oracle_nodes_low:
             if inconclusive_out is not None:
                 inconclusive_out.append({
                     "gameId": game_id,
                     "ply": int(ply),
                     "san": san or om.get("san"),
                     "status": "inconclusive_depth",
+                    "comparabilityReason": "inconclusive_oracle_depth",
                     "analyzerDepth": a_depth_num,
                     "oracleDepth": o_depth_num,
                     "analyzerNodes": a_nodes_num,
                     "oracleNodes": o_nodes_num,
                 })
             continue
+
+        pos_group_key = f"{game_id}:ply{int(ply)}"
+        comparability_status = "valid"
+        if (a_depth_num is not None and o_depth_num is not None and int(a_depth_num) < int(o_depth_num)):
+            comparability_status = "analyzer_shallower_than_oracle"
 
         if _is_severity_gap(a_cls, o_cls) and not om.get("horizonProtected"):
             sev = "significant"
@@ -680,6 +698,8 @@ def compare_analyzer_with_oracle(
             evidence: Dict[str, Any] = {
                 "gameId": game_id,
                 **meta_fields,
+                "positionGroupKey": pos_group_key,
+                "comparabilityStatus": comparability_status,
                 "ply": int(ply),
                 "fen": om.get("fenBefore"),
                 "san": san or om.get("san"),
@@ -719,6 +739,7 @@ def compare_analyzer_with_oracle(
             canonical_rule = str(_first_present(mv, "ruleCode", "classificationRuleCode") or divergence_type)
             defects.append({
                 "fingerprint": fp,
+                "positionGroupKey": pos_group_key,
                 "severity": sev,
                 "category": "classification_mismatch",
                 "rootFamily": root_family,
@@ -732,6 +753,7 @@ def compare_analyzer_with_oracle(
         if om.get("mateEvent") == "allowed_mate" and mv.get("mateEvent") is None and a_cls not in ("blunder", "miss"):
             defects.append({
                 "fingerprint": "oracle_missed_allowed_mate",
+                "positionGroupKey": pos_group_key,
                 "severity": "significant",
                 "category": "tactical_mate_error",
                 "rootFamily": "missed_forced_mate",
@@ -740,6 +762,8 @@ def compare_analyzer_with_oracle(
                 "evidence": {
                     "gameId": game_id,
                     **meta_fields,
+                    "positionGroupKey": pos_group_key,
+                    "comparabilityStatus": comparability_status,
                     "ply": int(ply),
                     "fen": om.get("fenBefore"),
                     "san": san or om.get("san"),
@@ -1135,7 +1159,7 @@ def verify_game_with_oracle(
             before_lines = sweep_infos[ply_idx]
             best_line = before_lines[0] if before_lines else None
             best_uci = best_line["pv"][0].uci() if (best_line and best_line.get("pv")) else None
-            best_san = board.san(best_line["pv"][0]) if (best_line and best_line.get("pv")) else san
+            best_san = board.san(best_line["pv"][0]) if (best_line and best_line.get("pv")) else None
             pv_san: List[str] = []
             if best_line and best_line.get("pv"):
                 tmp = board.copy(stack=False)
@@ -1144,11 +1168,33 @@ def verify_game_with_oracle(
                         pv_san.append(tmp.san(pvm))
                         tmp.push(pvm)
 
-            b_cp, b_mate = (
-                _score_to_cp_mate(best_line["score"], pov_white=mover_white)
-                if best_line and best_line.get("score")
-                else (0.0, None)
-            )
+            if not (best_line and best_line.get("score") and best_line.get("pv")):
+                board.push(mv)
+                oracle_moves.append({
+                    "ply": ply,
+                    "fenBefore": fen_b,
+                    "san": san,
+                    "playedUci": mv.uci(),
+                    "bestUci": None,
+                    "bestSan": None,
+                    "pvSan": [],
+                    "evalBeforeWhite": None,
+                    "evalAfterWhite": None,
+                    "cpBeforeCapped": None,
+                    "cpAfterCapped": None,
+                    "cpLossCapped": None,
+                    "winLoss": None,
+                    "mateEvent": None,
+                    "mateIn": None,
+                    "classification": None,
+                    "evaluationStatus": "inconclusive",
+                    "inconclusiveReason": "missing_reference_eval",
+                    "depth": 0,
+                    "horizonProtected": False,
+                })
+                continue
+
+            b_cp, b_mate = _score_to_cp_mate(best_line["score"], pov_white=mover_white)
             board.push(mv)
             is_rep = board.is_repetition(3)
             is_legal_draw_hold = bool(is_rep or can_claim_fifty or board.can_claim_fifty_moves())
@@ -1162,7 +1208,6 @@ def verify_game_with_oracle(
             is_best = best_uci == mv.uci()
             if board.is_checkmate():
                 a_cp, a_mate = None, 0
-                # Mover just delivered mate: win prob is 1.0 for mover
                 deltas = {
                     "winBefore": round(win_prob_from_score(b_cp, b_mate, win_scale), 4),
                     "winAfter": 1.0,
@@ -1179,11 +1224,31 @@ def verify_game_with_oracle(
                 )
             else:
                 after_top = after_lines[0] if after_lines else None
-                a_cp, a_mate = (
-                    _score_to_cp_mate(after_top["score"], pov_white=mover_white)
-                    if after_top and after_top.get("score")
-                    else (0.0, None)
-                )
+                if not (after_top and after_top.get("score")):
+                    oracle_moves.append({
+                        "ply": ply,
+                        "fenBefore": fen_b,
+                        "san": san,
+                        "playedUci": mv.uci(),
+                        "bestUci": best_uci,
+                        "bestSan": best_san,
+                        "pvSan": pv_san,
+                        "evalBeforeWhite": round(b_cp if mover_white else -b_cp, 1),
+                        "evalAfterWhite": None,
+                        "cpBeforeCapped": round(cap_cp(b_cp, mate_cap), 1),
+                        "cpAfterCapped": None,
+                        "cpLossCapped": None,
+                        "winLoss": None,
+                        "mateEvent": None,
+                        "mateIn": None,
+                        "classification": None,
+                        "evaluationStatus": "inconclusive",
+                        "inconclusiveReason": "incomplete_search",
+                        "depth": int(best_line.get("depth") or sweep_depth),
+                        "horizonProtected": False,
+                    })
+                    continue
+                a_cp, a_mate = _score_to_cp_mate(after_top["score"], pov_white=mover_white)
                 deltas = compute_safe_delta(
                     b_cp, b_mate, a_cp, a_mate, mate_cap=mate_cap, scale=win_scale, is_best=is_best
                 )

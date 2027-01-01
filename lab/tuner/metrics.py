@@ -110,6 +110,19 @@ def brier_and_logloss(rows: Sequence[Dict[str, Any]], win_scale: float) -> Tuple
     return brier_sum / n, ll_sum / n
 
 
+def validate_win_loss_pct(val: Any, declared_unit: str = "percent_0_100") -> float:
+    """Validate explicit percentage unit (`0.0..100.0`) without guessing ratio vs percent."""
+    unit_low = str(declared_unit or "percent_0_100").strip().lower()
+    if unit_low not in ("percent_0_100", "percent", "%"):
+        raise ValueError(f"Unsupported winLoss unit: {declared_unit!r} (expected percent_0_100)")
+    if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(float(val)):
+        raise ValueError(f"Invalid winLossPct value: {val!r}")
+    wl = float(val)
+    if wl < 0.0 or wl > 100.0:
+        raise ValueError(f"winLossPct out of [0, 100] range: {wl}")
+    return wl
+
+
 def evaluate_params(rows: Sequence[Dict[str, Any]], params: Dict[str, Any]) -> Dict[str, float]:
     std = ((params.get("thresholds") or {}).get("standard")) or {}
     scale = float(params.get("winProbScale") or 0.00368208)
@@ -128,8 +141,9 @@ def evaluate_params(rows: Sequence[Dict[str, Any]], params: Dict[str, Any]) -> D
             raw_wl = r.get("winLoss")
         if raw_wl is None:
             continue
+        wl_pct = validate_win_loss_pct(raw_wl, str(r.get("winLossUnit") or "percent_0_100"))
         t_idx = CLASS_TO_IDX[label]
-        p_cls = classify_with_params(float(raw_wl), float(r.get("cpLoss") or 0.0), std)
+        p_cls = classify_with_params(wl_pct, float(r.get("cpLoss") or 0.0), std)
         p_idx = CLASS_TO_IDX[p_cls]
         w = weights.get(str(r.get("band") or "unknown"), 1.0)
         # Heavy quadratic penalty for severe inversions (e.g., blunder vs best)

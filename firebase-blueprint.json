@@ -1,0 +1,82 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User chess handles and preferences (strictly excludes GitHub PAT/tokens).",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chessComUsername": { "type": "string", "maxLength": 80 },
+        "lichessUsername": { "type": "string", "maxLength": 80 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "soundEnabled": { "type": "boolean" },
+        "githubOwner": { "type": "string", "maxLength": 100 },
+        "githubRepo": { "type": "string", "maxLength": 100 },
+        "githubBranch": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["ownerUid", "updatedAt"]
+    },
+    "SavedGame": {
+      "title": "SavedGame",
+      "description": "Analyzed chess game record (excludes Benchmark Lab games; compacts rawEngineProof if > 850KB).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "compacted": { "type": "boolean" },
+        "payload": { "type": "object" }
+      },
+      "required": ["id", "ownerUid", "createdAt", "updatedAt", "payload"]
+    },
+    "PuzzleCard": {
+      "title": "PuzzleCard",
+      "description": "FSRS-lite spaced repetition chess puzzle card.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "number" },
+        "payload": { "type": "object" }
+      },
+      "required": ["id", "ownerUid", "updatedAt", "payload"]
+    },
+    "ActiveJob": {
+      "title": "ActiveJob",
+      "description": "Persistent GitHub Actions background job metadata across sessions/devices.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["review", "benchmark"] },
+        "workflowFile": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["queued", "in_progress", "pending", "completed", "failed", "cancelled"] },
+        "startedAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "payload": { "type": "object" }
+      },
+      "required": ["jobId", "ownerUid", "kind", "status", "startedAt", "updatedAt", "payload"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user chess handles and non-secret preferences."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGame" },
+      "description": "Private saved analyzed chess games (no Benchmark Lab records)."
+    },
+    "/users/{userId}/puzzles/{puzzleId}": {
+      "schema": { "$ref": "#/entities/PuzzleCard" },
+      "description": "Private FSRS-lite puzzle trainer cards."
+    },
+    "/users/{userId}/activeJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ActiveJob" },
+      "description": "Private active/recent GitHub Actions background job state."
+    }
+  }
+}

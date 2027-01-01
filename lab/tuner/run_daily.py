@@ -156,26 +156,67 @@ def _run_daily_inner(dry_run: bool = False, corpus_override: Optional[Path] = No
         return 0
 
     corpus_path = corpus_override or (REPO_ROOT / "lab" / "tuner" / "corpus.jsonl")
+    from .v9_dataset import (
+        LEGACY_CORPUS_STATUS,
+        classify_legacy_corpus_file,
+        is_forbidden_path,
+        validate_v9_dataset,
+    )
+
+    path_blocked, path_reason = is_forbidden_path(corpus_path)
+    if path_blocked:
+        report = {
+            "mode": "dry_run" if dry_run else "live",
+            "accepted": False,
+            "reason": f"forbidden_corpus_path:{path_reason}",
+            "corpusPath": str(corpus_path),
+            "prBlocked": True,
+        }
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if dry_run else 1
+
     corpus_exists = corpus_path.is_file()
     rows, unstable_count = load_corpus_jsonl(corpus_path, exclude_unstable=True)
+    v9_validation = validate_v9_dataset(rows, min_valid_rows=MIN_LABELED_ROWS) if rows else {
+        "accepted": False,
+        "leakageDetected": False,
+        "totalRecords": 0,
+        "validRecords": 0,
+        "rejectedRecords": 0,
+        "errorCounts": {"corpus_empty_or_missing": 1},
+    }
+    if not v9_validation.get("accepted"):
+        legacy_info = classify_legacy_corpus_file(corpus_path) if corpus_exists else {"status": LEGACY_CORPUS_STATUS, "exists": False}
+        report = {
+            "mode": "dry_run" if dry_run else "live",
+            "accepted": False,
+            "reason": "v9_corpus_validation_failed",
+            "legacyStatus": legacy_info.get("status", LEGACY_CORPUS_STATUS),
+            "corpusPath": str(corpus_path),
+            "stableRows": len(rows),
+            "unstableExcluded": unstable_count,
+            "v9Validation": v9_validation,
+            "prBlocked": True,
+            "metricsBefore": None,
+            "metricsAfter": None,
+        }
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if not dry_run:
+            _send_telegram_text(
+                "ℹ️ المُحسِّن (auto-tuner.yml): تم إيقاف التشغيل وحظر فتح PR.\n"
+                f"السبب: فشل التحقق من مجموعة البيانات وفق معيار ChessLab V9 "
+                f"(valid={v9_validation.get('validRecords', 0)}, rejected={v9_validation.get('rejectedRecords', 0)}, "
+                f"leakage={v9_validation.get('leakageDetected', False)})."
+            )
+        return 0 if dry_run else 1
+
     train_rows, holdout_rows = stratified_train_holdout_split(rows, holdout_ratio=0.30) if rows else ([], [])
     labeled_rows: List[Dict[str, Any]] = [r for r in rows if _is_labeled_row(r)]
     labeled_train, labeled_holdout = stratified_train_holdout_split(labeled_rows, holdout_ratio=0.30) if labeled_rows else ([], [])
     band_counts = dict(sorted(Counter(str(r.get("band") or "unknown") for r in rows).items()))
 
     if len(labeled_rows) < MIN_LABELED_ROWS:
-        if not corpus_exists:
-            reason = "corpus_missing"
-            reason_ar = "ملف lab/tuner/corpus.jsonl غير موجود"
-        elif len(rows) == 0:
-            reason = "corpus_empty"
-            reason_ar = "ملف lab/tuner/corpus.jsonl فارغ بعد استبعاد غير المستقر"
-        else:
-            reason = "insufficient_stockfish_labeled_rows"
-            reason_ar = (
-                f"عدد الصفوف المقيّمة بواسطة Stockfish غير كافٍ "
-                f"({len(labeled_rows)} < {MIN_LABELED_ROWS} من أصل {len(rows)} موقفاً مستقراً)"
-            )
+        reason = "insufficient_stockfish_labeled_rows"
         report = {
             "mode": "dry_run" if dry_run else "live",
             "accepted": False,
@@ -187,16 +228,12 @@ def _run_daily_inner(dry_run: bool = False, corpus_override: Optional[Path] = No
             "trainCount": len(train_rows),
             "holdoutCount": len(holdout_rows),
             "bands": band_counts,
+            "prBlocked": True,
             "metricsBefore": None,
             "metricsAfter": None,
         }
         print(json.dumps(report, ensure_ascii=False, indent=2))
-        if not dry_run:
-            _send_telegram_text(
-                f"ℹ️ المُحسِّن اليومي (auto-tuner.yml): لم يُفتح PR.\n"
-                f"السبب: {reason_ar} (مستبعد غير مستقر: {unstable_count})."
-            )
-        return 0
+        return 0 if dry_run else 1
 
     result = run_coordinate_search(labeled_train, labeled_holdout, base_params, rounds=3, max_step_fraction=0.10)
     summary = {

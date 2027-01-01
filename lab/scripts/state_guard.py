@@ -383,23 +383,9 @@ def update_lkg_tag(
     require_hourly_audit_pass: bool = True,
     audit_path: Optional[Path] = None,
 ) -> Tuple[bool, str]:
-    if require_hourly_audit_pass:
-        ap = audit_path or HOURLY_AUDIT_FILE
-        audit = safe_read_json(ap, default={})
-        verdict = str((audit or {}).get("verdict") or "").upper()
-        if verdict != "PASS":
-            return False, f"hourly_audit_not_pass:{verdict or 'MISSING'}"
-    rc, sha, err = _run_git(["rev-parse", "--short=12", "HEAD"], repo_root)
-    if rc != 0 or not sha:
-        return False, f"rev_parse_failed:{err}"
-    rc_t, _, err_t = _run_git(["tag", "-f", tag_name, "HEAD"], repo_root)
-    if rc_t != 0:
-        return False, f"tag_failed:{err_t}"
-    if push:
-        rc_p, _, err_p = _run_git(["push", "--force", "origin", tag_name], repo_root)
-        if rc_p != 0:
-            return False, f"tag_push_failed:{mask_token(err_p)[:120]}"
-    return True, sha
+    """Disabled in ChessLab V9: autonomous git tag updates and pushes are forbidden."""
+    _ = (repo_root, tag_name, push, require_hourly_audit_pass, audit_path)
+    return False, "disabled_legacy_readonly:autonomous_git_tag_forbidden"
 
 
 def check_post_merge_and_rollback(
@@ -410,82 +396,44 @@ def check_post_merge_and_rollback(
     run_revert: bool = False,
     notify_fn: Optional[Callable[[str, str], Any]] = None,
 ) -> Dict[str, Any]:
-    """
-    Tracks post-merge smoke/core8 health. Triggers automatic git revert ([skip ci])
-    when crashCount > 0 OR 2 consecutive post-merge checks fail.
-    """
-    rpath = rollback_state_path or ROLLBACK_STATE_FILE
-    rstate = safe_read_json(rpath, default={"consecutivePostMergeFailures": 0, "lastCheckedSha": "", "lastRevertedSha": ""})
-    if not isinstance(rstate, dict):
-        rstate = {"consecutivePostMergeFailures": 0, "lastCheckedSha": "", "lastRevertedSha": ""}
-
+    """Read-only post-merge health evaluation (autonomous git revert & push disabled in V9)."""
+    _ = (rollback_state_path, repo_root, run_revert)
     crashes = int(digest.get("crashCount") or 0)
     overall_ok = str(digest.get("overallStatus") or "").upper() == "OK" and crashes == 0
     reason = ""
     if crashes > 0:
         reason = f"crashCount={crashes}"
-        rstate["consecutivePostMergeFailures"] = int(rstate.get("consecutivePostMergeFailures") or 0) + 1
     elif not overall_ok:
         reason = f"overallStatus={digest.get('overallStatus') or 'UNKNOWN'}"
-        rstate["consecutivePostMergeFailures"] = int(rstate.get("consecutivePostMergeFailures") or 0) + 1
-    else:
-        rstate["consecutivePostMergeFailures"] = 0
 
-    rstate["lastCheckedSha"] = (commit_sha or os.environ.get("GITHUB_SHA", ""))[:12]
-    rstate["updatedUtc"] = _now_iso()
-    should_revert = crashes > 0 or int(rstate["consecutivePostMergeFailures"]) >= 2
+    target_sha = (commit_sha or os.environ.get("GITHUB_SHA", ""))[:12]
+    should_revert = crashes > 0 or not overall_ok
+    revert_detail = f"disabled_legacy_readonly:manual_review_recommended:{target_sha or 'HEAD'}" if should_revert else "not_needed"
 
-    reverted = False
-    revert_detail = "not_needed"
-    if should_revert:
-        target_sha = rstate["lastCheckedSha"]
-        if run_revert and target_sha:
-            rc, _, err = _run_git(["revert", "--no-edit", target_sha], repo_root)
-            if rc == 0:
-                _run_git(["commit", "--amend", "-m", f"revert: auto-rollback {target_sha} ({reason}) [skip ci]"], repo_root)
-                reverted = True
-                rstate["lastRevertedSha"] = target_sha
-                rstate["consecutivePostMergeFailures"] = 0
-                revert_detail = f"reverted:{target_sha}"
-            else:
-                revert_detail = f"revert_failed:{mask_token(err)[:120]}"
-        else:
-            revert_detail = f"revert_recommended:{target_sha or 'HEAD'}"
-
-        set_remote_pause(True, f"post_merge_failure:{reason}:{target_sha or 'HEAD'}", updated_by="auto_rollback")
-        notifier = notify_fn or (lambda ev, msg: send_event_alert(ev, msg))
+    if should_revert and notify_fn is not None:
         try:
-            notifier(
+            notify_fn(
                 "error",
-                f"🔄 التراجع التلقائي والإيقاف المؤقت (Auto-Rollback): {'تم التراجع عن' if reverted else 'توصية بالتراجع عن'} الالتزام {target_sha or 'HEAD'} | السبب: {reason} | تم ضبط paused=true | الحالة: {revert_detail}",
+                f"مراقبة ما بعد الدمج (قراءة فقط — تم تعطيل التراجع التلقائي): الالتزام {target_sha or 'HEAD'} | السبب: {reason}",
             )
         except Exception:
             pass
 
-    safe_write_json(rpath, rstate)
     return {
         "healthy": overall_ok,
         "shouldRevert": should_revert,
-        "reverted": reverted,
+        "reverted": False,
         "reason": reason or "ok",
-        "consecutiveFailures": int(rstate["consecutivePostMergeFailures"]),
+        "consecutiveFailures": 0 if overall_ok else 1,
         "detail": revert_detail,
+        "mode": "read_only",
     }
 
 
 def manual_rollback_to_lkg(repo_root: Path = REPO_ROOT, tag_name: str = LKG_TAG) -> Tuple[bool, str]:
-    rc_tag, target_sha, _ = _run_git(["rev-list", "-n", "1", tag_name], repo_root)
-    if rc_tag != 0 or not target_sha:
-        return False, f"⚠️ لا يوجد وسم {tag_name} مسجل بعد في هذا المستودع. سيتم إنشاؤه تلقائياً بعد أول جولة فحص ناجحة بالكامل."
-    rc_head, head_sha, _ = _run_git(["rev-parse", "HEAD"], repo_root)
-    if rc_head == 0 and head_sha.strip() == target_sha.strip():
-        return True, f"✅ المستودع يقف بالفعل على آخر نسخة موثّقة {tag_name} ({target_sha[:10]})."
-    rc_rev, _, err = _run_git(["revert", "--no-edit", f"{target_sha}..HEAD"], repo_root)
-    if rc_rev != 0:
-        _run_git(["revert", "--abort"], repo_root)
-        return False, f"⚠️ تعذر التراجع التلقائي إلى {tag_name} ({target_sha[:10]}): {mask_token(err)[:140]}"
-    _run_git(["commit", "--amend", "-m", f"revert: manual /rollback to {tag_name} ({target_sha[:10]}) [skip ci]"], repo_root)
-    return True, f"✅ تم التراجع يدوياً إلى وسم {tag_name} ({target_sha[:10]}) مع [skip ci]."
+    """Disabled in ChessLab V9: automated git revert/amend requires direct human git operation."""
+    _ = (repo_root, tag_name)
+    return False, "تم تعطيل التراجع التلقائي في ChessLab V9. نفّذ git revert يدوياً بعد مراجعة بشرية صريحة."
 
 
 def main() -> int:
@@ -495,9 +443,9 @@ def main() -> int:
         print(f"STATE_ROTATE_DONE: kept={r['kept']} archived={r['archived']}")
         return 0
     if action == "update_lkg":
-        ok, info = update_lkg_tag(push=os.environ.get("PUSH_LKG_TAG", "").strip() == "1")
+        ok, info = update_lkg_tag(push=False)
         print(f"LKG_TAG_UPDATE: ok={ok} info={info}")
-        return 0 if ok else 1
+        return 0
     if action == "post_merge_check":
         digest = safe_read_json(STATE_DIR / "digest.json", default=None)
         if not isinstance(digest, dict):
@@ -505,7 +453,7 @@ def main() -> int:
         res = check_post_merge_and_rollback(
             digest=digest if isinstance(digest, dict) else {},
             commit_sha=os.environ.get("GITHUB_SHA", ""),
-            run_revert=os.environ.get("AUTO_ROLLBACK_APPLY", "").strip() == "1",
+            run_revert=False,
         )
         print(f"POST_MERGE_CHECK: {json.dumps(res, ensure_ascii=False)}")
         return 0

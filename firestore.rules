@@ -1,0 +1,144 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'chessComUsername',
+          'lichessUsername',
+          'theme',
+          'soundEnabled',
+          'githubOwner',
+          'githubRepo',
+          'githubBranch',
+          'updatedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.updatedAt is number
+        && (!('chessComUsername' in data) || (data.chessComUsername is string && data.chessComUsername.size() <= 80))
+        && (!('lichessUsername' in data) || (data.lichessUsername is string && data.lichessUsername.size() <= 80))
+        && (!('theme' in data) || data.theme in ['light', 'dark'])
+        && (!('soundEnabled' in data) || data.soundEnabled is bool)
+        && (!('githubOwner' in data) || (data.githubOwner is string && data.githubOwner.size() <= 100))
+        && (!('githubRepo' in data) || (data.githubRepo is string && data.githubRepo.size() <= 100))
+        && (!('githubBranch' in data) || (data.githubBranch is string && data.githubBranch.size() <= 100))
+        && !('githubToken' in data);
+    }
+
+    function isValidGame(data, userId, gameId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'createdAt', 'updatedAt', 'payload'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'createdAt', 'updatedAt', 'compacted', 'payload'])
+        && data.id is string
+        && data.id == gameId
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.createdAt is number
+        && data.updatedAt is number
+        && (!('compacted' in data) || data.compacted is bool)
+        && data.payload is map;
+    }
+
+    function isValidPuzzle(data, userId, puzzleId) {
+      return data.keys().hasAll(['id', 'ownerUid', 'updatedAt', 'payload'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'gameId', 'updatedAt', 'payload'])
+        && data.id is string
+        && data.id == puzzleId
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.updatedAt is number
+        && (!('gameId' in data) || (data.gameId is string && data.gameId.size() <= 128))
+        && data.payload is map;
+    }
+
+    function isValidActiveJob(data, userId, jobId) {
+      return data.keys().hasAll(['jobId', 'ownerUid', 'kind', 'status', 'startedAt', 'updatedAt', 'payload'])
+        && data.keys().hasOnly(['jobId', 'ownerUid', 'kind', 'workflowFile', 'status', 'startedAt', 'updatedAt', 'payload'])
+        && data.jobId is string
+        && data.jobId == jobId
+        && data.ownerUid is string
+        && data.ownerUid == userId
+        && data.kind in ['review', 'benchmark']
+        && data.status in ['queued', 'in_progress', 'pending', 'completed', 'failed', 'cancelled']
+        && data.startedAt is number
+        && data.updatedAt is number
+        && (!('workflowFile' in data) || (data.workflowFile is string && data.workflowFile.size() <= 128))
+        && data.payload is map;
+    }
+
+    // Strict per-user private subcollections (no cross-user reads or GitHub PAT storage)
+    match /users/{userId}/profile/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(profileId) && isValidProfile(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidId(profileId)
+        && isValidProfile(incoming(), userId)
+        && incoming().ownerUid == existing().ownerUid;
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    match /users/{userId}/games/{gameId} {
+      allow get: if isOwner(userId) && isValidId(gameId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(gameId) && isValidGame(incoming(), userId, gameId);
+      allow update: if isOwner(userId)
+        && isValidId(gameId)
+        && isValidGame(incoming(), userId, gameId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id;
+      allow delete: if isOwner(userId) && isValidId(gameId);
+    }
+
+    match /users/{userId}/puzzles/{puzzleId} {
+      allow get: if isOwner(userId) && isValidId(puzzleId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(puzzleId) && isValidPuzzle(incoming(), userId, puzzleId);
+      allow update: if isOwner(userId)
+        && isValidId(puzzleId)
+        && isValidPuzzle(incoming(), userId, puzzleId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().id == existing().id;
+      allow delete: if isOwner(userId) && isValidId(puzzleId);
+    }
+
+    match /users/{userId}/activeJobs/{jobId} {
+      allow get: if isOwner(userId) && isValidId(jobId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(jobId) && isValidActiveJob(incoming(), userId, jobId);
+      allow update: if isOwner(userId)
+        && isValidId(jobId)
+        && isValidActiveJob(incoming(), userId, jobId)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().jobId == existing().jobId;
+      allow delete: if isOwner(userId) && isValidId(jobId);
+    }
+  }
+}

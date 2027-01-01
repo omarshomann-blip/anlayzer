@@ -1,0 +1,125 @@
+{
+  "contractVersion": "9.0.0",
+  "phase": "phase5",
+  "status": "IMPLEMENTATION_COMPLETE",
+  "generatedAtUtc": "2026-12-31T23:58:35Z",
+  "protectedPhase1To4Check": {
+    "totalFiles": 57,
+    "missing": 0,
+    "changed": 0,
+    "allIntact": true
+  },
+  "calibrationStatus": {
+    "status": "CALIBRATION_BLOCKED",
+    "blockReason": "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET",
+    "accuracyStatus": "PENDING_SPEC_AND_VALIDATION",
+    "classification": null,
+    "activeProfile": null
+  },
+  "engineAvailability": {
+    "wasmAvailable": true,
+    "defaultWasmFlavor": "lite-single",
+    "nativeAvailable": false
+  },
+  "verification": {
+    "phase5IntegrationTests": {
+      "command": "npx --yes tsx --test tests/phase5_v9_integration.test.ts",
+      "passed": 6,
+      "failed": 0
+    },
+    "typecheck": {
+      "command": "npm run lint",
+      "exitCode": 0
+    },
+    "productionBuild": {
+      "command": "npm run build",
+      "exitCode": 0,
+      "wallTimeSec": 2.47
+    },
+    "nodeLeaksInDist": [],
+    "playwrightDesktop1440x900": {
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "operaGameAnalyzedPlies": "33/33",
+      "reportStatus": "complete"
+    },
+    "playwrightMobile390x844": {
+      "consoleErrors": 0,
+      "consoleWarnings": 0,
+      "horizontalOverflow": false
+    }
+  },
+  "performanceComparison": {
+    "beforeEntryJsRawBytes": 4747036,
+    "beforeEntryJsGzipBytes": 1252510,
+    "beforeJsChunkCount": 1,
+    "beforeBuildTimeSec": 3.23,
+    "afterEntryJsRawBytes": 1379169,
+    "afterEntryJsGzipBytes": 401905,
+    "afterJsChunkCount": 22,
+    "afterBuildTimeSec": 2.47,
+    "rawReductionPct": 70.9,
+    "gzipReductionPct": 67.9
+  },
+  "reviewZip": {
+    "path": "chesslab-v9-phase5-review.zip",
+    "sizeBytes": 2426663,
+    "sha256": "71259b6c0a74c10ed83949a6c757d791ab48f1de6a08f08533ebe57fa84072a8",
+    "includedFileCount": 275,
+    "includedRawBytes": 8725013,
+    "excludedEntryCount": 152,
+    "excludedRawBytesMeasured": 47848658
+  },
+  "phase5Files": [
+    {
+      "path": "server/v9AnalysisService.ts",
+      "sizeBytes": 28591,
+      "sha256": "37db6bc9eb772f7b41ebc0830223774c00b5f58cbb47164f78b97421361d457f"
+    },
+    {
+      "path": "server.ts",
+      "sizeBytes": 18724,
+      "sha256": "fca86c94d400ad65b62734e37df0dc3c60dd4e47067942b6c13a9b693b38f962"
+    },
+    {
+      "path": "src/v9/v9Client.ts",
+      "sizeBytes": 12051,
+      "sha256": "6d509f6776d2cb8a26f2ea34c0afef888f884a91bcc8004dfaa91bae5cde3202"
+    },
+    {
+      "path": "src/v9/V9AnalysisPanel.tsx",
+      "sizeBytes": 22854,
+      "sha256": "0a36ed8bf9350c9fd54f85250d5c047e43cae35f5f1c5ba91cefcb0207672518"
+    },
+    {
+      "path": "src/App.tsx",
+      "sizeBytes": 108062,
+      "sha256": "20cf15f29541277c0e25becf02dc86001569e9768844261b1f6df300a110dff8"
+    },
+    {
+      "path": "src/components/SettingsModal.tsx",
+      "sizeBytes": 38364,
+      "sha256": "da7af869cdc2c48a4f56928e5394a91460d2d141053cc13cfc5a389635f4cd0c"
+    },
+    {
+      "path": "tests/phase5_v9_integration.test.ts",
+      "sizeBytes": 9917,
+      "sha256": "35c48cb3500bb164fe4f97b268d32c2400fff55e79cb3b68a097b5cffb82fc9b"
+    },
+    {
+      "path": "v9/reports/PHASE_5_INTEGRATION_REPORT.md",
+      "sizeBytes": 6989,
+      "sha256": "89892253e639a58d5552fcfde0103cd365c54ab7c5517d3f5b2b6c8eecd0eeb2"
+    },
+    {
+      "path": "v9/reports/PHASE_5_PERFORMANCE_REPORT.md",
+      "sizeBytes": 3612,
+      "sha256": "909fc9e56f82c69c31a5a16a2589485e90c95ce14a1cc6d901f9735585ede039"
+    },
+    {
+      "path": "v9/reports/PHASE_5_CLEANUP_REPORT.md",
+      "sizeBytes": 2698,
+      "sha256": "3b6943bcffb754cfd8b2987ec62c1ceb3dd63261e6bba0ef65d5c63f2b6c4352"
+    }
+  ]
+}

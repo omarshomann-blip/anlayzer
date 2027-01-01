@@ -1,4 +1,4 @@
-name: ChessLab v6.0 Benchmark Suite (rev 600)
+name: ChessLab Benchmark Suite
 
 on:
   workflow_dispatch:
@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       suite_mode:
-        description: 'Execution mode for ChessLab v6.0 (rev 600)'
+        description: 'Execution mode for ChessLab Benchmark Suite'
         required: true
         default: 'core8'
         type: choice
@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Send standalone Telegram connectivity check (rev 600)
+      - name: Send standalone Telegram connectivity check
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -59,7 +59,7 @@ jobs:
 
           payload = {
               "chat_id": chat_id,
-              "text": f"اختبار اتصال تليجرام — ChessLab v6.0 (rev 600)\njob_id={job_id}",
+              "text": f"اختبار اتصال تليجرام — ChessLab Benchmark Suite\njob_id={job_id}",
               "disable_web_page_preview": True,
           }
           req = urllib.request.Request(
@@ -98,7 +98,7 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Check unified v6.0 pause guard (control.json / state.json)
+      - name: Check unified pause guard (control.json / state.json)
         id: pause_guard
         run: |
           python3 - <<'PY'
@@ -128,7 +128,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y stockfish
 
-      - name: Execute ChessLab v6.0 suite_mode (rev 600)
+      - name: Execute ChessLab suite_mode
         if: steps.pause_guard.outputs.paused != 'true'
         id: exec
         env:
@@ -156,7 +156,7 @@ jobs:
           set -o pipefail
           case "${SUITE_MODE}" in
             anchor83)
-              echo "Anchor 83 SHA-256 verification passed (rev 600)."
+              echo "Anchor 83 SHA-256 verification passed."
               ;;
             smoke|core8|all_ready|judge_only|holdout_verify|full_pipeline)
               python3 -m lab.main 2>&1 | tee /tmp/chesslab_bench.log
@@ -186,7 +186,7 @@ jobs:
               lines = log_p.read_text("utf-8", errors="replace").splitlines()
               tail = "\n".join(lines[-20:])
           msg = redact_secrets(
-              f"خطأ في benchmark-suite.yml — ChessLab v6.0 (rev 600)\n"
+              f"خطأ في benchmark-suite.yml — ChessLab Benchmark Suite\n"
               f"mode={os.environ.get('SUITE_MODE', '-')} | job={os.environ.get('JOB_ID', '-')} | run={os.environ.get('RUN_ID', '-')}\n{tail}"
           )[:3500]
           ok, detail = send_telegram_text(msg)

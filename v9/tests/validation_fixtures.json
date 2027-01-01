@@ -1,0 +1,302 @@
+{
+  "contractVersion": "9.0.0",
+  "description": "Shared Stage A validation fixtures for ChessLab V9 (FEN & PGN valid, edge-legal, invalid, and multi-game cases).",
+  "fenCases": [
+    {
+      "id": "fen_valid_startpos",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_valid_ep_without_adjacent_capturing_pawn",
+      "note": "Legal per FEN standard: after 1.e4, e3 is set even though Black has no pawn on d4/f4.",
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_valid_ep_for_white_to_move",
+      "fen": "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 2",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_valid_high_halfmove_clock_100",
+      "note": "Halfmove clock >= 100 is completely legal FEN and flags fifty_move_rule.",
+      "fen": "8/8/4k3/8/8/4K3/8/8 w - - 100 80",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": "insufficient_material"
+    },
+    {
+      "id": "fen_valid_high_halfmove_clock_150_with_rooks",
+      "fen": "4k3/r7/8/8/8/8/R7/4K3 w - - 150 95",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": "seventyfive_move_rule"
+    },
+    {
+      "id": "fen_valid_multiple_promoted_queens",
+      "note": "Do not reject legal promoted material.",
+      "fen": "6k1/8/QQ6/8/8/8/8/6K1 w - - 0 50",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_valid_partial_castling_rights",
+      "fen": "r3k2r/8/8/8/8/8/8/R3K2R w Kq - 4 12",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_valid_checkmate_fools_mate",
+      "fen": "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
+      "expectedValid": true,
+      "expectedInCheck": true,
+      "expectedTerminalReason": "checkmate"
+    },
+    {
+      "id": "fen_valid_stalemate",
+      "fen": "7k/5Q2/6K1/8/8/8/8/8 b - - 0 60",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": "stalemate"
+    },
+    {
+      "id": "fen_valid_high_fullmove_few_pieces",
+      "fen": "4k3/8/8/8/8/8/4P3/4K3 b - - 0 120",
+      "expectedValid": true,
+      "expectedInCheck": false,
+      "expectedTerminalReason": null
+    },
+    {
+      "id": "fen_invalid_empty",
+      "fen": "   ",
+      "expectedValid": false,
+      "expectedErrorCode": "EMPTY_INPUT"
+    },
+    {
+      "id": "fen_invalid_field_count_5",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_WRONG_FIELD_COUNT"
+    },
+    {
+      "id": "fen_invalid_double_space",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR  w KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_WRONG_FIELD_COUNT"
+    },
+    {
+      "id": "fen_invalid_rank_count",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_RANK_COUNT"
+    },
+    {
+      "id": "fen_invalid_piece_char",
+      "fen": "rnbqkbnr/ppppXppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_PIECE_CHAR"
+    },
+    {
+      "id": "fen_invalid_consecutive_digits",
+      "fen": "rnbqkbnr/pppppppp/44/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_CONSECUTIVE_DIGITS"
+    },
+    {
+      "id": "fen_invalid_rank_width",
+      "fen": "rnbqkbnr/pppppppp/7/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_RANK_WIDTH"
+    },
+    {
+      "id": "fen_invalid_pawn_on_rank_8",
+      "fen": "P3k3/8/8/8/8/8/8/4K3 w - - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_PAWN_ON_EDGE_RANK"
+    },
+    {
+      "id": "fen_invalid_missing_black_king",
+      "fen": "8/8/8/8/8/8/8/4K3 w - - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_KING_COUNT"
+    },
+    {
+      "id": "fen_invalid_two_white_kings",
+      "fen": "4k3/8/8/8/8/8/4K3/4K3 w - - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_KING_COUNT"
+    },
+    {
+      "id": "fen_invalid_active_color",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR x KQkq - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_ACTIVE_COLOR"
+    },
+    {
+      "id": "fen_invalid_castling_char",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkx - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_CASTLING_SYNTAX"
+    },
+    {
+      "id": "fen_invalid_castling_duplicate",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KK - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_CASTLING_DUPLICATE"
+    },
+    {
+      "id": "fen_invalid_castling_missing_rook",
+      "fen": "4k3/8/8/8/8/8/8/4K3 w K - 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_CASTLING_INVALID_SQUARE"
+    },
+    {
+      "id": "fen_invalid_ep_rank_for_black",
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e6 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_EN_PASSANT_RANK"
+    },
+    {
+      "id": "fen_invalid_ep_no_pawn",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq e3 0 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_EN_PASSANT_SQUARE"
+    },
+    {
+      "id": "fen_invalid_negative_halfmove",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - -1 1",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_HALFMOVE_CLOCK"
+    },
+    {
+      "id": "fen_invalid_fullmove_zero",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 0",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_INVALID_FULLMOVE_NUMBER"
+    },
+    {
+      "id": "fen_invalid_opponent_already_in_check",
+      "note": "White king is in check while it is Black's turn — caught even though chess.js validateFen returns ok=true.",
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR b KQkq - 1 3",
+      "expectedValid": false,
+      "expectedErrorCode": "FEN_OPPONENT_IN_CHECK"
+    }
+  ],
+  "pgnCases": [
+    {
+      "id": "pgn_invalid_attached_annotation_no_silent_strip",
+      "pgn": "[Event \"Casual\"]\n[Result \"1-0\"]\n\n1. e4 {center control} e5 (1... c5 2. Nf3) 2. Bc4 Nc6 3. Qh5 Nf6?? $4 4. Qxf7# 1-0",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_INVALID_SAN",
+      "note": "'Nf6??' has punctuation '??' attached directly; strict SAN token check rejects unseparated annotations unless separated by NAG '$4'."
+    },
+    {
+      "id": "pgn_valid_scholars_mate_clean_nags",
+      "pgn": "[Event \"Casual\"]\n[Result \"1-0\"]\n\n1. e4 {center control} e5 (1... c5 2. Nf3) 2. Bc4 Nc6 3. Qh5 Nf6 $4 4. Qxf7# 1-0",
+      "expectedStatus": "valid",
+      "expectedGameCount": 1,
+      "expectedMoves": 7,
+      "expectedTerminalReason": "checkmate"
+    },
+    {
+      "id": "pgn_valid_castling_en_passant_promotion",
+      "pgn": "[Event \"EdgeMoves\"]\n[SetUp \"1\"]\n[FEN \"4k2r/P7/8/3pP3/8/8/8/R3K3 w Qk d6 0 1\"]\n\n1. exd6 O-O 2. a8=Q *",
+      "expectedStatus": "valid",
+      "expectedGameCount": 1,
+      "expectedMoves": 3,
+      "expectedPromotionAtPly": 3
+    },
+    {
+      "id": "pgn_valid_multi_game_two_games",
+      "pgn": "[Event \"G1\"]\n[Result \"1-0\"]\n\n1. f3 e5 2. g4 Qh4# 0-1\n\n[Event \"G2\"]\n[Result \"*\"]\n\n1. d4 d5 2. c4 e6 *",
+      "expectedStatus": "valid",
+      "expectedGameCount": 2,
+      "expectedValidGameCount": 2
+    },
+    {
+      "id": "pgn_partial_invalid_multi_game",
+      "pgn": "[Event \"Good\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 *\n\n[Event \"Bad\"]\n[Result \"*\"]\n\n1. e4 e5\n2. Ke2 Qh5\n3. Qxd8+ *",
+      "expectedStatus": "partial_invalid",
+      "expectedGameCount": 2,
+      "expectedValidGameCount": 1,
+      "expectedInvalidGameCount": 1,
+      "expectedErrorCode": "PGN_ILLEGAL_MOVE",
+      "expectedErrorGameIndex": 2,
+      "expectedErrorPly": 4
+    },
+    {
+      "id": "pgn_invalid_empty",
+      "pgn": "   \n\t  ",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "EMPTY_INPUT"
+    },
+    {
+      "id": "pgn_invalid_zero_castling_no_silent_fix",
+      "pgn": "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. 0-0 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_INVALID_SAN",
+      "expectedErrorPly": 9
+    },
+    {
+      "id": "pgn_invalid_lowercase_san_no_guessing",
+      "pgn": "1. e4 e5 2. nf3 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_INVALID_SAN",
+      "expectedErrorPly": 3
+    },
+    {
+      "id": "pgn_invalid_illegal_move",
+      "pgn": "1. e4 e5 2. Qh5 g6 3. Qxe5+ Be7 4. Qxh8 *",
+      "expectedStatus": "valid",
+      "expectedGameCount": 1,
+      "expectedMoves": 7
+    },
+    {
+      "id": "pgn_invalid_illegal_knight_jump",
+      "pgn": "1. e4 e5\n2. Nf6 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_ILLEGAL_MOVE",
+      "expectedErrorLine": 2,
+      "expectedErrorPly": 3
+    },
+    {
+      "id": "pgn_invalid_unclosed_comment",
+      "pgn": "1. e4 {missing brace",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_UNCLOSED_COMMENT"
+    },
+    {
+      "id": "pgn_invalid_unbalanced_variation",
+      "pgn": "1. e4 (1. d4 d5 1-0",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_UNBALANCED_VARIATION"
+    },
+    {
+      "id": "pgn_invalid_bad_fen_header",
+      "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/4K3 w K - 0 1\"]\n\n1. Ke2 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "FEN_CASTLING_INVALID_SQUARE"
+    },
+    {
+      "id": "pgn_invalid_setup_without_fen",
+      "pgn": "[SetUp \"1\"]\n\n1. e4 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_SETUP_MISSING_FEN"
+    },
+    {
+      "id": "pgn_invalid_move_number_mismatch",
+      "pgn": "1. e4 e5 5. Nf3 *",
+      "expectedStatus": "invalid_input",
+      "expectedErrorCode": "PGN_MOVE_NUMBER_MISMATCH"
+    }
+  ]
+}

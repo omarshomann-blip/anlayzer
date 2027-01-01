@@ -1,0 +1,96 @@
+{
+  "contractVersion": "9.0.0",
+  "versionRef": "v9/VERSION.json",
+  "units": {
+    "percentages": {
+      "rangeMin": 0.0,
+      "rangeMax": 100.0,
+      "description": "Every percentage field in ChessLab V9 uses 0..100 inclusive."
+    },
+    "expectedScore": {
+      "metricName": "expectedScorePctWhite",
+      "definition": "Expected game score for White (Win=1, Draw=0.5, Loss=0) expressed on a 0..100 scale: ((winWhite + 0.5 * draw) / 1000) * 100 when WDL permille values are available.",
+      "perspective": "white",
+      "moverLossMetricName": "expectedScoreLossPct",
+      "moverLossDefinition": "Non-negative expected score drop from the side-to-move perspective: max(0, moverExpectedScoreBeforePct - moverExpectedScoreAfterPct). Raw signed delta (after - before) is recorded separately as rawMoverExpectedScoreDeltaPct."
+    },
+    "centipawns": {
+      "scorePerspective": "white",
+      "lossMetricName": "cpLoss",
+      "lossType": "non_negative_integer_or_null",
+      "lossRule": "Defined strictly when both evalBefore.score.kind and evalAfter.score.kind equal 'cp'. Must be null on any mate or terminal transition."
+    },
+    "wdl": {
+      "scale": "permille",
+      "expectedSum": 1000,
+      "storagePerspective": "white",
+      "rawUciPerspective": "side_to_move",
+      "conversionRule": "If sideToMove=='w': {win:w, draw:d, loss:l}. If sideToMove=='b': {win:l, draw:d, loss:w}."
+    }
+  },
+  "wdlSupport": {
+    "uciOptionName": "UCI_ShowWDL",
+    "requireExplicitUciFlag": true,
+    "allowSynthesizedWdl": false,
+    "missingWdlBehavior": "set wdlWhite=null and expectedScoreSource='unavailable'; never invent WDL or substitute an undocumented sigmoid.",
+    "empiricalStatus": {
+      "wasm": {
+        "status": "verified_in_container",
+        "engineObserved": "Stockfish 19 WASM Multithreaded (stockfish@19.0.2)",
+        "optionAdvertised": "option name UCI_ShowWDL type check default false",
+        "evidenceSummary": "Verified via stdin/stdout UCI probe: startpos depth 6 returned 'score cp 30 wdl 59 935 6'; after e2e4 depth 6 returned 'score cp -32 wdl 5 933 62'; mate-in-1 FEN returned 'score mate 1 wdl 1000 0 0'."
+      },
+      "native": {
+        "status": "unverified_in_container",
+        "engineTarget": "Stockfish 19 native Linux binary",
+        "note": "No native stockfish binary or python-chess package is installed in this workspace container. Must be empirically verified on Linux CI before enabling native WDL enforcement."
+      }
+    }
+  },
+  "evaluationModel": {
+    "scoreKinds": [
+      "cp",
+      "mate",
+      "terminal"
+    ],
+    "mateScoreCapCp": null,
+    "mateToCpConversionAllowed": false,
+    "mateZeroAllowed": false,
+    "note": "Forced mate and terminal outcomes are represented as distinct discriminated score kinds; fake centipawn caps such as 10000cp are disallowed in the V9 contract."
+  },
+  "accuracy": {
+    "status": "PENDING_SPEC_AND_VALIDATION",
+    "formulaId": null,
+    "formulaExpression": null,
+    "parameters": null,
+    "legacyV8CarryoverAllowed": false,
+    "note": "No accuracyPct formula or legacy V8 parameter is adopted in Phase 1. While status != 'APPROVED', summary.whiteAccuracyPct and summary.blackAccuracyPct must remain null."
+  },
+  "classification": {
+    "status": "PENDING_CALIBRATION",
+    "thresholds": null,
+    "legacyV8CarryoverAllowed": false,
+    "note": "V9 classification thresholds are intentionally unset in Phase 1 and must come from an independently validated calibration run."
+  },
+  "engineDefaults": {
+    "intendedEngine": "Stockfish 19",
+    "threads": 1,
+    "hashMb": 64,
+    "multiPv": 1,
+    "enableUciShowWdl": true,
+    "searchLimit": {
+      "type": "depth",
+      "value": null,
+      "note": "Actual search depth/nodes/movetime must be recorded per analysis run."
+    },
+    "fingerprintSeparationPolicy": "engine.binaryFingerprint.sha256 identifies ONLY the engine binary/WASM artifact bytes; runtime settings (Hash MB, Threads, MultiPV, UCI_ShowWDL, Syzygy) are recorded separately under engine.runtimeSettings."
+  },
+  "calibrationPolicy": {
+    "holdoutIsolation": "external_locked_vault_only",
+    "embedHoldoutIdsInPublicConfig": false,
+    "embedHoldoutPathsInPublicConfig": false,
+    "requireStockfishEvaluated": true,
+    "requireIndependentReferenceEval": true,
+    "note": "No holdout records, game IDs, or secret holdout identifiers may ever be placed in this public configuration file."
+  }
+}

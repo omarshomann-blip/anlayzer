@@ -84,8 +84,94 @@ let cachedBookIndex: {
   lines: IndexedLine[];
 } | null = null;
 
-function fenKey4(fen: string): string {
+export function fenKey4(fen: string): string {
   return fen.trim().split(/\s+/).slice(0, 4).join(' ');
+}
+
+const OPENING_FAMILY_TRANSLATIONS: Array<[RegExp, string]> = [
+  [/^Ruy Lopez/i, 'روي لوبيز (الافتتاح الإسباني)'],
+  [/^Italian Game/i, 'الافتتاح الإيطالي'],
+  [/^Sicilian Defense/i, 'الدفاع الصقلي'],
+  [/^French Defense/i, 'الدفاع الفرنسي'],
+  [/^Caro-Kann Defense/i, 'دفاع كارو-كان'],
+  [/^Queen's Gambit Declined/i, 'جامبيت الوزير المرفوض'],
+  [/^Queen's Gambit Accepted/i, 'جامبيت الوزير المقبول'],
+  [/^Queen's Gambit/i, 'جامبيت الوزير'],
+  [/^London System/i, 'نظام لندن'],
+  [/^Jobava London/i, 'نظام جوبافا لندن'],
+  [/^King's Indian Defense/i, 'الدفاع الهندي الملكي'],
+  [/^Nimzo-Indian Defense/i, 'دفاع نيمزو-هندي'],
+  [/^Queen's Indian Defense/i, 'دفاع الوزير الهندي'],
+  [/^Gr[uü]nfeld Defense/i, 'دفاع غرونفيلد'],
+  [/^Slav Defense/i, 'الدفاع السلاف'],
+  [/^Semi-Slav Defense/i, 'دفاع شبه السلاف'],
+  [/^Scandinavian Defense/i, 'الدفاع الاسكندنافي'],
+  [/^Vienna Game/i, 'افتتاح فيينا'],
+  [/^Vienna Gambit/i, 'جامبيت فيينا'],
+  [/^Scotch Game/i, 'الافتتاح الاسكتلندي'],
+  [/^English Opening/i, 'الافتتاح الإنجليزي'],
+  [/^R[eé]ti Opening/i, 'افتتاح ريتي'],
+  [/^Petrov(?:'s)? Defense|Russian Game/i, 'دفاع بتروف (الروسي)'],
+  [/^Philidor Defense/i, 'دفاع فيليدور'],
+  [/^Pirc Defense/i, 'دفاع بيرك'],
+  [/^Modern Defense/i, 'الدفاع الحديث'],
+  [/^Alekhine(?:'s)? Defense/i, 'دفاع أليخين'],
+  [/^Benoni Defense/i, 'دفاع بينوني'],
+  [/^Dutch Defense/i, 'الدفاع الهولندي'],
+  [/^Catalan Opening/i, 'الافتتاح الكتالوني'],
+  [/^King's Gambit/i, 'جامبيت الملك'],
+  [/^Four Knights Game/i, 'افتتاح الفرسان الأربعة'],
+  [/^Three Knights Opening/i, 'افتتاح الفرسان الثلاثة'],
+  [/^Bishop's Opening/i, 'افتتاح الفيل'],
+  [/^Center Game/i, 'افتتاح الوسط'],
+  [/^Bird(?:'s)? Opening/i, 'افتتاح بيرد'],
+  [/^Zukertort Opening/i, 'افتتاح زوكرتورت'],
+  [/^Queen's Pawn Game/i, 'افتتاح بيدق الوزير'],
+  [/^King's Pawn Game/i, 'افتتاح بيدق الملك'],
+];
+
+export function translateOpeningNameAr(nameEn: string): string {
+  const clean = nameEn.trim();
+  if (!clean) return 'افتتاح غير مصنف';
+  const [familyPart, ...restParts] = clean.split(':');
+  for (const [pattern, arFamily] of OPENING_FAMILY_TRANSLATIONS) {
+    if (pattern.test(clean)) {
+      const rest = restParts.join(':').trim();
+      return rest ? `${arFamily}: ${rest}` : arFamily;
+    }
+    if (pattern.test(familyPart)) {
+      const rest = restParts.join(':').trim();
+      return rest ? `${arFamily}: ${rest}` : arFamily;
+    }
+  }
+  return clean;
+}
+
+/**
+ * Parses a single Lichess chess-openings TSV line (`eco\tname\tpgn`) into an OpeningBookLine.
+ */
+export function parseLichessOpeningsTsvLine(line: string): OpeningBookLine | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith('eco\t')) return null;
+  const parts = trimmed.split('\t');
+  if (parts.length < 3) return null;
+  const eco = parts[0].trim();
+  const nameEn = parts[1].trim();
+  const rawPgn = parts[2].trim();
+  if (!eco || !nameEn || !rawPgn) return null;
+
+  const moves = rawPgn
+    .replace(/\d+\.+\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!moves) return null;
+
+  return {
+    eco,
+    nameAr: translateOpeningNameAr(nameEn),
+    nameEn,
+    moves,
+  };
 }
 
 function getBookIndex() {
@@ -163,14 +249,99 @@ export interface BookTraceResult {
   exitPly: number;
   exitMoveSan: string | null;
   perPlyEntry: Array<OpeningBookLine | null>;
+  source: 'lichess-chess-openings' | 'local-fallback';
+  matchedPlies: number;
+  loadedEntriesCount?: number;
+}
+
+export interface BackendOpeningPayload {
+  eco?: unknown;
+  nameEn?: unknown;
+  nameAr?: unknown;
+  exitPly?: unknown;
+  exitMoveSan?: unknown;
+  source?: unknown;
+  matchedPlies?: unknown;
+  loadedEntriesCount?: unknown;
 }
 
 export function traceGameOpeningBook(
   fensAfter: string[],
   sanHistory: string[],
+  backendOpening?: BackendOpeningPayload | null,
+  backendPosBookFlags?: Array<boolean | undefined>,
 ): BookTraceResult {
   const bookFlags: boolean[] = new Array(fensAfter.length).fill(false);
   const perPlyEntry: Array<OpeningBookLine | null> = new Array(fensAfter.length).fill(null);
+
+  const hasBackendLichessOpening =
+    backendOpening &&
+    backendOpening.source === 'lichess-chess-openings' &&
+    typeof backendOpening.eco === 'string' &&
+    typeof backendOpening.nameEn === 'string' &&
+    backendOpening.nameEn.trim().length > 0;
+
+  if (hasBackendLichessOpening) {
+    const eco = String(backendOpening.eco).trim();
+    const nameEn = String(backendOpening.nameEn).trim();
+    const nameAr =
+      typeof backendOpening.nameAr === 'string' && backendOpening.nameAr.trim()
+        ? backendOpening.nameAr.trim()
+        : translateOpeningNameAr(nameEn);
+    const matchedPliesNum =
+      typeof backendOpening.matchedPlies === 'number' && Number.isFinite(backendOpening.matchedPlies)
+        ? Math.max(0, Math.min(fensAfter.length, Math.round(backendOpening.matchedPlies)))
+        : 0;
+
+    let countFromFlags = 0;
+    let inPrefix = true;
+    for (let i = 0; i < fensAfter.length; i++) {
+      const flag = backendPosBookFlags?.[i];
+      const isB =
+        typeof flag === 'boolean'
+          ? flag && inPrefix
+          : i < matchedPliesNum && inPrefix;
+      if (!isB) inPrefix = false;
+      bookFlags[i] = isB;
+      if (isB) {
+        countFromFlags++;
+        const localFallback = lookupOpeningByFen4(fensAfter[i]);
+        perPlyEntry[i] = localFallback
+          ? { ...localFallback, eco, nameEn, nameAr }
+          : { eco, nameEn, nameAr, moves: sanHistory.slice(0, i + 1).join(' ') };
+      }
+    }
+
+    const effectiveMatched = countFromFlags > 0 ? countFromFlags : matchedPliesNum;
+    const rawExitPly =
+      typeof backendOpening.exitPly === 'number' && Number.isFinite(backendOpening.exitPly)
+        ? backendOpening.exitPly
+        : effectiveMatched < fensAfter.length
+          ? effectiveMatched + 1
+          : 0;
+    const exitMoveSan =
+      typeof backendOpening.exitMoveSan === 'string' && backendOpening.exitMoveSan.trim()
+        ? backendOpening.exitMoveSan.trim()
+        : rawExitPly > 0
+          ? sanHistory[rawExitPly - 1] ?? null
+          : null;
+
+    return {
+      eco,
+      nameAr,
+      nameEn,
+      bookFlags,
+      exitPly: rawExitPly,
+      exitMoveSan,
+      perPlyEntry,
+      source: 'lichess-chess-openings',
+      matchedPlies: effectiveMatched,
+      loadedEntriesCount:
+        typeof backendOpening.loadedEntriesCount === 'number'
+          ? backendOpening.loadedEntriesCount
+          : undefined,
+    };
+  }
 
   let best: OpeningBookLine | null = null;
   let lastBookPly = 0;
@@ -197,5 +368,7 @@ export function traceGameOpeningBook(
     exitPly,
     exitMoveSan,
     perPlyEntry,
+    source: 'local-fallback',
+    matchedPlies: lastBookPly,
   };
 }

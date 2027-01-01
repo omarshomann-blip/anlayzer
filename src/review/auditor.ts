@@ -21,7 +21,7 @@ function stdDevNum(arr: number[]): number {
   return Math.sqrt(arr.reduce((s, v) => s + (v - mean) ** 2, 0) / arr.length);
 }
 
-export function runFourteenAuditChecks(params: {
+export function runSixteenAuditChecks(params: {
   expectedFens: string[];
   positions: NormalizedPositionEval[];
   moves: ReviewMoveRecord[];
@@ -468,8 +468,19 @@ export function runFourteenAuditChecks(params: {
       p.source !== 'book' &&
       p.source !== 'local-terminal',
   );
-  const pv2Covered = engineEvalPositions.filter((p) => p.secondBestScoreCpWhite !== null).length;
+  const pv2Covered = engineEvalPositions.filter(
+    (p) => p.secondBestScoreCpWhite !== null || p.secondBestMateWhite !== null,
+  ).length;
   const pv2Pct = engineEvalPositions.length > 0 ? (pv2Covered / engineEvalPositions.length) * 100 : 100;
+
+  const isSameTreeMethod = (m: ReviewMoveRecord) =>
+    m.playedMoveEvalMethod === 'multipv2' ||
+    m.playedMoveEvalMethod === 'multipv3' ||
+    m.playedMoveEvalMethod === 'root_moves' ||
+    m.playedMoveEvalMethod === 'checkmate' ||
+    m.playedMoveEvalMethod === 'terminal_draw' ||
+    m.playedMoveEvalMethod === 'forced' ||
+    m.usedRootMoveTree;
 
   const nonBestCritical = moves.filter(
     (m) =>
@@ -479,11 +490,16 @@ export function runFourteenAuditChecks(params: {
       m.uci !== m.evalBefore.bestMoveUci &&
       ((m.winLoss ?? 0) >= 2.5 || (m.cpLoss ?? 0) >= 60),
   );
-  const rootTreeCovered = nonBestCritical.filter((m) => m.playedMoveScoreCpWhite !== null && m.usedRootMoveTree).length;
+  const rootTreeCovered = nonBestCritical.filter(isSameTreeMethod).length;
   const rootTreePct =
     nonBestCritical.length > 0 ? (rootTreeCovered / nonBestCritical.length) * 100 : 100;
   const multiRootStatus: AuditStatus =
-    pv2Pct < 50 || (nonBestCritical.length >= 2 && rootTreePct < 50 && params.engineMeta.schemaVersion === '2.1')
+    pv2Pct < 50 ||
+    (nonBestCritical.length >= 2 &&
+      rootTreePct < 50 &&
+      (params.engineMeta.schemaVersion === '3.0' ||
+        params.engineMeta.schemaVersion === '2.2' ||
+        params.engineMeta.schemaVersion === '2.1'))
       ? 'warn'
       : 'pass';
   checks.push({
@@ -495,17 +511,121 @@ export function runFourteenAuditChecks(params: {
     reasonAr:
       multiRootStatus === 'pass'
         ? 'تغطية تعدد الخطوط وشجرة الجذر الموحدة متوافقة مع معايير المراجعة الدقيقة.'
-        : 'بعض الوضعيات تفتقر لبديل MultiPV2 أو تقييم root_moves المباشر (ربما من مصدر احتياطي أو نسخة 1.0/2.0).',
+        : 'بعض الوضعيات تفتقر لبديل MultiPV2 أو تقييم root_moves المباشر (ربما من مصدر احتياطي أو نسخة قديمة).',
     affectedPlies: [],
+  });
+
+  // 15. Single-Tree Search Comparison Match
+  const nonBestTreeCandidates = moves.filter(
+    (m) =>
+      !m.isBook &&
+      !m.evalBefore.isTerminal &&
+      m.evalBefore.bestMoveUci !== null &&
+      m.uci !== m.evalBefore.bestMoveUci,
+  );
+  const singleTreeMatched = nonBestTreeCandidates.filter(isSameTreeMethod);
+  const singleTreePct =
+    nonBestTreeCandidates.length > 0
+      ? (singleTreeMatched.length / nonBestTreeCandidates.length) * 100
+      : 100;
+  const singleTreeStatus: AuditStatus =
+    nonBestTreeCandidates.length >= 2 &&
+    singleTreePct < 50 &&
+    (params.engineMeta.schemaVersion === '3.0' ||
+      params.engineMeta.schemaVersion === '2.2' ||
+      params.engineMeta.schemaVersion === '2.1')
+      ? 'warn'
+      : 'pass';
+  checks.push({
+    id: 'single_tree_match',
+    number: 15,
+    titleAr: 'تطابق مقارنة شجرة البحث الواحدة (Single-Tree Match)',
+    status: singleTreeStatus,
+    metricSummary: `${singleTreeMatched.length}/${nonBestTreeCandidates.length} (${singleTreePct.toFixed(0)}%)`,
+    reasonAr:
+      singleTreeStatus === 'pass'
+        ? 'مقارنة النقلة الملعوبة بأفضل نقلة تمت داخل شجرة البحث نفسها لتقليل أثر الأفق.'
+        : `نسبة المقارنة داخل شجرة البحث الواحدة (${singleTreePct.toFixed(0)}%) أقل من 50% للنقلات غير المثلى.`,
+    affectedPlies: [],
+  });
+
+  // 16. Mate Clamping & Tablebase Integrity
+  const unclampedPlies = moves
+    .filter((m) => m.cpLoss !== null && m.cpLoss > 1000)
+    .map((m) => m.ply);
+  for (const ply of unclampedPlies) flaggedSet.add(ply);
+
+  const lostMateMisclassified = moves.filter(
+    (m) =>
+      m.mateEvent === 'lost_mate_to_position' &&
+      (m.classification === 'best' ||
+        m.classification === 'excellent' ||
+        m.classification === 'good' ||
+        m.classification === 'inaccuracy'),
+  );
+  for (const m of lostMateMisclassified) flaggedSet.add(m.ply);
+
+  const tbPositionsCount = positions.filter((p) => p.tablebase !== null).length;
+  const tbBlunderMoves = moves.filter((m) =>
+    m.tacticTags.some((t) => t.id === 'tablebaseBlunder' || t.id === 'tablebase_blunder'),
+  );
+  const tbMisclassified = tbBlunderMoves.filter(
+    (m) =>
+      m.classification === 'best' ||
+      m.classification === 'excellent' ||
+      m.classification === 'good',
+  );
+  const tbStats = params.engineMeta.tablebaseStats;
+  const tbMetricLabel = tbStats
+    ? tbStats.eligiblePositions === 0
+      ? `TB: 0/0 (أدنى قطعة: ${tbStats.minPieceCountInGame ?? '—'})`
+      : `TB: ${tbStats.hits}/${tbStats.eligiblePositions}`
+    : `Tablebase: ${tbPositionsCount}`;
+
+  const mateClampTbStatus: AuditStatus =
+    unclampedPlies.length > 0 || lostMateMisclassified.length > 0
+      ? 'fail'
+      : tbMisclassified.length > 0
+        ? 'warn'
+        : 'pass';
+  checks.push({
+    id: 'mate_clamp_tablebase',
+    number: 16,
+    titleAr: 'سلامة عزل المات والتغطية الجدولية (Mate Clamp & Tablebase)',
+    status: mateClampTbStatus,
+    metricSummary: `حد≤1000cp: ${unclampedPlies.length === 0 ? 'سليم' : `${unclampedPlies.length} شاذ`} · ${tbMetricLabel}`,
+    reasonAr:
+      unclampedPlies.length > 0
+        ? `رُصد تسرب قيمة مات غير مقيدة (>1000cp) في النقلات [${unclampedPlies.join(', ')}].`
+        : lostMateMisclassified.length > 0
+          ? `فشلت مراجعة فقدان المات إلى وضعية رقمية في النقلات [${lostMateMisclassified.map((m) => m.ply).join(', ')}] (يجب أن تُصنّف miss).`
+          : tbMisclassified.length > 0
+            ? `تمت تغطية ${tbPositionsCount} وضعية بجدول النهايات لكن ${tbMisclassified.length} خطأ جدولي صُنّف كجيد.`
+            : tbStats
+              ? `فقدان السنتي بون مقيد داخل [-1000,+1000] · ${tbStats.reasonAr}.`
+              : `فقدان السنتي بون مقيد بنجاح داخل [-1000,+1000] مع تغطية ${tbPositionsCount} وضعية بجدول النهايات (${tbBlunderMoves.length} خطأ جدولي مرصود).`,
+    affectedPlies:
+      unclampedPlies.length > 0
+        ? unclampedPlies
+        : lostMateMisclassified.length > 0
+          ? lostMateMisclassified.map((m) => m.ply)
+          : tbMisclassified.map((m) => m.ply),
   });
 
   // Compute verdict & strict fault layer localization
   const passCount = checks.filter((c) => c.status === 'pass').length;
   const warnCount = checks.filter((c) => c.status === 'warn').length;
   const failCount = checks.filter((c) => c.status === 'fail').length;
+  const warnChecks = checks.filter((c) => c.status === 'warn');
+  const onlySmallHorizonWarn =
+    params.engineMeta.schemaVersion !== '1.0' &&
+    warnChecks.length === 1 &&
+    warnChecks[0].id === 'horizon_cache' &&
+    horizonPlies.length <= 5 &&
+    pct14 >= 100;
 
   let verdict: FaultLayerVerdict = 'VALID_TRUSTWORTHY';
-  let verdictLabelAr = 'سليم (تحليل موثوق)';
+  let verdictLabelAr = 'سليم تماماً';
   let verdictBadgeColor: 'emerald' | 'amber' | 'rose' = 'emerald';
 
   if (!pgnValid) {
@@ -535,18 +655,31 @@ export function runFourteenAuditChecks(params: {
   } else if (
     checks.find((c) => c.id === 'calibration_anomaly')?.status === 'fail' ||
     checks.find((c) => c.id === 'phase_sample_sanity')?.status === 'fail' ||
-    checks.find((c) => c.id === 'winning_inflation')?.status === 'fail'
+    checks.find((c) => c.id === 'winning_inflation')?.status === 'fail' ||
+    checks.find((c) => c.id === 'mate_clamp_tablebase')?.status === 'fail'
   ) {
     verdict = 'FAULT_CLASSIFICATION_MATH';
     verdictLabelAr = 'عيب في معادلة الدقة أو حدود التصنيف أو عزل المراحل';
     verdictBadgeColor = 'rose';
+  } else if (onlySmallHorizonWarn) {
+    verdict = 'VALID_TRUSTWORTHY';
+    verdictLabelAr = 'سليم مع حماية أفق';
+    verdictBadgeColor = 'emerald';
   } else if (
     checks.find((c) => c.id === 'depth_pair_symmetry')?.status === 'fail' ||
     warnCount > 0 ||
     params.engineMeta.schemaVersion === '1.0'
   ) {
     verdict = 'WARN_PARTIAL_FALLBACK';
-    verdictLabelAr = 'تحذير (تحليل جزئي بسبب نقص العمق أو الاعتماد على مصدر احتياطي)';
+    const warnNames = warnChecks
+      .map((c) => c.titleAr.replace(/\s*\(.*?\)/g, '').trim())
+      .join('، ');
+    verdictLabelAr =
+      params.engineMeta.schemaVersion === '1.0'
+        ? 'مخطط قديم 1.0 بدون بيانات عمق وشجرة جذر كاملة'
+        : warnNames
+          ? `تحليل سليم مع تنبيه في ${warnNames}`
+          : 'تحليل سليم مع تنبيه جزئي في تماثل العمق';
     verdictBadgeColor = 'amber';
   }
 
@@ -570,20 +703,59 @@ export function runFourteenAuditChecks(params: {
   };
 }
 
-export const runTenAuditChecks = runFourteenAuditChecks;
+export const runFourteenAuditChecks = runSixteenAuditChecks;
+export const runTenAuditChecks = runSixteenAuditChecks;
 
-function toWorstMoveDiagnostic(m: ReviewMoveRecord): WorstMoveDiagnostic {
-  return {
+function clampCpForDiagnostic(cp: number): number {
+  return Math.max(-1000, Math.min(1000, cp));
+}
+
+function toWorstMoveDiagnostic(m: ReviewMoveRecord, includeDetails = false): WorstMoveDiagnostic {
+  const clampedCpLoss =
+    m.cpLoss !== null ? Math.min(1000, Math.max(0, Math.round(m.cpLoss))) : null;
+  const clampedWinLoss = m.winLoss !== null ? Math.round(m.winLoss * 10) / 10 : null;
+  const bestCp = m.evalBefore.bestScoreCpWhite ?? m.evalBefore.cpWhite;
+  const secondCp = m.evalBefore.secondBestScoreCpWhite;
+  const pvGapCp =
+    bestCp !== null && secondCp !== null
+      ? Math.abs(clampCpForDiagnostic(bestCp) - clampCpForDiagnostic(secondCp))
+      : null;
+
+  const base: WorstMoveDiagnostic = {
     ply: m.ply,
     moveNumber: m.moveNumber,
     san: m.san,
     color: m.color,
     bestMove: m.bestMoveSan ?? m.bestMoveUci,
-    cpLoss: m.cpLoss !== null ? Math.round(m.cpLoss) : null,
-    winLoss: m.winLoss !== null ? Math.round(m.winLoss * 10) / 10 : null,
+    cpLoss: clampedCpLoss,
+    winLoss: clampedWinLoss,
     classification: m.classification,
     phase: m.phase,
+    mateEvent: m.mateEvent,
   };
+
+  const netLossAfterReply = m.materialTrace?.netAfterReply ?? null;
+  const tacticTagIds = m.tacticTags.map((t) => t.id);
+
+  if (includeDetails) {
+    const parts = [
+      `d=${m.evalBefore.depth ?? '-'}`,
+      `winL=${clampedWinLoss !== null ? `${clampedWinLoss}%` : '-'}`,
+      `cpL=${clampedCpLoss !== null ? `${clampedCpLoss}cp` : '-'}`,
+      `mat=${m.materialDeltaAfter > 0 ? `+${m.materialDeltaAfter}` : m.materialDeltaAfter}`,
+    ];
+    if (netLossAfterReply !== null) parts.push(`net=${netLossAfterReply}`);
+    if (pvGapCp !== null) parts.push(`pvGap=${pvGapCp}cp`);
+    if (m.mateEvent) parts.push(`mate=${m.mateEvent}`);
+    if (tacticTagIds.length > 0) parts.push(`tags=${tacticTagIds.join(',')}`);
+    base.materialSwing = m.materialDeltaAfter;
+    base.netLossAfterReply = netLossAfterReply;
+    base.pvGapCp = pvGapCp;
+    base.tacticTags = tacticTagIds;
+    base.reasonShort = parts.join(' ');
+  }
+
+  return base;
 }
 
 function sanitizeSecretText(value: string): string {
@@ -593,11 +765,12 @@ function sanitizeSecretText(value: string): string {
 }
 
 /**
- * Generates sanitized Schema 2.1 diagnostics JSON strictly excluding any tokens or credentials,
- * providing 1-move-level visibility for comparing accuracy and classifications.
+ * Generates sanitized Schema 3.0 diagnostics JSON strictly excluding any tokens or credentials.
+ * Pass `{ compactOnly: true }` to omit `allMovesCompact` for lightweight summary sharing.
  */
 export function buildSanitizedDiagnosticExport(
   report: ComprehensiveReviewReport,
+  options?: { compactOnly?: boolean },
 ): DiagnosticExportPayload {
   const interestingIndices = new Set<number>([0, 1, 2, 3, 4, ...report.audit.flaggedPositionIndices]);
   const sampleRawPositions = report.positions
@@ -614,6 +787,7 @@ export function buildSanitizedDiagnosticExport(
       rawPerspective: p.rawPerspective,
       evalPawnsConvertedToCp: p.evalPawnsConvertedToCp,
       cpWhite: p.cpWhite,
+      cpWhiteClamped: p.cpWhiteClamped,
       mateWhite: p.mateWhite,
       winWhite: p.winWhite,
       bestScoreCpWhite: p.bestScoreCpWhite,
@@ -621,8 +795,16 @@ export function buildSanitizedDiagnosticExport(
       thirdBestScoreCpWhite: p.thirdBestScoreCpWhite,
       playedMoveUci: p.playedMoveUci,
       playedMoveScoreCpWhite: p.playedMoveScoreCpWhite,
+      playedMoveMateWhite: p.playedMoveMateWhite,
+      playedMoveEvalMethod: p.playedMoveEvalMethod,
+      tablebase: p.tablebase,
+      threatMoveUci: p.threatMoveUci,
       bestMoveUci: p.bestMoveUci,
       bestMoveLegal: p.bestMoveLegal,
+      moveTactics: p.moveTactics,
+      refutationTactics: p.refutationTactics,
+      endgameType: p.endgameType,
+      isBook: p.isBook,
       depth: p.depth,
       seldepth: p.seldepth,
       nodes: p.nodes,
@@ -634,6 +816,7 @@ export function buildSanitizedDiagnosticExport(
 
   const safeMeta: EngineMetadata = {
     schemaVersion: report.engineMeta.schemaVersion,
+    scriptRev: report.engineMeta.scriptRev ?? report.scriptRev ?? null,
     provider: report.engineMeta.provider,
     engineName: sanitizeSecretText(report.engineMeta.engineName),
     engineDeclared: report.engineMeta.engineDeclared,
@@ -644,15 +827,36 @@ export function buildSanitizedDiagnosticExport(
     hashMB: report.engineMeta.hashMB,
     pass1Depth: report.engineMeta.pass1Depth ?? null,
     pass2Depth: report.engineMeta.pass2Depth ?? null,
+    pass1AvgDepth: report.engineMeta.pass1AvgDepth ?? null,
+    pass2AvgDepth: report.engineMeta.pass2AvgDepth ?? null,
     multiPVPass1: report.engineMeta.multiPVPass1 ?? null,
     multiPVPass2: report.engineMeta.multiPVPass2 ?? null,
+    backwardPass: report.engineMeta.backwardPass,
+    timeLimitedCount: report.engineMeta.timeLimitedCount ?? null,
+    confidenceBreakdown: report.engineMeta.confidenceBreakdown ?? null,
     targetDepth: report.engineMeta.targetDepth,
     multiPVRequested: report.engineMeta.multiPVRequested,
+    tablebaseLookups: report.engineMeta.tablebaseLookups ?? null,
+    tablebaseStats: report.engineMeta.tablebaseStats ?? null,
+    rootMoveChecks: report.engineMeta.rootMoveChecks ?? null,
+    threatChecks: report.engineMeta.threatChecks ?? null,
     jobId: report.engineMeta.jobId,
     runId: report.engineMeta.runId,
     commitSha: report.engineMeta.commitSha,
     analyzedAt: report.engineMeta.analyzedAt,
     durationMs: report.engineMeta.durationMs,
+    pass2SkippedDecidedCount: report.engineMeta.pass2SkippedDecidedCount ?? null,
+    adaptiveThrottleUsed: report.engineMeta.adaptiveThrottleUsed,
+    adaptiveThrottleReason: report.engineMeta.adaptiveThrottleReason ?? null,
+    adaptiveThrottleCount: report.engineMeta.adaptiveThrottleCount ?? null,
+    nodeMode: report.engineMeta.nodeMode,
+    pass1Nodes: report.engineMeta.pass1Nodes ?? null,
+    pass2Nodes: report.engineMeta.pass2Nodes ?? null,
+    nodesMin: report.engineMeta.nodesMin ?? null,
+    nodesMedian: report.engineMeta.nodesMedian ?? null,
+    nodesMax: report.engineMeta.nodesMax ?? null,
+    nodesCoefficientOfVariation: report.engineMeta.nodesCoefficientOfVariation ?? null,
+    cloudEvalStats: report.engineMeta.cloudEvalStats ?? null,
     legacyWarningAr: report.engineMeta.legacyWarningAr,
   };
 
@@ -663,12 +867,25 @@ export function buildSanitizedDiagnosticExport(
     [...list]
       .filter((m) => !m.isBook)
       .sort((a, b) => {
-        const cpDiff = (b.cpLoss ?? 0) - (a.cpLoss ?? 0);
-        if (Math.abs(cpDiff) >= 1) return cpDiff;
-        return (b.winLoss ?? 0) - (a.winLoss ?? 0);
+        const winDiff = (b.winLoss ?? 0) - (a.winLoss ?? 0);
+        if (Math.abs(winDiff) >= 0.05) return winDiff;
+        const cpA = Math.min(1000, Math.max(0, a.cpLoss ?? 0));
+        const cpB = Math.min(1000, Math.max(0, b.cpLoss ?? 0));
+        return cpB - cpA;
       })
       .slice(0, 10)
-      .map(toWorstMoveDiagnostic);
+      .map((m) => toWorstMoveDiagnostic(m, false));
+
+  const getAllInacc = (list: ReviewMoveRecord[]) =>
+    [...list]
+      .filter(
+        (m) =>
+          m.classification === 'inaccuracy' ||
+          m.classification === 'mistake' ||
+          m.classification === 'miss' ||
+          m.classification === 'blunder',
+      )
+      .map((m) => toWorstMoveDiagnostic(m, true));
 
   const criticalMoments = report.moves
     .filter(
@@ -679,7 +896,7 @@ export function buildSanitizedDiagnosticExport(
         m.classification === 'mistake' ||
         m.classification === 'blunder',
     )
-    .map(toWorstMoveDiagnostic);
+    .map((m) => toWorstMoveDiagnostic(m, true));
 
   const allMovesCompact: CompactMoveDiagnostic[] = report.moves.map((m) => [
     m.ply,
@@ -701,11 +918,34 @@ export function buildSanitizedDiagnosticExport(
     m.evalBefore.source,
   ]);
 
-  return {
+  const allInaccW =
+    report.allInaccuraciesAndWorseWhite ??
+    getAllInacc(report.moves.filter((m) => m.color === 'w'));
+  const allInaccB =
+    report.allInaccuraciesAndWorseBlack ??
+    getAllInacc(report.moves.filter((m) => m.color === 'b'));
+
+  const payload: DiagnosticExportPayload = {
     exportedAt: new Date().toISOString(),
-    schemaVersion: '2.1',
+    schemaVersion: '4.4',
+    scriptRev: safeMeta.scriptRev ?? null,
     sourceSchemaVersion: report.schemaVersion,
+    durationMs: safeMeta.durationMs,
+    nodeMode: safeMeta.nodeMode ?? (report.schemaVersion === '4.4' || report.schemaVersion === '4.3'),
+    nodesMin: safeMeta.nodesMin ?? null,
+    nodesMedian: safeMeta.nodesMedian ?? null,
+    nodesMax: safeMeta.nodesMax ?? null,
+    nodesCoefficientOfVariation: safeMeta.nodesCoefficientOfVariation ?? null,
+    cloudEvalStats: safeMeta.cloudEvalStats ?? null,
+    adaptiveThrottleUsed: safeMeta.adaptiveThrottleUsed ?? false,
+    adaptiveThrottleReason: safeMeta.adaptiveThrottleReason ?? null,
+    matchPerformanceRating: {
+      white: report.white.matchPerformanceRating ?? report.white.estimatedRating ?? null,
+      black: report.black.matchPerformanceRating ?? report.black.estimatedRating ?? null,
+    },
+    matchSummaryVerdictAr: report.matchSummaryVerdictAr,
     engineMeta: safeMeta,
+    confidenceBreakdown: safeMeta.confidenceBreakdown ?? null,
     sourceDistribution: report.sourceDistribution,
     computeStats: report.computeStats,
     accuracyPreferences: report.accuracyPreferences,
@@ -725,6 +965,9 @@ export function buildSanitizedDiagnosticExport(
       nameEn: report.opening.nameEn,
       exitPly: report.opening.exitPly,
       exitMoveSan: report.opening.exitMoveSan,
+      source: report.opening.source,
+      matchedPlies: report.opening.matchedPlies,
+      loadedEntriesCount: report.opening.loadedEntriesCount,
       firstSixMoves: report.moves.slice(0, 6).map((m) => ({
         ply: m.ply,
         san: m.san,
@@ -733,11 +976,91 @@ export function buildSanitizedDiagnosticExport(
         phase: m.phase,
       })),
     },
+    tablebaseStats: safeMeta.tablebaseStats ?? null,
+    tacticsSummary: report.tacticsSummary,
+    proMetrics: report.proMetrics,
+    strictComparisonCounts: report.strictComparisonCounts,
     audit: report.audit,
     topWorstMovesWhite: sortWorst(report.moves.filter((m) => m.color === 'w')),
     topWorstMovesBlack: sortWorst(report.moves.filter((m) => m.color === 'b')),
+    allInaccuraciesAndWorseWhite: allInaccW,
+    allInaccuraciesAndWorseBlack: allInaccB,
     criticalMoments,
-    allMovesCompact,
+    ...(options?.compactOnly ? {} : { allMovesCompact }),
     sampleRawPositions,
+  };
+
+  return payload;
+}
+
+/**
+ * Returns sanitized compact JSON details for a single move (ideal for mobile auditing).
+ */
+export function buildSingleMoveAuditJson(
+  report: ComprehensiveReviewReport,
+  ply: number,
+): Record<string, unknown> | null {
+  const move = report.moves.find((m) => m.ply === ply);
+  if (!move) return null;
+  return {
+    schemaVersion: report.schemaVersion,
+    scriptRev: report.scriptRev ?? report.engineMeta.scriptRev ?? null,
+    engineName: sanitizeSecretText(report.engineMeta.engineName),
+    ply: move.ply,
+    moveNumber: move.moveNumber,
+    color: move.color,
+    san: move.san,
+    uci: move.uci,
+    phase: move.phase,
+    isBook: move.isBook,
+    forced: move.forced,
+    classification: move.classification,
+    classificationReasonAr: move.classificationReasonAr,
+    confidence: move.confidence ?? null,
+    engineChoiceRank: move.engineChoiceRank ?? null,
+    sharpness: move.sharpness ?? null,
+    goodAlternativesCount: move.goodAlternativesCount ?? null,
+    evalDriftCp: move.evalDriftCp ?? null,
+    timeLimitedHit: move.timeLimitedHit ?? false,
+    pvGapWin12: move.pvGapWin12 ?? null,
+    pvGapCp12: move.pvGapCp12 ?? null,
+    winBefore: move.winBefore,
+    winAfter: move.winAfter,
+    winLoss: move.winLoss,
+    cpLoss: move.cpLoss,
+    mateEvent: move.mateEvent,
+    practicalErrorCost: move.practicalErrorCost ?? null,
+    mateDelayPlies: move.mateDelayPlies ?? null,
+    moveAccuracy: move.moveAccuracy,
+    lichessMoveAccuracy: move.lichessMoveAccuracy,
+    calibratedMoveAccuracy: move.calibratedMoveAccuracy,
+    balancedMoveAccuracy: move.balancedMoveAccuracy,
+    bestMoveSan: move.bestMoveSan,
+    bestMoveUci: move.bestMoveUci,
+    threatMoveSan: move.threatMoveSan,
+    threatMoveUci: move.threatMoveUci,
+    evalBefore: {
+      cpWhite: move.evalBefore.cpWhite,
+      mateWhite: move.evalBefore.mateWhite,
+      depth: move.evalBefore.depth,
+      multiPV: move.evalBefore.multiPV,
+      source: move.evalBefore.source,
+    },
+    evalAfter: {
+      cpWhite: move.evalAfter.cpWhite,
+      mateWhite: move.evalAfter.mateWhite,
+      depth: move.evalAfter.depth,
+      multiPV: move.evalAfter.multiPV,
+      source: move.evalAfter.source,
+    },
+    moveTactics: move.moveTactics ?? [],
+    refutationTactics: move.refutationTactics ?? [],
+    explanationLines: move.explanationLines ?? [
+      move.coachCard.line1Ar,
+      move.coachCard.line2Ar,
+      move.coachCard.line3Ar,
+    ],
+    classificationRuleCode: move.classificationRuleCode ?? move.rawEngineProof?.classificationRuleCode ?? null,
+    rawEngineProof: move.rawEngineProof ?? null,
   };
 }

@@ -67,15 +67,16 @@ export function saveHybridSettings(settings: HybridSettings): HybridSettings {
 }
 
 export function loadRouteMode(): AnalysisRouteMode {
-  if (typeof localStorage === 'undefined') return 'auto';
+  if (typeof localStorage === 'undefined') return 'github';
   try {
     const val = localStorage.getItem(ROUTE_MODE_STORAGE_KEY);
-    if (val === 'auto' || val === 'leapcell' || val === 'github' || val === 'direct') {
+    if (val === 'leapcell') return 'github';
+    if (val === 'auto' || val === 'github' || val === 'direct') {
       return val;
     }
-    return 'auto';
+    return 'github';
   } catch {
-    return 'auto';
+    return 'github';
   }
 }
 

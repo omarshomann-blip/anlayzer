@@ -240,8 +240,35 @@ def run_real_analyzer(
             }], dur
 
         dur = time.monotonic() - started
+        out_file = tmp_path / "results" / f"{safe_job_id}.json"
         if proc.returncode != 0:
             err_tail = redact_secrets((proc.stderr or proc.stdout or "").strip())[-400:]
+            invalid_payload: Optional[Dict[str, Any]] = None
+            if out_file.is_file():
+                try:
+                    cand = json.loads(out_file.read_text(encoding="utf-8"))
+                    if isinstance(cand, dict) and (cand.get("invalidInput") is True or cand.get("status") == "invalid_input"):
+                        invalid_payload = cand
+                except Exception:
+                    invalid_payload = None
+            if invalid_payload is not None or proc.returncode == 2 or "INVALID_INPUT (" in err_tail:
+                reason = str((invalid_payload or {}).get("reason") or "invalid_input")
+                detail = str((invalid_payload or {}).get("message") or err_tail)[:300]
+                return None, [{
+                    "fingerprint": f"invalid_input:{reason}",
+                    "severity": "minor",
+                    "category": "invalid_input",
+                    "affectedFiles": ["lab/core/game_factory.py"],
+                    "evidence": {
+                        "gameId": game_id,
+                        "field": "pgn_or_fen",
+                        "actual": reason,
+                        "expected": "valid_non_empty_pgn_and_legal_fen",
+                        "returncode": proc.returncode,
+                        "error": detail,
+                    },
+                    "rootCauseHypothesis": f"تم رفض مدخل شطرنجي غير صالح ({reason}) قبل تشغيل Stockfish — ليس انهياراً في المحلل.",
+                }], dur
             return None, [{
                 "fingerprint": f"analyzer_exit_nonzero:{proc.returncode}",
                 "severity": "blocker",
@@ -257,7 +284,6 @@ def run_real_analyzer(
                 "rootCauseHypothesis": "انهار المحلل أثناء معالجة المباراة وأعاد رمز خروج غير صفري.",
             }], dur
 
-        out_file = tmp_path / "results" / f"{safe_job_id}.json"
         if not out_file.is_file():
             return None, [{
                 "fingerprint": "analyzer_output_file_missing",

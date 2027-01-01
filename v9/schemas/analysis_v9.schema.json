@@ -1,0 +1,996 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chesslab.local/v9/schemas/analysis_v9.schema.json",
+  "title": "ChessLab V9 Analysis Record Contract",
+  "description": "Strict single-source-of-truth contract for ChessLab V9 chess game analysis outputs. Enforces 0..100 percentages, expectedScorePctWhite, discriminated cp/mate/terminal evaluations, non-contradictory completion states, and separation of engine binary fingerprint from Hash/runtime settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractVersion",
+    "status",
+    "engine",
+    "input",
+    "completeness",
+    "moves",
+    "summary",
+    "errors",
+    "provenance"
+  ],
+  "properties": {
+    "contractVersion": {
+      "type": "string",
+      "const": "9.0.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "partial_failed",
+        "invalid_input"
+      ]
+    },
+    "engine": {
+      "$ref": "#/$defs/engineRecord"
+    },
+    "input": {
+      "$ref": "#/$defs/inputRecord"
+    },
+    "completeness": {
+      "$ref": "#/$defs/completenessRecord"
+    },
+    "moves": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/moveRecord"
+      }
+    },
+    "summary": {
+      "$ref": "#/$defs/summaryRecord"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/errorRecord"
+      }
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenanceRecord"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "complete"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "properties": {
+              "validated": {
+                "const": true
+              }
+            }
+          },
+          "completeness": {
+            "properties": {
+              "failedPlies": {
+                "maxItems": 0
+              }
+            }
+          },
+          "errors": {
+            "maxItems": 0
+          },
+          "summary": {
+            "properties": {
+              "analysisComplete": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "partial_failed"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "properties": {
+              "validated": {
+                "const": true
+              }
+            }
+          },
+          "errors": {
+            "minItems": 1
+          },
+          "summary": {
+            "properties": {
+              "analysisComplete": {
+                "const": false
+              },
+              "whiteAccuracyPct": {
+                "type": "null"
+              },
+              "blackAccuracyPct": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "invalid_input"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "input": {
+            "properties": {
+              "validated": {
+                "const": false
+              }
+            }
+          },
+          "moves": {
+            "maxItems": 0
+          },
+          "completeness": {
+            "properties": {
+              "analyzedPlyCount": {
+                "const": 0
+              }
+            }
+          },
+          "errors": {
+            "minItems": 1
+          },
+          "summary": {
+            "properties": {
+              "analysisComplete": {
+                "const": false
+              },
+              "whiteAccuracyPct": {
+                "type": "null"
+              },
+              "blackAccuracyPct": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "signedPct": {
+      "type": "number",
+      "minimum": -100,
+      "maximum": 100
+    },
+    "sideToMove": {
+      "type": "string",
+      "enum": [
+        "w",
+        "b"
+      ]
+    },
+    "wdlWhite": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Normalized to White perspective. Invariant enforced by validator: win + draw + loss == 1000.",
+      "required": [
+        "win",
+        "draw",
+        "loss"
+      ],
+      "properties": {
+        "win": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "draw": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "loss": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "cpScore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "cpWhite"
+      ],
+      "properties": {
+        "kind": {
+          "const": "cp"
+        },
+        "cpWhite": {
+          "type": "integer",
+          "description": "Centipawns strictly from White perspective (positive favors White)."
+        }
+      }
+    },
+    "mateScore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "mateInWhite"
+      ],
+      "properties": {
+        "kind": {
+          "const": "mate"
+        },
+        "mateInWhite": {
+          "type": "integer",
+          "not": {
+            "const": 0
+          },
+          "description": "Non-zero forced mate distance in full moves from White perspective. Positive means White mates in N; negative means Black mates in |N|. Checkmate on board must use kind='terminal'."
+        }
+      }
+    },
+    "terminalScore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "outcome",
+        "reason"
+      ],
+      "properties": {
+        "kind": {
+          "const": "terminal"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "white_wins",
+            "black_wins",
+            "draw"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "checkmate",
+            "stalemate",
+            "insufficient_material",
+            "threefold_repetition",
+            "fifty_move_rule",
+            "fivefold_repetition",
+            "seventyfive_move_rule"
+          ]
+        }
+      }
+    },
+    "positionEvaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "wdlWhite",
+        "expectedScorePctWhite",
+        "expectedScoreSource",
+        "depth",
+        "nodes",
+        "pv",
+        "stockfishEvaluated"
+      ],
+      "properties": {
+        "score": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/cpScore"
+            },
+            {
+              "$ref": "#/$defs/mateScore"
+            },
+            {
+              "$ref": "#/$defs/terminalScore"
+            }
+          ]
+        },
+        "wdlWhite": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/wdlWhite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedScorePctWhite": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/pct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedScoreSource": {
+          "type": "string",
+          "enum": [
+            "wdl_exact",
+            "mate_exact",
+            "terminal_exact",
+            "unavailable"
+          ]
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "pv": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          }
+        },
+        "stockfishEvaluated": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "expectedScoreSource": {
+                "const": "unavailable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "expectedScorePctWhite": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expectedScoreSource": {
+                "const": "wdl_exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "wdlWhite": {
+                "$ref": "#/$defs/wdlWhite"
+              },
+              "expectedScorePctWhite": {
+                "$ref": "#/$defs/pct"
+              },
+              "stockfishEvaluated": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expectedScoreSource": {
+                "const": "mate_exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "score": {
+                "$ref": "#/$defs/mateScore"
+              },
+              "expectedScorePctWhite": {
+                "enum": [
+                  0,
+                  100
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "expectedScoreSource": {
+                "const": "terminal_exact"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "score": {
+                "$ref": "#/$defs/terminalScore"
+              },
+              "expectedScorePctWhite": {
+                "enum": [
+                  0,
+                  50,
+                  100
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "engineRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identity",
+        "binaryFingerprint",
+        "runtimeSettings"
+      ],
+      "properties": {
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "idName",
+            "version",
+            "runtimeKind",
+            "uciShowWdlSupported"
+          ],
+          "properties": {
+            "idName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "runtimeKind": {
+              "type": "string",
+              "enum": [
+                "native",
+                "wasm",
+                "remote_api",
+                "unknown"
+              ]
+            },
+            "uciShowWdlSupported": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        },
+        "binaryFingerprint": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Hash of the engine binary/WASM artifact ONLY. Must never incorporate Hash MB, Threads, MultiPV, or other runtime options.",
+          "required": [
+            "sha256",
+            "artifactName",
+            "sizeBytes",
+            "verified"
+          ],
+          "properties": {
+            "sha256": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/sha256Hex"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "artifactName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sizeBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "verified": {
+              "type": "boolean"
+            }
+          }
+        },
+        "runtimeSettings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "threadsActual",
+            "hashMbActual",
+            "multiPvActual",
+            "uciShowWdlEnabled",
+            "syzygyEnabled",
+            "searchLimitType",
+            "searchLimitValue"
+          ],
+          "properties": {
+            "threadsActual": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "hashMbActual": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "multiPvActual": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "uciShowWdlEnabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "syzygyEnabled": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "searchLimitType": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "depth",
+                "nodes",
+                "movetime_ms",
+                null
+              ]
+            },
+            "searchLimitValue": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "settingsFingerprintSha256": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/sha256Hex"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "inputRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "validated",
+        "pgnSha256",
+        "initialFen",
+        "expectedPlyCount"
+      ],
+      "properties": {
+        "validated": {
+          "type": "boolean"
+        },
+        "pgnSha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initialFen": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "expectedPlyCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "completenessRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "analyzedPlyCount",
+        "expectedPlyCount",
+        "failedPlies"
+      ],
+      "properties": {
+        "analyzedPlyCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expectedPlyCount": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "failedPlies": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "moveRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ply",
+        "sideToMove",
+        "uci",
+        "san",
+        "fenBefore",
+        "fenAfter",
+        "evalBefore",
+        "evalAfter",
+        "lossTransitionKind",
+        "rawMoverExpectedScoreDeltaPct",
+        "expectedScoreLossPct",
+        "cpLoss",
+        "classification",
+        "isPromotion"
+      ],
+      "properties": {
+        "ply": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sideToMove": {
+          "$ref": "#/$defs/sideToMove"
+        },
+        "uci": {
+          "type": "string",
+          "pattern": "^[a-h][1-8][a-h][1-8][qrbn]?$"
+        },
+        "san": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fenBefore": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fenAfter": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evalBefore": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/positionEvaluation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evalAfter": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/positionEvaluation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lossTransitionKind": {
+          "type": "string",
+          "enum": [
+            "cp_to_cp",
+            "cp_to_mate_for",
+            "cp_to_mate_against",
+            "mate_for_to_cp",
+            "mate_against_to_cp",
+            "mate_for_to_mate_for",
+            "mate_for_to_mate_against",
+            "mate_against_to_mate_against",
+            "mate_against_to_mate_for",
+            "to_terminal",
+            "from_terminal",
+            "unavailable"
+          ]
+        },
+        "rawMoverExpectedScoreDeltaPct": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/signedPct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expectedScoreLossPct": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/pct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cpLoss": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "classification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isPromotion": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "lossTransitionKind": {
+                "const": "cp_to_cp"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "cpLoss": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "cpLoss": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "summaryRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "analysisComplete",
+        "accuracyStatus",
+        "whiteAccuracyPct",
+        "blackAccuracyPct",
+        "moveCountByStatus"
+      ],
+      "properties": {
+        "analysisComplete": {
+          "type": "boolean"
+        },
+        "accuracyStatus": {
+          "type": "string",
+          "enum": [
+            "PENDING_SPEC_AND_VALIDATION",
+            "APPROVED"
+          ]
+        },
+        "whiteAccuracyPct": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/pct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blackAccuracyPct": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/pct"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "moveCountByStatus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "analyzed",
+            "failed"
+          ],
+          "properties": {
+            "analyzed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "accuracyStatus": {
+                "const": "PENDING_SPEC_AND_VALIDATION"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "whiteAccuracyPct": {
+                "type": "null"
+              },
+              "blackAccuracyPct": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "errorRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "ply"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ply": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "provenanceRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "paramsVersion",
+        "paramsSha256",
+        "analyzedAtUtc",
+        "source"
+      ],
+      "properties": {
+        "paramsVersion": {
+          "type": "string",
+          "const": "9.0.0"
+        },
+        "paramsSha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sha256Hex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "analyzedAtUtc": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

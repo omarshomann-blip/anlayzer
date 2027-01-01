@@ -1,0 +1,150 @@
+{
+  "version": "9.0",
+  "description": "Canonical single source of truth for ChessLab live GitHub synchronization and deterministic bundle generation.",
+  "includeRoots": [
+    "src",
+    "server",
+    "sync",
+    "v9",
+    "lab",
+    "scripts",
+    "tests",
+    "cloudflare",
+    ".github/workflows"
+  ],
+  "includeRootFiles": [
+    "AGENTS.md",
+    "PROTECTED_PATHS.txt",
+    "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "index.html",
+    "server.ts",
+    ".env.example",
+    "metadata.json",
+    "firestore.rules",
+    "firebase-blueprint.json",
+    "tuned_params.json"
+  ],
+  "excludeDirs": [
+    ".git",
+    "node_modules",
+    "dist",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pytest_cache",
+    ".chesslab-sync",
+    ".aistudio"
+  ],
+  "excludeExtensions": [
+    ".pyc",
+    ".pyo",
+    ".pyd",
+    ".so",
+    ".dll",
+    ".dylib",
+    ".log",
+    ".tmp",
+    ".bak",
+    ".sqlite",
+    ".sqlite3",
+    ".db"
+  ],
+  "excludeExact": [
+    "src/review/backendBundle.ts",
+    "src/components/lab/labBundle.ts",
+    "src/components/lab/workflowTemplates.ts",
+    "firebase-applet-config.json"
+  ],
+  "excludePrefix": [
+    "results/",
+    "lab/archive/",
+    ".chesslab-sync/"
+  ],
+  "protectedExact": [
+    "tuned_params.json",
+    "lab/data/anchor83.sha256",
+    "scripts/anchor_83.sha256",
+    "lab/tuner/corpus.jsonl",
+    "PROTECTED_PATHS.txt",
+    "lab/config/PROTECTED_PATHS.txt",
+    "AGENTS.md"
+  ],
+  "protectedPrefixes": [
+    "lab/state/",
+    "lab/archive/",
+    "lab/data/anchor83/",
+    "lab/data/holdout/",
+    "holdout/",
+    "lab/pool/",
+    "lab/overrides/"
+  ],
+  "createIfMissingPrefixes": [
+    "lab/state/"
+  ],
+  "createIfMissingExact": [
+    "lab/data/holdout/holdout_games.json",
+    "tuned_params.json"
+  ],
+  "generatedBundles": [
+    "src/review/backendBundle.ts",
+    "src/components/lab/labBundle.ts",
+    "src/components/lab/workflowTemplates.ts"
+  ],
+  "labBundleIncludeRoots": [
+    "lab",
+    "scripts",
+    "tests/regressions",
+    "cloudflare",
+    ".github/workflows",
+    "sync"
+  ],
+  "labBundleIncludeRootFiles": [
+    "AGENTS.md",
+    "PROTECTED_PATHS.txt",
+    "tuned_params.json"
+  ],
+  "labBundleIncludeExtraFiles": [
+    "src/review/math.ts",
+    "src/review/classifier.ts"
+  ],
+  "labBundleExcludePrefixes": [
+    "lab/archive/",
+    "lab/data/anchor83/",
+    "lab/tests/"
+  ],
+  "labBundleExcludeExact": [
+    "lab/state/CURRENT_RELEASE_BRIEF.md",
+    "lab/tuner/corpus.jsonl",
+    "lab/data/anchor83.sha256"
+  ],
+  "analyzerWatchPaths": [
+    "scripts/analyze_pgn.py",
+    "scripts/analyzer_core/__init__.py",
+    "scripts/analyzer_core/engine_io.py",
+    "scripts/analyzer_core/scoring.py",
+    "scripts/analyzer_core/mate_rules.py",
+    "scripts/analyzer_core/tactics_meta.py",
+    "scripts/analyzer_core/classifier.py",
+    "scripts/analyzer_core/reporting.py",
+    "scripts/review_config.json",
+    "src/review/reviewPipeline.ts",
+    "src/review/classifier.ts",
+    "src/review/math.ts",
+    "src/review/tactics.ts",
+    "src/review/normalizer.ts",
+    "src/review/auditor.ts"
+  ],
+  "analyzerCorePaths": [
+    "scripts/analyzer_core/__init__.py",
+    "scripts/analyzer_core/engine_io.py",
+    "scripts/analyzer_core/scoring.py",
+    "scripts/analyzer_core/mate_rules.py",
+    "scripts/analyzer_core/tactics_meta.py",
+    "scripts/analyzer_core/classifier.py",
+    "scripts/analyzer_core/reporting.py"
+  ],
+  "maxFileBytes": 10485760,
+  "maxFilesPerBatch": 500
+}

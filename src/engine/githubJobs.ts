@@ -16,6 +16,7 @@ import {
   loadClassificationPreset,
   runComprehensiveReview,
 } from '../review/reviewPipeline';
+import type { GitHubSyncState } from '../review/githubSync';
 
 function decodeBase64Utf8(base64: string): string {
   const clean = base64.replace(/\s+/g, '');
@@ -32,16 +33,22 @@ export async function dispatchGitHubActionsJob(
   pgn: string,
   initialFen: string,
   headers: GameHeaders,
-  depth = 18,
+  depth = 20,
+  options?: {
+    onSyncStatusChange?: (state: GitHubSyncState) => void;
+    fetchImpl?: typeof fetch;
+    workflowWaitMs?: number;
+  },
 ): Promise<PendingBackgroundJob> {
   if (!settings.githubOwner || !settings.githubRepo || !settings.githubToken) {
     throw new Error('بيانات GitHub Actions غير مكتملة (المالك، المستودع، أو رمز PAT).');
   }
 
+  const fetchFn = options?.fetchImpl ?? globalThis.fetch;
   const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const url = `https://api.github.com/repos/${encodeURIComponent(settings.githubOwner)}/${encodeURIComponent(settings.githubRepo)}/actions/workflows/${encodeURIComponent(settings.githubWorkflow)}/dispatches`;
 
-  const res = await fetch(url, {
+  const res = await fetchFn(url, {
     method: 'POST',
     headers: {
       Accept: 'application/vnd.github+json',
@@ -98,18 +105,46 @@ export async function pollGitHubActionsJob(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  // 1. Check results/{jobId}.json directly first
+  // 1. Check results/{jobId}.json directly first (raw+json handles >1MB files cleanly)
   const resultUrl = `https://api.github.com/repos/${encodeURIComponent(job.owner)}/${encodeURIComponent(job.repo)}/contents/results/${encodeURIComponent(job.jobId)}.json?ref=${encodeURIComponent(job.branch)}`;
-  const res = await fetch(resultUrl, { method: 'GET', headers, signal });
+  const rawHeaders: Record<string, string> = {
+    Accept: 'application/vnd.github.raw+json',
+  };
+  if (token) rawHeaders.Authorization = `Bearer ${token}`;
+  const res = await fetch(resultUrl, { method: 'GET', cache: 'no-store', headers: rawHeaders, signal });
 
   if (res.ok) {
-    const fileData = (await res.json()) as { content?: string; download_url?: string };
+    const rawText = await res.text();
     let jsonText = '';
-    if (fileData.content) {
-      jsonText = decodeBase64Utf8(fileData.content);
-    } else if (fileData.download_url) {
-      const rawRes = await fetch(fileData.download_url, { signal });
-      if (rawRes.ok) jsonText = await rawRes.text();
+    try {
+      const maybeWrapper = JSON.parse(rawText) as {
+        type?: string;
+        sha?: string;
+        encoding?: string;
+        content?: string;
+        download_url?: string;
+      };
+      if (maybeWrapper && maybeWrapper.type === 'file' && maybeWrapper.sha && (maybeWrapper.encoding === 'none' || !maybeWrapper.content)) {
+        if (maybeWrapper.content) {
+          jsonText = decodeBase64Utf8(maybeWrapper.content);
+        } else {
+          const blobRes = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(job.owner)}/${encodeURIComponent(job.repo)}/git/blobs/${encodeURIComponent(maybeWrapper.sha)}`,
+            { method: 'GET', cache: 'no-store', headers, signal },
+          );
+          if (blobRes.ok) {
+            const blobJson = (await blobRes.json()) as { content?: string };
+            if (blobJson.content) jsonText = decodeBase64Utf8(blobJson.content);
+          } else if (maybeWrapper.download_url) {
+            const dlRes = await fetch(maybeWrapper.download_url, { cache: 'no-store', signal });
+            if (dlRes.ok) jsonText = await dlRes.text();
+          }
+        }
+      } else {
+        jsonText = rawText;
+      }
+    } catch {
+      jsonText = rawText;
     }
 
     if (jsonText) {
@@ -123,11 +158,18 @@ export async function pollGitHubActionsJob(
     }
   }
 
-  // 2. Otherwise inspect workflow runs status for queued / in_progress / failure
-  const runsUrl = `https://api.github.com/repos/${encodeURIComponent(job.owner)}/${encodeURIComponent(job.repo)}/actions/workflows/${encodeURIComponent(job.workflow)}/runs?per_page=8`;
-  const runsRes = await fetch(runsUrl, { method: 'GET', headers, signal });
+  // 2. Otherwise inspect workflow runs status filtered by branch, following Link pagination (up to 3 pages)
+  let nextRunsUrl: string | null = `https://api.github.com/repos/${encodeURIComponent(job.owner)}/${encodeURIComponent(job.repo)}/actions/workflows/${encodeURIComponent(job.workflow)}/runs?per_page=15&branch=${encodeURIComponent(job.branch || 'main')}`;
+  const allRuns: Array<{
+    status: string;
+    conclusion: string | null;
+    created_at: string;
+    html_url: string;
+  }> = [];
 
-  if (runsRes.ok) {
+  for (let page = 0; page < 3 && nextRunsUrl; page++) {
+    const runsRes: Response = await fetch(nextRunsUrl, { method: 'GET', cache: 'no-store', headers, signal });
+    if (!runsRes.ok) break;
     const runsJson = (await runsRes.json()) as {
       workflow_runs?: Array<{
         status: string;
@@ -136,9 +178,17 @@ export async function pollGitHubActionsJob(
         html_url: string;
       }>;
     };
-    const runs = runsJson.workflow_runs || [];
-    // Match closest run created near or after job.createdAt - 15s
-    const candidate = runs.find(
+    if (Array.isArray(runsJson.workflow_runs)) {
+      allRuns.push(...runsJson.workflow_runs);
+    }
+    const link: string = runsRes.headers.get('link') || '';
+    const nextMatch: RegExpMatchArray | null = link.match(/<([^>]+)>;\s*rel="next"/);
+    nextRunsUrl = nextMatch && nextMatch[1].startsWith('https://api.github.com/') ? nextMatch[1] : null;
+  }
+
+  if (allRuns.length > 0) {
+    // Match closest run created near or after job.createdAt - 20s
+    const candidate = allRuns.find(
       (r) => new Date(r.created_at).getTime() >= job.createdAt - 20_000,
     );
     if (candidate) {
@@ -178,24 +228,34 @@ export async function hydrateCompletedGitHubJob(
 ): Promise<GameAnalysisResult> {
   const parsed = parsePgnGame(job.pgn);
   const fens = [parsed.initialFen, ...parsed.steps.map((s) => s.fenAfter)];
+  const rawRecord = payload as Record<string, unknown>;
+  const hasServerV4Report =
+    (rawRecord.schemaVersion === '4.2' ||
+      rawRecord.schemaVersion === '4.1' ||
+      rawRecord.schemaVersion === '4.0') &&
+    typeof rawRecord.report === 'object' &&
+    rawRecord.report !== null;
+
   const evals = parseExternalServerPositions(fens, payload, 'github-actions');
-  if (!evals) {
+  if (!evals && !hasServerV4Report) {
     throw new Error('صيغة ملف النتائج المستلم من GitHub Actions غير مكتملة.');
   }
 
-  for (const ev of evals) {
-    if (ev.score.cp !== null || ev.score.mate !== null) {
-      void saveCachedPositionEval(ev);
+  if (evals) {
+    for (const ev of evals) {
+      if (ev.score.cp !== null || ev.score.mate !== null) {
+        void saveCachedPositionEval(ev);
+      }
     }
   }
 
   const report = runComprehensiveReview({
     game: parsed,
-    rawServerPayload: payload as Record<string, unknown>,
+    rawServerPayload: rawRecord,
     defaultProvider: 'github-actions',
     defaultUrl: `https://github.com/${job.owner}/${job.repo}/actions`,
-    targetDepth: job.depth,
-    multiPVRequested: 3,
+    targetDepth: job.depth || 17,
+    multiPVRequested: hasServerV4Report ? 4 : 3,
     jobId: job.jobId,
     durationMs: Date.now() - job.createdAt,
     presetId: loadClassificationPreset(),

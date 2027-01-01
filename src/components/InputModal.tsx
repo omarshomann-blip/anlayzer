@@ -1,44 +1,93 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SAMPLE_GAMES } from '../engine/chessLogic';
-import { ChessComArchivedGame, fetchChessComMonthArchive } from '../engine/chessComImport';
-import { Download, FileUp, Grid3X3, Sparkles, X } from 'lucide-react';
+import {
+  fetchRecentGamesByPlatform,
+  type ImportedGameItem,
+  type ImportPlatform,
+  loadRecentImporterUsers,
+  saveRecentImporterUser,
+} from '../engine/gameImporter';
+import { Download, FileUp, Grid3X3, Sparkles, X, Zap } from 'lucide-react';
 
 interface InputModalProps {
   open: boolean;
   defaultChessComUsername?: string;
   onClose: () => void;
   onLoadPgn: (pgn: string) => string | null;
+  onAnalyzePgnViaGitHub?: (pgn: string) => void;
   onLoadFen: (fen: string) => string | null;
   onStartManualBoard: () => void;
   onSaveChessComUsername?: (username: string) => void;
 }
 
-type InputTab = 'pgn' | 'chesscom' | 'fen' | 'file' | 'samples';
+type InputTab = 'importer' | 'pgn' | 'fen' | 'file' | 'samples';
 
 export const InputModal: React.FC<InputModalProps> = ({
   open,
   defaultChessComUsername = 'omarshoman1',
   onClose,
   onLoadPgn,
+  onAnalyzePgnViaGitHub,
   onLoadFen,
   onStartManualBoard,
   onSaveChessComUsername,
 }) => {
-  const now = new Date();
-  const [tab, setTab] = useState<InputTab>('pgn');
+  const [tab, setTab] = useState<InputTab>('importer');
   const [pgnText, setPgnText] = useState('');
   const [fenText, setFenText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  // Chess.com archive importer state
-  const [ccUser, setCcUser] = useState(defaultChessComUsername || 'omarshoman1');
-  const [ccYear, setCcYear] = useState(now.getUTCFullYear());
-  const [ccMonth, setCcMonth] = useState(now.getUTCMonth() + 1);
-  const [ccLoading, setCcLoading] = useState(false);
-  const [ccGames, setCcGames] = useState<ChessComArchivedGame[]>([]);
+  // Unified Chess.com & Lichess importer state
+  const [platform, setPlatform] = useState<ImportPlatform>('chesscom');
+  const [recentUsers, setRecentUsers] = useState(() => loadRecentImporterUsers());
+  const [username, setUsername] = useState(defaultChessComUsername || 'omarshoman1');
+  const [fetching, setFetching] = useState(false);
+  const [games, setGames] = useState<ImportedGameItem[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      const saved = loadRecentImporterUsers();
+      setRecentUsers(saved);
+    }
+  }, [open]);
 
   if (!open) return null;
+
+  const switchPlatform = (nextPlatform: ImportPlatform) => {
+    setPlatform(nextPlatform);
+    setError(null);
+    setGames([]);
+    const list = recentUsers[nextPlatform];
+    if (list.length > 0) {
+      setUsername(list[0]);
+    } else if (nextPlatform === 'chesscom') {
+      setUsername(defaultChessComUsername || 'omarshoman1');
+    } else {
+      setUsername('');
+    }
+  };
+
+  const handleFetchGames = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setFetching(true);
+    try {
+      const cleanUser = username.trim();
+      const updated = saveRecentImporterUser(platform, cleanUser);
+      setRecentUsers(updated);
+      if (platform === 'chesscom' && cleanUser) {
+        onSaveChessComUsername?.(cleanUser);
+      }
+      const fetched = await fetchRecentGamesByPlatform(platform, cleanUser, 20);
+      setGames(fetched);
+    } catch (err) {
+      setGames([]);
+      setError(err instanceof Error ? err.message : 'تعذر جلب المباريات.');
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const handleSubmitPgn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,22 +128,6 @@ export const InputModal: React.FC<InputModalProps> = ({
     }
   };
 
-  const handleFetchChessCom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setCcLoading(true);
-    try {
-      onSaveChessComUsername?.(ccUser.trim() || 'omarshoman1');
-      const games = await fetchChessComMonthArchive(ccUser, ccYear, ccMonth);
-      setCcGames(games);
-    } catch (err) {
-      setCcGames([]);
-      setError(err instanceof Error ? err.message : 'تعذر جلب مباريات Chess.com.');
-    } finally {
-      setCcLoading(false);
-    }
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
@@ -121,8 +154,8 @@ export const InputModal: React.FC<InputModalProps> = ({
         <div className="flex items-center gap-1 px-4 pt-3 border-b border-slate-200 dark:border-[#253240] overflow-x-auto">
           {(
             [
+              { id: 'importer', label: 'سحب المباريات' },
               { id: 'pgn', label: 'لصق PGN' },
-              { id: 'chesscom', label: 'Chess.com' },
               { id: 'fen', label: 'وضعية FEN' },
               { id: 'file', label: 'رفع ملف .pgn' },
               { id: 'samples', label: 'مباريات نموذجية' },
@@ -150,6 +183,128 @@ export const InputModal: React.FC<InputModalProps> = ({
           {error && (
             <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 rounded-[3px] text-xs text-rose-800 dark:text-rose-200">
               {error}
+            </div>
+          )}
+
+          {tab === 'importer' && (
+            <div className="space-y-3" data-testid="game-importer-panel">
+              {/* Platform Toggle */}
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-[#111820] p-1 rounded-[3px]">
+                <button
+                  type="button"
+                  onClick={() => switchPlatform('chesscom')}
+                  className={`py-1.5 text-xs font-semibold font-mono-ltr rounded-[2px] transition-colors ${
+                    platform === 'chesscom'
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#1E2B38]'
+                  }`}
+                >
+                  Chess.com
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchPlatform('lichess')}
+                  className={`py-1.5 text-xs font-semibold font-mono-ltr rounded-[2px] transition-colors ${
+                    platform === 'lichess'
+                      ? 'bg-emerald-700 text-white'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-[#1E2B38]'
+                  }`}
+                >
+                  Lichess
+                </button>
+              </div>
+
+              <form onSubmit={handleFetchGames} className="space-y-2">
+                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  اسم المستخدم في {platform === 'chesscom' ? 'Chess.com' : 'Lichess'} (مجاني بدون مفتاح API):
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder={platform === 'chesscom' ? 'omarshoman1' : 'DrNykterstein'}
+                    className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono bg-slate-50 dark:bg-[#111820] border border-slate-300 dark:border-[#2C3B4B] rounded-[3px] text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={fetching || !username.trim()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-[3px] shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {fetching ? 'جارٍ الجلب...' : 'جلب آخر 20'}
+                  </button>
+                </div>
+
+                {/* Recent saved usernames */}
+                {recentUsers[platform].length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">الأخيرة:</span>
+                    {recentUsers[platform].map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setUsername(u)}
+                        className="px-2 py-0.5 text-[10px] font-mono-ltr bg-slate-100 dark:bg-[#111820] border border-slate-200 dark:border-[#273545] rounded-[2px] text-slate-700 dark:text-slate-200 hover:border-emerald-600"
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </form>
+
+              {games.length > 0 && (
+                <div className="max-h-64 overflow-y-auto space-y-1.5 border-t border-slate-200 dark:border-[#253240] pt-2.5">
+                  {games.map((g) => (
+                    <div
+                      key={g.id}
+                      className="px-3 py-2 bg-slate-50 dark:bg-[#111820] border border-slate-200 dark:border-[#253240] rounded-[3px] flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] shrink-0 ${
+                              g.outcome === 'win'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                                : g.outcome === 'loss'
+                                  ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                                  : 'bg-slate-200 dark:bg-[#23303E] text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {g.outcome === 'win' ? 'فوز' : g.outcome === 'loss' ? 'خسارة' : 'تعادل'}
+                          </span>
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 truncate font-mono-ltr" dir="ltr">
+                            vs {g.opponent}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {g.timeControl} · {g.opening} · {g.date}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const err = onLoadPgn(g.pgn);
+                          if (err) {
+                            setError(err);
+                            return;
+                          }
+                          onClose();
+                          if (onAnalyzePgnViaGitHub) {
+                            onAnalyzePgnViaGitHub(g.pgn);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-[2px] shrink-0"
+                      >
+                        <Zap className="w-3 h-3" />
+                        تحليل
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -187,96 +342,6 @@ export const InputModal: React.FC<InputModalProps> = ({
                 </button>
               </div>
             </form>
-          )}
-
-          {tab === 'chesscom' && (
-            <div className="space-y-3">
-              <form onSubmit={handleFetchChessCom} className="space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                      اسم اللاعب في Chess.com
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={ccUser}
-                      onChange={(e) => setCcUser(e.target.value)}
-                      placeholder="omarshoman1"
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#111820] border border-slate-300 dark:border-[#2C3B4B] rounded-[3px] text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                      السنة
-                    </label>
-                    <input
-                      type="number"
-                      min={2007}
-                      max={2100}
-                      dir="ltr"
-                      value={ccYear}
-                      onChange={(e) => setCcYear(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#111820] border border-slate-300 dark:border-[#2C3B4B] rounded-[3px] text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
-                      الشهر
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={12}
-                      dir="ltr"
-                      value={ccMonth}
-                      onChange={(e) => setCcMonth(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 dark:bg-[#111820] border border-slate-300 dark:border-[#2C3B4B] rounded-[3px] text-slate-900 dark:text-slate-100"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={ccLoading}
-                  className="w-full flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-[3px]"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  {ccLoading ? 'جاري جلب الأرشيف...' : 'جلب آخر مباريات الشهر'}
-                </button>
-              </form>
-
-              {ccGames.length > 0 && (
-                <div className="max-h-56 overflow-y-auto space-y-1.5 border-t border-slate-200 dark:border-[#253240] pt-2.5">
-                  {ccGames.slice(0, 20).map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => {
-                        const err = onLoadPgn(g.pgn);
-                        if (err) {
-                          setError(err);
-                        } else {
-                          onClose();
-                        }
-                      }}
-                      className="w-full text-right px-3 py-2 bg-slate-50 dark:bg-[#111820] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 border border-slate-200 dark:border-[#253240] rounded-[3px] flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 truncate font-mono-ltr">
-                          {g.white} vs {g.black}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {g.date} {g.eco ? `· ${g.eco}` : ''}
-                        </div>
-                      </div>
-                      <span className="font-mono-ltr font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
-                        {g.result}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
           )}
 
           {tab === 'fen' && (

@@ -39,6 +39,7 @@ export interface HybridAnalysisOptions {
   transport: ChessApiTransport;
   settings: HybridSettings;
   getFocusPly?: () => number;
+  onSyncStatusChange?: (state: import('../review/githubSync').GitHubSyncState) => void;
 }
 
 export type HybridAnalysisOutcome =
@@ -411,7 +412,8 @@ export async function analyzeGameHybrid(
       game.pgn,
       game.initialFen,
       game.headers,
-      18,
+      20,
+      { onSyncStatusChange: options.onSyncStatusChange },
     );
     return { kind: 'background', job };
   }

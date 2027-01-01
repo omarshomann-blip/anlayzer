@@ -1486,18 +1486,25 @@ def run_analysis(
         else bool(no_tablebase)
     )
 
+    if not isinstance(pgn_text, str) or not pgn_text.strip():
+        raise ValueError("invalid_input:empty_pgn: PGN text is empty")
+
     game = chess.pgn.read_game(io.StringIO(pgn_text))
     if game is None:
-        raise ValueError("Invalid PGN text")
+        raise ValueError("invalid_input:invalid_pgn: Invalid PGN text")
 
     board = game.board()
+    if hasattr(board, "is_valid") and not board.is_valid():
+        raise ValueError(f"invalid_input:invalid_fen: Starting board is illegal ({board.fen()})")
     moves = list(game.mainline_moves())
     if not moves:
-        raise ValueError("PGN has zero moves")
+        raise ValueError("invalid_input:empty_pgn: PGN has zero moves")
 
     boards: List[chess.Board] = [board.copy()]
     san_list: List[str] = []
     for mv in moves:
+        if mv not in board.legal_moves:
+            raise ValueError(f"invalid_input:illegal_move: Illegal move {mv.uci()} in PGN")
         san_list.append(board.san(mv))
         board.push(mv)
         boards.append(board.copy())

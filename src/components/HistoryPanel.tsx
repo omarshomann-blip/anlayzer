@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { GameAnalysisResult } from '../types/chess';
 import { FolderOpen, Trash2 } from 'lucide-react';
 
@@ -9,12 +9,16 @@ interface HistoryPanelProps {
   onDeleteGame: (id: string) => void;
 }
 
+const HISTORY_PAGE_SIZE = 20;
+
 export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   games,
   activeGameId,
   onSelectGame,
   onDeleteGame,
 }) => {
+  const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
+
   if (games.length === 0) {
     return (
       <div className="py-10 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400" data-testid="history-empty">
@@ -25,9 +29,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     );
   }
 
+  const visibleGames = games.slice(0, visibleCount);
+  const remaining = Math.max(0, games.length - visibleGames.length);
+
   return (
     <div className="space-y-2 max-h-[440px] overflow-y-auto" data-testid="history-list">
-      {games.map((game) => {
+      {visibleGames.map((game) => {
         const isCurrent = game.id === activeGameId;
         const dateText = new Date(game.createdAt).toLocaleDateString('ar-EG', {
           month: 'short',
@@ -75,6 +82,17 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           </div>
         );
       })}
+
+      {remaining > 0 && (
+        <button
+          type="button"
+          data-testid="history-load-more-btn"
+          onClick={() => setVisibleCount((prev) => prev + HISTORY_PAGE_SIZE)}
+          className="w-full py-2 text-xs font-bold text-[#059669] border border-emerald-600/40 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-[3px] hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+        >
+          عرض المزيد ({remaining} متبقية)
+        </button>
+      )}
     </div>
   );
 };

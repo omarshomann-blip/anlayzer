@@ -1,0 +1,249 @@
+{
+  "manifestVersion": "1.0.0",
+  "generatedAtUtc": "2027-01-01T01:27:21.957884+00:00",
+  "verdict": "HARDENING_COMPLETE_WITH_LIMITATIONS",
+  "package": {
+    "path": "chesslab-v9-hardening-review.zip",
+    "sizeBytes": 1409804,
+    "sha256": "b3b85341b40a5f132cd33ebbed6132576b5e0a5522dae8afefd3489a1bb54d1f",
+    "compression": "ZIP_DEFLATED (level 9)",
+    "crcVerified": true,
+    "contentSha256Verified": true,
+    "includedFileCount": 278,
+    "embeddedManifest": "CHESSLAB_HARDENING_PACKAGE_MANIFEST.json",
+    "embeddedManifestSha256": "5ce5a65d85646b02c83edd2f56a571544619efdfa209452ab66eb9e91b63e0ba",
+    "includedRawBytes": 5142132
+  },
+  "comparisonVsPhase6": {
+    "phase6ReviewZipPath": "chesslab-v9-phase6-review.zip",
+    "phase6ReviewZipBytes": 2423708,
+    "hardeningReviewZipBytes": 1409804,
+    "savedBytes": 1013904,
+    "reductionPct": 41.83
+  },
+  "protectedPhase1To4": {
+    "total": 57,
+    "verified": 57,
+    "missing": [],
+    "changed": []
+  },
+  "excludedCategories": {
+    "existing_zip_archive_kept_on_disk": {
+      "count": 6,
+      "totalBytes": 9509842
+    },
+    "excluded_dir_.aistudio": {
+      "count": 68,
+      "totalBytes": 5457207
+    },
+    "excluded_dir_.chesslab-sync": {
+      "count": 34,
+      "totalBytes": 752628
+    },
+    "exact_duplicate_of_lab_prompts_latest_prompt_md": {
+      "count": 1,
+      "totalBytes": 86745
+    },
+    "unreferenced_aistudio_asset_or_historical_artifact": {
+      "count": 8,
+      "totalBytes": 419871
+    },
+    "large_wasm_binary_kept_on_disk": {
+      "count": 1,
+      "totalBytes": 1845971
+    },
+    "generated_bundle_kept_on_disk": {
+      "count": 2,
+      "totalBytes": 3220494
+    }
+  },
+  "excludedSummarizedDirs": {
+    "node_modules": {
+      "fileCount": 20735,
+      "totalBytes": 600988728,
+      "reason": "excluded_heavy_dir_node_modules"
+    },
+    "dist": {
+      "fileCount": 36,
+      "totalBytes": 7317666,
+      "reason": "excluded_heavy_dir_dist"
+    }
+  },
+  "keyArtifacts": {
+    "src/engine/chessLogic.ts": {
+      "sizeBytes": 9402,
+      "sha256": "1ea5d907eae94dd567fe0023e5cbe82ffcf0144140456e991122f89d32aaf1a8"
+    },
+    "src/App.tsx": {
+      "sizeBytes": 113977,
+      "sha256": "0162aa41f9cbe045a2a6af35a687aab3bbe4846c89d8eff26932836a69521a02"
+    },
+    "server/v9AnalysisService.ts": {
+      "sizeBytes": 42998,
+      "sha256": "f38b59b1909dffbc9e6acf8024a02b7d46e7120dbb2651a5b07014a96e8c6641"
+    },
+    "src/v9/v9Client.ts": {
+      "sizeBytes": 19589,
+      "sha256": "43de2ebfda2c7ab640c059d060336652b3889b64ecb92f844696052a55756924"
+    },
+    "src/v9/V9AnalysisPanel.tsx": {
+      "sizeBytes": 41271,
+      "sha256": "111830e5efd4f7063495215722bdaefaf5dca992202d6de3ede2773594b3c70a"
+    },
+    "tests/shadowDefectDetector.ts": {
+      "sizeBytes": 20884,
+      "sha256": "558e6acb15d0dfdf5ea304bf6673e35498cf13f3ca6f23ff2a7486c6b7aed05b"
+    },
+    "tests/phase6_shadow_run.ts": {
+      "sizeBytes": 15685,
+      "sha256": "18104c98769e7bca5bb11f0b45ff02007df0375c4999ff1b187f364e2e6bfc09"
+    },
+    "tests/v9_hardening.test.ts": {
+      "sizeBytes": 22541,
+      "sha256": "864d7a04705a7ffe6624c22a7417964ec7ca68ef5cd98b7fb3a04e575dd619eb"
+    },
+    "v9/reports/V9_HARDENING_REPORT.md": {
+      "sizeBytes": 9054,
+      "sha256": "c32bab78137b66a13b2af2d4ddd3dc6ff4bcac3f65eb0a85ed516d1a68894b56"
+    },
+    "v9/reports/V9_HARDENING_TESTS.md": {
+      "sizeBytes": 5437,
+      "sha256": "6843ee3715f3f27a54d854d31b32fa4fb2b4ebd98632a476254e05df14c777ba"
+    },
+    "v9/reports/V9_SIZE_OPTIMIZATION.md": {
+      "sizeBytes": 5004,
+      "sha256": "09e08419519f7d12ae6f4820f0a04c83e6eef293551aaf1cb146ee8885dc7798"
+    },
+    "v9/HARDENING_STATUS.json": {
+      "sizeBytes": 2682,
+      "sha256": "4f80420d1b498b69220df31a3cf49ef4c9400004cb261cefa8882e7f088ddc20"
+    }
+  },
+  "verification": {
+    "nodeTests": {
+      "passed": 46,
+      "failed": 0,
+      "skipped": 0,
+      "durationSec": 4.23
+    },
+    "hardeningTestsRerun": {
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "durationSec": 2.38
+    },
+    "pythonContracts": {
+      "passed": 45,
+      "failed": 0,
+      "total": 45
+    },
+    "pythonPhase3": {
+      "checked": 41,
+      "transitions": "12/12",
+      "paramsSha256": "c3676332e9194bad1a48661fd752838513ab743dcf7f46c0f303ac7c9b132679"
+    },
+    "pythonPhase4": {
+      "schemaValid": true,
+      "corpusTotal": 204,
+      "corpusRestrictedRedacted": 139,
+      "sfEvaluated": 0,
+      "nonNullLabels": 0
+    },
+    "typescriptLint": "exit 0",
+    "productionBuild": {
+      "jsChunkCount": 22,
+      "entryJs": {
+        "file": "index-BF_OrFs6.js",
+        "raw": 1389625,
+        "gzip": 404860
+      },
+      "entryCss": {
+        "file": "index-BDOPA37e.css",
+        "raw": 55669,
+        "gzip": 9917
+      },
+      "totalDistBytes": 7317666
+    },
+    "shadowRunSummary": {
+      "defectDetectorMode": "DYNAMIC_INVARIANT_AND_PARITY_DETECTOR_V1",
+      "defectsFound": 0,
+      "countsByCategory": {
+        "expected_semantic_difference": 43,
+        "actual_functional_defect": 0,
+        "invalid_input": 2,
+        "engine_failure": 0,
+        "reporting_inconsistency": 0,
+        "incomplete_analysis": 0
+      },
+      "gamesRun": 3,
+      "edgeFensRun": 2,
+      "multiPvCheck": {
+        "ok": true,
+        "linesReturned": 3,
+        "bestMoveUci": "e2e4",
+        "lines": [
+          {
+            "multiPv": 1,
+            "score": {
+              "kind": "cp",
+              "cpWhite": 26
+            },
+            "wdlWhite": {
+              "win": 51,
+              "draw": 943,
+              "loss": 6
+            },
+            "pvHead": [
+              "e2e4",
+              "e7e6",
+              "g1f3"
+            ]
+          },
+          {
+            "multiPv": 2,
+            "score": {
+              "kind": "cp",
+              "cpWhite": 15
+            },
+            "wdlWhite": {
+              "win": 33,
+              "draw": 957,
+              "loss": 10
+            },
+            "pvHead": [
+              "g1f3",
+              "g8f6",
+              "c2c4"
+            ]
+          },
+          {
+            "multiPv": 3,
+            "score": {
+              "kind": "cp",
+              "cpWhite": 9
+            },
+            "wdlWhite": {
+              "win": 26,
+              "draw": 961,
+              "loss": 13
+            },
+            "pvHead": [
+              "d2d4",
+              "g8f6",
+              "c2c4"
+            ]
+          }
+        ]
+      },
+      "invalidInputsChecked": 2
+    },
+    "limitations": [
+      "NATIVE_ENGINE_UNAVAILABLE (Stockfish 19 Lite WASM only in container)",
+      "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET (accuracy/classification/activeProfile remain null)",
+      "scripts/golden_test.py not executed locally (ModuleNotFoundError: No module named 'chess')",
+      "External lichess.org/api/cloud-eval returned 1 HTTP 429 in browser console (0 app or /api/v9 errors)",
+      "V9 saved reports are local-only (localStorage with QuotaExceededError handling + Export/Import JSON; no cloud sync)",
+      "No git operations or deployments performed"
+    ]
+  }
+}

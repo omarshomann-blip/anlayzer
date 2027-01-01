@@ -1,0 +1,269 @@
+{
+  "contractVersion": "9.0.0",
+  "description": "Independently hand-derived golden vectors for ChessLab V9 math & contract rules. Expected values are NOT generated from production code. Tolerance for floating-point percentages: 1e-6.",
+  "tolerance": 1e-6,
+  "wdlNormalizationAndExpectedScore": [
+    {
+      "id": "wdl_01_startpos_wasm_empirical_white_to_move",
+      "sourceNote": "Empirical Stockfish 19.0.2 WASM depth 6 probe on startpos: 'score cp 30 wdl 59 935 6'. Hand math: (59 + 0.5*935)/10 = (59 + 467.5)/10 = 52.65.",
+      "sideToMove": "w",
+      "rawWdlSideToMove": { "win": 59, "draw": 935, "loss": 6 },
+      "expectedWdlWhite": { "win": 59, "draw": 935, "loss": 6 },
+      "expectedScorePctWhite": 52.65
+    },
+    {
+      "id": "wdl_02_after_e4_wasm_empirical_black_to_move",
+      "sourceNote": "Empirical Stockfish 19.0.2 WASM depth 6 probe after e2e4: 'score cp -32 wdl 5 933 62' (Black to move). Swapped to White: win=62, draw=933, loss=5. Hand math: (62 + 0.5*933)/10 = (62 + 466.5)/10 = 52.85.",
+      "sideToMove": "b",
+      "rawWdlSideToMove": { "win": 5, "draw": 933, "loss": 62 },
+      "expectedWdlWhite": { "win": 62, "draw": 933, "loss": 5 },
+      "expectedScorePctWhite": 52.85
+    },
+    {
+      "id": "wdl_03_pure_equal_draw",
+      "sourceNote": "Pure draw tablebase/engine state. Hand math: (0 + 0.5*1000)/10 = 50.0.",
+      "sideToMove": "w",
+      "rawWdlSideToMove": { "win": 0, "draw": 1000, "loss": 0 },
+      "expectedWdlWhite": { "win": 0, "draw": 1000, "loss": 0 },
+      "expectedScorePctWhite": 50.0
+    },
+    {
+      "id": "wdl_04_white_guaranteed_win",
+      "sourceNote": "Empirical Stockfish 19.0.2 WASM mate-in-1 probe (White to move): 'score mate 1 wdl 1000 0 0'. Hand math: (1000 + 0)/10 = 100.0.",
+      "sideToMove": "w",
+      "rawWdlSideToMove": { "win": 1000, "draw": 0, "loss": 0 },
+      "expectedWdlWhite": { "win": 1000, "draw": 0, "loss": 0 },
+      "expectedScorePctWhite": 100.0
+    },
+    {
+      "id": "wdl_05_black_guaranteed_win_from_black_stm",
+      "sourceNote": "Black to move with forced win for Black: raw side-to-move wdl=[1000,0,0]. White perspective: {win:0, draw:0, loss:1000}. Hand math: 0.0.",
+      "sideToMove": "b",
+      "rawWdlSideToMove": { "win": 1000, "draw": 0, "loss": 0 },
+      "expectedWdlWhite": { "win": 0, "draw": 0, "loss": 1000 },
+      "expectedScorePctWhite": 0.0
+    },
+    {
+      "id": "wdl_06_white_getting_mated_from_white_stm",
+      "sourceNote": "White to move getting mated: raw wdl=[0,0,1000]. Hand math: 0.0.",
+      "sideToMove": "w",
+      "rawWdlSideToMove": { "win": 0, "draw": 0, "loss": 1000 },
+      "expectedWdlWhite": { "win": 0, "draw": 0, "loss": 1000 },
+      "expectedScorePctWhite": 0.0
+    },
+    {
+      "id": "wdl_07_half_win_half_loss_symmetry",
+      "sourceNote": "Hand math: (500 + 0)/10 = 50.0. Same as pure draw expected score, distinguishing outcome variance from expected score.",
+      "sideToMove": "w",
+      "rawWdlSideToMove": { "win": 500, "draw": 0, "loss": 500 },
+      "expectedWdlWhite": { "win": 500, "draw": 0, "loss": 500 },
+      "expectedScorePctWhite": 50.0
+    },
+    {
+      "id": "wdl_08_odd_draw_precision",
+      "sourceNote": "Hand math: (251 + 0.5*333)/10 = (251 + 166.5)/10 = 41.75.",
+      "sideToMove": "b",
+      "rawWdlSideToMove": { "win": 416, "draw": 333, "loss": 251 },
+      "expectedWdlWhite": { "win": 251, "draw": 333, "loss": 416 },
+      "expectedScorePctWhite": 41.75
+    }
+  ],
+  "symmetryPairs": [
+    {
+      "id": "sym_01_mirrored_advantage",
+      "description": "Swapping winWhite and lossWhite must mirror expectedScorePctWhite around 50.0 (sum = 100.0).",
+      "whiteSideWdl": { "win": 640, "draw": 280, "loss": 80 },
+      "blackSideWdl": { "win": 80, "draw": 280, "loss": 640 },
+      "expectedWhiteSidePct": 78.0,
+      "expectedBlackSidePct": 22.0,
+      "expectedSumPct": 100.0
+    },
+    {
+      "id": "sym_02_mirrored_cp_move_loss",
+      "description": "White dropping from +150 to -50 must yield identical loss (200cp, 25.0pp) to Black dropping from -150 to +50.",
+      "whiteCase": {
+        "mover": "w",
+        "before": { "kind": "cp", "cpWhite": 150, "expectedScorePctWhite": 70.0 },
+        "after": { "kind": "cp", "cpWhite": -50, "expectedScorePctWhite": 45.0 }
+      },
+      "blackCase": {
+        "mover": "b",
+        "before": { "kind": "cp", "cpWhite": -150, "expectedScorePctWhite": 30.0 },
+        "after": { "kind": "cp", "cpWhite": 50, "expectedScorePctWhite": 55.0 }
+      },
+      "expectedCpLoss": 200,
+      "expectedScoreLossPct": 25.0,
+      "expectedRawMoverDeltaPct": -25.0
+    }
+  ],
+  "moveLossVectors": [
+    {
+      "id": "mv_01_white_cp_loss",
+      "sourceNote": "White moves: +120cp (65.0%) -> +20cp (52.5%). Hand math: cpLoss=120-20=100; rawDelta=52.5-65.0=-12.5; loss=12.5.",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "cp", "cpWhite": 120 }, "expectedScorePctWhite": 65.0 },
+      "after": { "score": { "kind": "cp", "cpWhite": 20 }, "expectedScorePctWhite": 52.5 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 100,
+      "expectedRawMoverDeltaPct": -12.5,
+      "expectedScoreLossPct": 12.5
+    },
+    {
+      "id": "mv_02_black_cp_loss",
+      "sourceNote": "Black moves: -200cp White (White=25%, Black=75%) -> +50cp White (White=56%, Black=44%). Hand math: cpLoss=50-(-200)=250; rawDelta=44-75=-31; loss=31.",
+      "sideToMove": "b",
+      "before": { "score": { "kind": "cp", "cpWhite": -200 }, "expectedScorePctWhite": 25.0 },
+      "after": { "score": { "kind": "cp", "cpWhite": 50 }, "expectedScorePctWhite": 56.0 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 250,
+      "expectedRawMoverDeltaPct": -31.0,
+      "expectedScoreLossPct": 31.0
+    },
+    {
+      "id": "mv_03_white_search_gain_clamped_loss_zero",
+      "sourceNote": "White position improves across depth: +30cp (52.65%) -> +40cp (53.85%). Hand math: cpLoss=max(0, 30-40)=0; rawDelta=+1.20; loss=0.0.",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "cp", "cpWhite": 30 }, "expectedScorePctWhite": 52.65 },
+      "after": { "score": { "kind": "cp", "cpWhite": 40 }, "expectedScorePctWhite": 53.85 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 0,
+      "expectedRawMoverDeltaPct": 1.2,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "mv_04_white_cp_to_mate_for_no_cp_loss",
+      "sourceNote": "White converts +500cp (91.5%) into forced Mate in 4 for White (100.0%). cpLoss MUST be null (no fake cap).",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "cp", "cpWhite": 500 }, "expectedScorePctWhite": 91.5 },
+      "after": { "score": { "kind": "mate", "mateInWhite": 4 }, "expectedScorePctWhite": 100.0 },
+      "expectedTransitionKind": "cp_to_mate_for",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 8.5,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "mv_05_black_cp_to_mate_against_no_cp_loss",
+      "sourceNote": "Black plays blunder: 0cp (White=50%, Black=50%) -> White mates in 2 (White=100%, Black=0%). Hand math: rawDelta=-50.0, loss=50.0, cpLoss=null.",
+      "sideToMove": "b",
+      "before": { "score": { "kind": "cp", "cpWhite": 0 }, "expectedScorePctWhite": 50.0 },
+      "after": { "score": { "kind": "mate", "mateInWhite": 2 }, "expectedScorePctWhite": 100.0 },
+      "expectedTransitionKind": "cp_to_mate_against",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -50.0,
+      "expectedScoreLossPct": 50.0
+    },
+    {
+      "id": "mv_06_white_blunders_mate_into_getting_mated",
+      "sourceNote": "White had M3 (100.0%), blunders into Black M2 (0.0%). Hand math: rawDelta=-100.0, loss=100.0, cpLoss=null.",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "mate", "mateInWhite": 3 }, "expectedScorePctWhite": 100.0 },
+      "after": { "score": { "kind": "mate", "mateInWhite": -2 }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "mate_for_to_mate_against",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -100.0,
+      "expectedScoreLossPct": 100.0
+    },
+    {
+      "id": "mv_07_white_mate_to_cp_missed_mate",
+      "sourceNote": "White had M2 (100.0%), misses it and reaches +180cp (72.0%). Hand math: rawDelta=-28.0, loss=28.0, cpLoss=null.",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "mate", "mateInWhite": 2 }, "expectedScorePctWhite": 100.0 },
+      "after": { "score": { "kind": "cp", "cpWhite": 180 }, "expectedScorePctWhite": 72.0 },
+      "expectedTransitionKind": "mate_for_to_cp",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": -28.0,
+      "expectedScoreLossPct": 28.0
+    },
+    {
+      "id": "mv_08_black_delivers_checkmate_terminal",
+      "sourceNote": "Black had forced M1 (White=0%, Black=100%), delivers checkmate terminal black_wins (White=0%, Black=100%). cpLoss=null, loss=0.0.",
+      "sideToMove": "b",
+      "before": { "score": { "kind": "mate", "mateInWhite": -1 }, "expectedScorePctWhite": 0.0 },
+      "after": { "score": { "kind": "terminal", "outcome": "black_wins", "reason": "checkmate" }, "expectedScorePctWhite": 0.0 },
+      "expectedTransitionKind": "to_terminal",
+      "expectedCpLoss": null,
+      "expectedRawMoverDeltaPct": 0.0,
+      "expectedScoreLossPct": 0.0
+    },
+    {
+      "id": "mv_09_unavailable_wdl_propagates_null",
+      "sourceNote": "When WDL was unavailable on evalBefore, expectedScoreLossPct and rawMoverExpectedScoreDeltaPct MUST be null even for cp->cp, while cpLoss stays valid integer.",
+      "sideToMove": "w",
+      "before": { "score": { "kind": "cp", "cpWhite": 80 }, "expectedScorePctWhite": null },
+      "after": { "score": { "kind": "cp", "cpWhite": 30 }, "expectedScorePctWhite": 52.65 },
+      "expectedTransitionKind": "cp_to_cp",
+      "expectedCpLoss": 50,
+      "expectedRawMoverDeltaPct": null,
+      "expectedScoreLossPct": null
+    }
+  ],
+  "negativeValidationCases": [
+    {
+      "id": "neg_01_wdl_sum_not_1000",
+      "kind": "invalid_wdl",
+      "payload": { "win": 60, "draw": 935, "loss": 6 },
+      "reason": "Sum is 1001 != 1000"
+    },
+    {
+      "id": "neg_02_wdl_negative_value",
+      "kind": "invalid_wdl",
+      "payload": { "win": -1, "draw": 1000, "loss": 1 },
+      "reason": "win < 0"
+    },
+    {
+      "id": "neg_03_pct_above_100",
+      "kind": "invalid_pct",
+      "payload": 100.01,
+      "reason": "expectedScorePctWhite > 100"
+    },
+    {
+      "id": "neg_04_pct_below_0",
+      "kind": "invalid_pct",
+      "payload": -0.01,
+      "reason": "expectedScorePctWhite < 0"
+    },
+    {
+      "id": "neg_05_mate_zero_disallowed",
+      "kind": "invalid_score",
+      "payload": { "kind": "mate", "mateInWhite": 0 },
+      "reason": "mateInWhite must be non-zero; checkmate uses kind='terminal'"
+    },
+    {
+      "id": "neg_06_cp_loss_negative",
+      "kind": "invalid_cp_loss",
+      "payload": { "lossTransitionKind": "cp_to_cp", "cpLoss": -15 },
+      "reason": "cpLoss must be >= 0"
+    },
+    {
+      "id": "neg_07_cp_loss_forced_on_mate",
+      "kind": "contradictory_move",
+      "payload": { "lossTransitionKind": "cp_to_mate_for", "cpLoss": 9500 },
+      "reason": "cpLoss must be null on mate transitions"
+    },
+    {
+      "id": "neg_08_complete_with_error",
+      "kind": "contradictory_status",
+      "reason": "status='complete' cannot contain errors or failedPlies"
+    },
+    {
+      "id": "neg_09_complete_missing_plies",
+      "kind": "contradictory_status",
+      "reason": "status='complete' requires moves.length == completeness.analyzedPlyCount == input.expectedPlyCount"
+    },
+    {
+      "id": "neg_10_invalid_input_with_moves",
+      "kind": "contradictory_status",
+      "reason": "status='invalid_input' cannot have validated=true or non-empty moves"
+    },
+    {
+      "id": "neg_11_accuracy_set_while_pending",
+      "kind": "contradictory_accuracy",
+      "reason": "whiteAccuracyPct/blackAccuracyPct must be null while accuracyStatus='PENDING_SPEC_AND_VALIDATION'"
+    },
+    {
+      "id": "neg_12_wdl_source_with_null_wdl",
+      "kind": "contradictory_eval",
+      "reason": "expectedScoreSource='wdl_exact' requires non-null wdlWhite and stockfishEvaluated=true"
+    }
+  ]
+}

@@ -115,12 +115,48 @@ export const MoveList: React.FC<MoveListProps> = ({
           <span className="font-mono-ltr truncate">{step.san}</span>
         </span>
         {analyzed && (
-          <span
-            className={`font-mono-ltr text-[10px] shrink-0 ${
-              isActive ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
-            }`}
-          >
-            {formatEvalDisplay(analyzed.scoreAfter)}
+          <span className="flex items-center gap-1 shrink-0">
+            {analyzed.engineChoiceRank !== undefined && (
+              <span
+                className={`font-mono-ltr text-[9px] font-semibold ${
+                  isActive ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
+                }`}
+                title="ترتيب النقلة في اختيارات المحرك"
+              >
+                {analyzed.engineChoiceRank !== null ? `#${analyzed.engineChoiceRank}` : '>4'}
+              </span>
+            )}
+            {analyzed.confidence && (
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  analyzed.confidence === 'high'
+                    ? isActive
+                      ? 'bg-emerald-200'
+                      : 'bg-emerald-500'
+                    : analyzed.confidence === 'medium'
+                      ? isActive
+                        ? 'bg-amber-200'
+                        : 'bg-amber-500'
+                      : isActive
+                        ? 'bg-rose-200'
+                        : 'bg-rose-500'
+                }`}
+                title={
+                  analyzed.confidence === 'high'
+                    ? 'ثقة عالية'
+                    : analyzed.confidence === 'medium'
+                      ? 'ثقة متوسطة'
+                      : 'وضعية متأرجحة'
+                }
+              />
+            )}
+            <span
+              className={`font-mono-ltr text-[10px] shrink-0 ${
+                isActive ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'
+              }`}
+            >
+              {formatEvalDisplay(analyzed.scoreAfter)}
+            </span>
           </span>
         )}
       </button>

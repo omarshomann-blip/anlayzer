@@ -1,9 +1,9 @@
-name: Chess Analyzer Golden Tests (v4.4)
+name: ChessLab Golden Tests
 
 on:
-  push:
-    paths:
-      - 'scripts/**'
+  workflow_run:
+    workflows: ["ChessLab Auto Build Bundles"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       run_engine_determinism_check:
@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   golden-test:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -39,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y stockfish
-          printf "uci\nquit\n" | stockfish | grep -E "id name|id author" || true
+          printf "uci\nquit\n" | stockfish | grep -E "id name|id author"
 
       - name: Run Stockfish determinism & real Tablebase verification
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_engine_determinism_check == true }}

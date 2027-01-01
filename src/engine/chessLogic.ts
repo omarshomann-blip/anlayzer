@@ -32,6 +32,7 @@ export interface ParsedMoveStep {
 export interface ParsedGame {
   initialFen: string;
   pgn: string;
+  rawPgn?: string;
   headers: GameHeaders;
   steps: ParsedMoveStep[];
 }
@@ -184,9 +185,10 @@ export function parsePgnGame(rawPgn: string): ParsedGame {
 
   const loader = new Chess();
   try {
-    loader.loadPgn(trimmed, { strict: false });
-  } catch {
-    throw new Error('تعذر قراءة نص PGN. تأكد من صحة تنسيق النقلات الجبرية.');
+    loader.loadPgn(rawPgn, { strict: true });
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    throw new Error(`تعذر قراءة نص PGN بصرامة دون إصلاح صامت${detail}.`);
   }
 
   const rawHeaders = loader.getHeaders();
@@ -230,6 +232,12 @@ export function parsePgnGame(rawPgn: string): ParsedGame {
     });
   }
 
+  const parseElo = (val?: string): number | undefined => {
+    if (!val) return undefined;
+    const n = parseInt(val.trim(), 10);
+    return Number.isFinite(n) && n >= 100 && n <= 4000 ? n : undefined;
+  };
+
   const headers: GameHeaders = {
     White: rawHeaders.White || 'اللاعب الأبيض',
     Black: rawHeaders.Black || 'اللاعب الأسود',
@@ -238,11 +246,14 @@ export function parsePgnGame(rawPgn: string): ParsedGame {
     Date: rawHeaders.Date,
     ECO: rawHeaders.ECO,
     Opening: rawHeaders.Opening,
+    WhiteElo: parseElo(rawHeaders.WhiteElo),
+    BlackElo: parseElo(rawHeaders.BlackElo),
   };
 
   return {
     initialFen,
-    pgn: loader.pgn(),
+    pgn: rawPgn,
+    rawPgn,
     headers,
     steps,
   };

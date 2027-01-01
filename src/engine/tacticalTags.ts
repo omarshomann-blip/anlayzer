@@ -27,14 +27,14 @@ export const CLASSIFICATION_META: Record<
     textClass: 'text-[#8A6842] dark:text-[#D4B087]',
   },
   brilliant: {
-    labelAr: 'رائعة',
+    labelAr: 'مدهشة',
     symbol: '!!',
     colorHex: '#1BADA6',
     bgClass: 'bg-[#1BADA6]',
     textClass: 'text-[#16908A] dark:text-[#38D6CE]',
   },
   great: {
-    labelAr: 'عظيمة',
+    labelAr: 'رائعة',
     symbol: '!',
     colorHex: '#4E86C8',
     bgClass: 'bg-[#4E86C8]',
@@ -77,7 +77,7 @@ export const CLASSIFICATION_META: Record<
   },
   miss: {
     labelAr: 'فرصة ضائعة',
-    symbol: '✕',
+    symbol: 'X',
     colorHex: '#D95B5B',
     bgClass: 'bg-[#D95B5B]',
     textClass: 'text-[#B33D3D] dark:text-[#EB7A7A]',
@@ -237,11 +237,11 @@ export function explainMoveLocally(move: AnalyzedMove): string {
   }
 
   if (move.classification === 'brilliant') {
-    return `نقلة رائعة (!!) من ${playerAr}: التضحية في ${move.san} مدروسة بالكامل وتحافظ على أفضلية الموقف (${evalAfter}) مع ضغط مباشر${pvText ? ` عبر التفريع: ${pvText}` : ''}.`;
+    return `نقلة مدهشة (!!) من ${playerAr}: التضحية في ${move.san} مدروسة بالكامل وتحافظ على أفضلية الموقف (${evalAfter}) مع ضغط مباشر${pvText ? ` عبر التفريع: ${pvText}` : ''}.`;
   }
 
   if (move.classification === 'great') {
-    return `نقلة عظيمة (!) ووحيدة من ${playerAr}: النقلة ${move.san} هي الخيار الفريد الذي يحسم أو ينقذ الوضعية مقارنة بالبدائل المتاحة، وتبقي التقييم عند ${evalAfter}.`;
+    return `نقلة رائعة (!) ووحيدة من ${playerAr}: النقلة ${move.san} هي الخيار الفريد الذي يحسم أو ينقذ الوضعية مقارنة بالبدائل المتاحة، وتبقي التقييم عند ${evalAfter}.`;
   }
 
   if (move.classification === 'best' || move.classification === 'excellent' || move.classification === 'good') {

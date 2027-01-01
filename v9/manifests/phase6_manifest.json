@@ -1,0 +1,125 @@
+{
+  "phase": "phase6_final",
+  "generatedAtUtc": "2027-01-01T00:54:17Z",
+  "releaseReadiness": "READY_WITH_LIMITATIONS",
+  "nativeEngineStatus": "NATIVE_ENGINE_UNAVAILABLE",
+  "calibrationStatus": "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET",
+  "defaultPrimaryEngine": "v9",
+  "rollbackAvailable": true,
+  "protectedPhase1To4Check": {
+    "total": 57,
+    "missing": 0,
+    "changed": 0
+  },
+  "artifacts": [
+    {
+      "path": "tests/phase6_shadow_run.ts",
+      "sizeBytes": 12810,
+      "sha256": "2b893ff8f319dd6a1052ab7f512116bdee05f20d282bc60faa7088219132d707"
+    },
+    {
+      "path": "src/App.tsx",
+      "sizeBytes": 112308,
+      "sha256": "42abe13cff57d7a543de30836af505b5c2679fb4ad8a18da856a5dd0c01e566b"
+    },
+    {
+      "path": "src/v9/V9AnalysisPanel.tsx",
+      "sizeBytes": 23407,
+      "sha256": "32ed0a037b11bf5eddffcf19c28ac51924000efd99a00fe53b8356ee132932f0"
+    },
+    {
+      "path": "v9/PHASE_6_STATUS.json",
+      "sizeBytes": 2442,
+      "sha256": "a5f4e5fe0a8a740f889b0a8bff758593628180eb02188338628010bd5f4cd789"
+    },
+    {
+      "path": "v9/reports/PHASE_6_SHADOW_RUN_REPORT.md",
+      "sizeBytes": 6204,
+      "sha256": "5fbc00268d0a29b7cbdf1db760d47c312ee74dc9f3dee97241ad0569c7494ca7"
+    },
+    {
+      "path": "v9/reports/PHASE_6_PARITY_REPORT.md",
+      "sizeBytes": 6364,
+      "sha256": "c1494ca39032afe76e7ff48bad417747e29d05ffb93a21134a2946affeb719d3"
+    },
+    {
+      "path": "v9/reports/PHASE_6_CLEANUP_REPORT.md",
+      "sizeBytes": 5257,
+      "sha256": "13ea1839943313bc461d4299342a3e5b578b160773b2d2d38a7ee9712cd9a699"
+    },
+    {
+      "path": "v9/reports/PHASE_6_FINAL_RELEASE_READINESS.md",
+      "sizeBytes": 5611,
+      "sha256": "07e2715a18b58083c5f8a0b07dffa6a03dd0fb96535dd2399124c2b0b651efe7"
+    },
+    {
+      "path": "lab/archive/results_phase6_archive_manifest.json",
+      "sizeBytes": 4142,
+      "sha256": "606ad17b563e8987bd26e7b4623def2cdca399d1d6d433dd7e588be35e4d5062"
+    }
+  ],
+  "deliveryPackages": {
+    "reviewZip": {
+      "path": "chesslab-v9-phase6-review.zip",
+      "sizeBytes": 2423708,
+      "sha256": "9393b7a0d30446d91ccb6aef7f1d0afc7285cbaef3952e6053dc2793334ec1a1",
+      "fileCount": 282,
+      "uncompressedBytes": 8755346,
+      "crcVerified": true,
+      "sha256AllFilesVerified": true,
+      "embeddedManifest": "CHESSLAB_REVIEW_PACKAGE_MANIFEST.json"
+    },
+    "dataArchiveZip": {
+      "path": "chesslab-v9-phase6-data-archive.zip",
+      "sizeBytes": 2282708,
+      "sha256": "e2421c1271fc7595a40716e063f46be6c4a80a6a6032b5a8a84feab687ec9926"
+    },
+    "labRecoveryArchiveZip": {
+      "path": "lab/archive/results_phase6_archive_20261231.zip",
+      "sizeBytes": 2282708,
+      "sha256": "e2c0250bc02eba89f503c8ee989b11acf64632c83138381ec27ae2a85a3980b7"
+    }
+  },
+  "buildMetrics": {
+    "baselineRawBytes": 4747036,
+    "baselineGzipBytes": 1252510,
+    "phase6": {
+      "buildTimeSec": 3.67,
+      "jsChunkCount": 22,
+      "entryJs": {
+        "file": "index-CfWIyqah.js",
+        "raw": 1382566,
+        "gzip": 402439
+      },
+      "entryCss": {
+        "file": "index-B73VehZl.css",
+        "raw": 55154,
+        "gzip": 9868
+      },
+      "nodeLeaksInDist": []
+    },
+    "reductionRawPct": 70.9,
+    "reductionGzipPct": 67.9
+  },
+  "cleanupMetrics": {
+    "workspaceBeforeBytes": 59021620,
+    "workspaceAfterBytes": 32384273,
+    "netBytesSaved": 26637347,
+    "netPctSaved": 45.1,
+    "resultsFilesArchivedAndDeleted": 15,
+    "resultsDirPreservedEmpty": true,
+    "cacheDeleted": []
+  },
+  "tests": {
+    "tsTestsPassed": 39,
+    "tsTestsFailed": 0,
+    "tsTestsSkipped": 0,
+    "pythonContractsPassed": 45,
+    "pythonContractsTotal": 45,
+    "pythonPhase3CrossCheckOk": true,
+    "pythonPhase4CheckOk": true,
+    "tscLintExitCode": 0,
+    "viteBuildExitCode": 0,
+    "legacyGoldenTestPy": "NOT_RUN_MISSING_PYTHON_CHESS"
+  }
+}

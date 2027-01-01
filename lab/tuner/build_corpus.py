@@ -322,88 +322,14 @@ def _collect_holdout_games(
     chess_mod: Any,
     ap_mod: Any,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    rows: List[Dict[str, Any]] = []
-    anchor_skipped = 0
-    holdout_file = repo_root / "lab" / "data" / "holdout" / "holdout_games.json"
-    if not holdout_file.is_file():
-        return rows, anchor_skipped
-
-    data = json.loads(holdout_file.read_text(encoding="utf-8"))
-    games = data.get("games") or []
-    for g in games:
-        if not isinstance(g, dict) or not g.get("pgn"):
-            continue
-        gid = str(g.get("id") or "holdout_game").strip()
-        pgn_text = str(g["pgn"])
-        sha_raw = str(g.get("pgnSha256") or "").strip().lower()
-        sha_norm = _sha256_text(_normalize_pgn_text(pgn_text))
-        if gid in ex_ids or (sha_raw and sha_raw in ex_shas) or sha_norm in ex_shas:
-            anchor_skipped += 1
-            continue
-
-        cat = str(g.get("category") or "general")
-        if sf_path and chess_mod is not None and ap_mod is not None:
-            game_obj = chess_mod.pgn.read_game(io.StringIO(pgn_text))
-            if game_obj is None:
-                continue
-            outcome = _outcome_from_result(str(game_obj.headers.get("Result") or g.get("expectedResult") or "*"))
-            result = ap_mod.run_analysis(
-                pgn_text=pgn_text,
-                job_id=f"tuner_{gid}",
-                benchmark_mode=True,
-                no_cloud_eval=True,
-                no_tablebase=True,
-            )
-            report = result.get("report") if isinstance(result, dict) else {}
-            for mv in ((report or {}).get("moves") or []):
-                wl = mv.get("winLoss")
-                cpl = mv.get("cpLoss")
-                cls_label = mv.get("classification")
-                if wl is None or cpl is None or not cls_label or mv.get("isBook"):
-                    continue
-                ply = int(mv.get("ply") or 0)
-                phase = _phase_for_ply(ply)
-                rows.append(normalize_row({
-                    "gameId": gid,
-                    "ply": ply,
-                    "source": "holdout_stockfish",
-                    "evalSource": "stockfish",
-                    "stockfishEvaluated": True,
-                    "stockfishVersion": sf_version,
-                    "ratingBand": cat,
-                    "phase": phase,
-                    "band": f"holdout:{cat}:{phase}",
-                    "cpWhite": mv.get("evalAfter") if mv.get("evalAfter") is not None else mv.get("cpAfterWhite"),
-                    "outcome": outcome,
-                    "winLossPct": float(wl),
-                    "cpLoss": float(cpl),
-                    "label": str(cls_label).lower(),
-                    "depth": mv.get("depth"),
-                    "mateEvent": mv.get("mateEvent"),
-                }))
-        else:
-            res_hdr, sans = _parse_pgn_moves_stdlib(pgn_text)
-            outcome = _outcome_from_result(str(g.get("expectedResult") or res_hdr))
-            for idx, san in enumerate(sans, start=1):
-                phase = _phase_for_ply(idx)
-                rows.append(normalize_row({
-                    "gameId": gid,
-                    "ply": idx,
-                    "san": san,
-                    "source": "holdout_seed",
-                    "evalSource": "deterministic_repo_seed",
-                    "stockfishEvaluated": False,
-                    "ratingBand": cat,
-                    "phase": phase,
-                    "band": f"holdout:{cat}:{phase}",
-                    "cpWhite": None,
-                    "outcome": outcome,
-                    "winLossPct": None,
-                    "cpLoss": None,
-                    "label": None,
-                    "depth": 0,
-                }))
-    return rows, anchor_skipped
+    """Disabled in ChessLab V9: holdout games and analyzer self-labeling are strictly forbidden."""
+    _ = (repo_root, ex_ids, ex_shas, sf_path, sf_version, chess_mod, ap_mod)
+    print(
+        "CORPUS_HOLDOUT_BLOCKED: Refusing to read lab/data/holdout/holdout_games.json "
+        "or self-label via analyze_pgn.py (ChessLab V9 anti-leakage policy).",
+        file=sys.stderr,
+    )
+    return [], 0
 
 
 def _collect_openings_mini(
@@ -722,14 +648,22 @@ def build_corpus(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Build deterministic non-anchor ChessLab tuner corpus.")
+    parser = argparse.ArgumentParser(description="Legacy ChessLab corpus builder (SUSPENDED in V9).")
     parser.add_argument("--output", default=os.environ.get("CORPUS_OUTPUT_PATH", "").strip() or None)
-    parser.add_argument("--force", action="store_true", help="Rebuild corpus.jsonl even if valid file exists.")
+    parser.add_argument("--force", action="store_true", help="Rebuild legacy corpus (requires --allow-legacy-write).")
+    parser.add_argument("--allow-legacy-write", action="store_true", help="Explicit override (still blocks holdout/anchor83).")
     parser.add_argument("--min-rows", type=int, default=int(os.environ.get("MIN_CORPUS_ROWS", str(MIN_CORPUS_ROWS))))
     args = parser.parse_args(argv)
 
     repo_root = Path(__file__).resolve().parents[2]
     out_path = Path(args.output) if args.output else (repo_root / "lab" / "tuner" / "corpus.jsonl")
+    if not args.allow_legacy_write:
+        print(
+            "LEGACY_CORPUS_SUSPENDED: build_corpus.py is suspended in ChessLab V9. "
+            "Existing lab/tuner/corpus.jsonl is preserved as untrusted_legacy; use lab/tuner/v9_dataset.py.",
+            file=sys.stderr,
+        )
+        return 1
     summary = build_corpus(repo_root=repo_root, out_path=out_path, min_rows=max(1, args.min_rows), force_rebuild=args.force)
     return 0 if summary.get("ok") else 1
 

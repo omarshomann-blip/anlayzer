@@ -1,0 +1,75 @@
+{
+  "phase": "phase6_final",
+  "generatedAtUtc": "2027-01-01T00:54:00Z",
+  "releaseReadiness": "READY_WITH_LIMITATIONS",
+  "defaultPrimaryEngine": "v9",
+  "rollbackAvailable": true,
+  "rollbackStorageKey": "chesslab_primary_engine_v1",
+  "dualRunPrevention": true,
+  "v8AccuracyLeakInV9Ui": false,
+  "nativeEngineStatus": "NATIVE_ENGINE_UNAVAILABLE",
+  "wasmEngineVerified": {
+    "idName": "Stockfish 19 Lite WASM",
+    "version": "19",
+    "runtimeKind": "wasm",
+    "uciShowWdlSupported": true,
+    "artifactName": "stockfish-19-lite-single.wasm",
+    "sizeBytes": 1845971,
+    "sha256": "ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de"
+  },
+  "calibrationStatus": "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET",
+  "v9AccuracyStatus": "PENDING_SPEC_AND_VALIDATION",
+  "shadowRun": {
+    "script": "tests/phase6_shadow_run.ts",
+    "defectsFound": 0,
+    "operaMaxExpectedVsSigmoidDiffPct": 32.79,
+    "scholarsMaxExpectedVsSigmoidDiffPct": 5.86,
+    "multiPv3Ok": true,
+    "invalidInputsRejected": true
+  },
+  "tests": {
+    "tsTests": { "passed": 39, "failed": 0, "skipped": 0 },
+    "pythonContracts": { "passed": 45, "failed": 0, "total": 45 },
+    "pythonPhase3CrossCheck": { "ok": true, "checked": 41, "transitions": "12/12" },
+    "pythonPhase4Check": { "ok": true, "schemaValid": true, "corpusTotal": 204, "corpusRestrictedRedacted": 139 },
+    "tscLintExitCode": 0,
+    "viteBuildExitCode": 0,
+    "legacyGoldenTestPy": "NOT_RUN_MISSING_PYTHON_CHESS"
+  },
+  "browserVerification": {
+    "tool": "playwright-cli",
+    "defaultV9Visible": true,
+    "rollbackToV8Verified": true,
+    "restoreToV9Verified": true,
+    "mobile390x844Overflow": false,
+    "consoleErrors": 0,
+    "consoleWarnings": 0
+  },
+  "bundle": {
+    "baselineRawBytes": 4747036,
+    "baselineGzipBytes": 1252510,
+    "phase6EntryJs": "index-CfWIyqah.js",
+    "phase6RawBytes": 1382566,
+    "phase6GzipBytes": 402439,
+    "reductionRawPct": 70.9,
+    "reductionGzipPct": 67.9,
+    "jsChunks": 22,
+    "buildTimeSec": 3.67,
+    "nodeLeaksInDist": []
+  },
+  "cleanup": {
+    "resultsFilesVerifiedOnGitHubMain": "15/15",
+    "resultsFilesArchivedAndDeleted": 15,
+    "resultsDirPreservedEmpty": true,
+    "workspaceBeforeBytes": 59021620,
+    "workspaceAfterBytes": 32384273,
+    "netBytesSaved": 26637347,
+    "netPctSaved": 45.1,
+    "cacheDeletedCount": 0
+  },
+  "protectedPhase1To4Files": {
+    "total": 57,
+    "missing": 0,
+    "changed": 0
+  }
+}

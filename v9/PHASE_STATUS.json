@@ -1,0 +1,31 @@
+{
+  "contractVersion": "9.0.0",
+  "updatedAtUtc": "2026-12-31T12:06:00Z",
+  "phases": {
+    "phase1_foundation_contracts": {
+      "status": "LOCKED_UNCHANGED",
+      "fileCount": 7
+    },
+    "phase2_validation_and_engine": {
+      "status": "LOCKED_UNCHANGED",
+      "fileCount": 14,
+      "wasmVerified": true,
+      "nativeVerifiedInContainer": false
+    },
+    "phase3_scoring_and_reporting": {
+      "implementationStatus": "IMPLEMENTATION_COMPLETE",
+      "exitGateStatus": "PASSED",
+      "accuracyStatus": "PENDING_SPEC_AND_VALIDATION",
+      "classificationStatus": "UNAPPROVED_NULL"
+    },
+    "phase4_calibration_laboratory": {
+      "implementationStatus": "IMPLEMENTATION_COMPLETE",
+      "calibrationStatus": "CALIBRATION_BLOCKED",
+      "blockReason": "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET",
+      "externalHoldoutLocked": false,
+      "activeProfile": null,
+      "approvedAccuracyFormulaId": null,
+      "approvedClassificationThresholds": null
+    }
+  }
+}

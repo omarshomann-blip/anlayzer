@@ -1,0 +1,308 @@
+{
+  "packageName": "chesslab-v9-phase-3-4.zip",
+  "contractVersion": "9.0.0",
+  "generatedAtUtc": "2026-12-31T12:06:00Z",
+  "protectedBaselineCount": 21,
+  "protectedBaselineAllUnchanged": true,
+  "newFileCount": 34,
+  "newFiles": [
+    {
+      "path": "v9/PHASE_STATUS.json",
+      "sizeBytes": 978,
+      "sha256": "f69300ad243d24434666aff82f3c082e3bf6d52de4b2103245d9a63a976a0830"
+    },
+    {
+      "path": "v9/calibration/accuracyCalibration.ts",
+      "sizeBytes": 5071,
+      "sha256": "c8aa8c41708e694f26f239daa2b71931ee57a396a88230b5841dcdb2ac612517"
+    },
+    {
+      "path": "v9/calibration/calibrationMetrics.ts",
+      "sizeBytes": 12465,
+      "sha256": "8f126c5927d1f076c1d6365fb0cee1bb87e29d814fea0f8ec58735e44d9fadee"
+    },
+    {
+      "path": "v9/calibration/calibrationPipeline.ts",
+      "sizeBytes": 10590,
+      "sha256": "78887b79c91849105b58a2ae801a022384e7120ede1fbdb86a64980af2e725ef"
+    },
+    {
+      "path": "v9/calibration/calibrationReport.ts",
+      "sizeBytes": 2693,
+      "sha256": "59bb8d7b02197b8d54d6cc180fddbc5e96a72b3b3b721712673750c85113d8cf"
+    },
+    {
+      "path": "v9/calibration/classificationCalibration.ts",
+      "sizeBytes": 3884,
+      "sha256": "e9d67d19c1c23a7c83debd93e93ad9c998e8a238ec97abc114f3dd285c68b28d"
+    },
+    {
+      "path": "v9/calibration/dataset.schema.json",
+      "sizeBytes": 5032,
+      "sha256": "2ab2ef57bd1750bd0717c997d2e5a07ccdc96edf4e95d1b5a0549372c03850d0"
+    },
+    {
+      "path": "v9/calibration/datasetEligibility.ts",
+      "sizeBytes": 8112,
+      "sha256": "7995d0a02b4bdce72a3043e37bd4077aaf1407180d1ab2d95dfccd12897aafb7"
+    },
+    {
+      "path": "v9/calibration/index.ts",
+      "sizeBytes": 418,
+      "sha256": "e3f324bf57c4d91497d52339d0b234812a7460deda5c5839ebc11c0c5ad67cce"
+    },
+    {
+      "path": "v9/calibration/leakageGuard.ts",
+      "sizeBytes": 3600,
+      "sha256": "66b1c5de06e309bb7f36fe1b11adfa88612349491134df9d21d35ef7716cf729"
+    },
+    {
+      "path": "v9/calibration/lineage.ts",
+      "sizeBytes": 7367,
+      "sha256": "112f7accf9fd2b5b82dcb28ca3c11c4bb9e5e662e5db9dfe1274112e66c6cd79"
+    },
+    {
+      "path": "v9/calibration/provenance.ts",
+      "sizeBytes": 5717,
+      "sha256": "eb8d47cc010fb7cb150e639994980a50b50f97a6f104e277e3b530c52849e122"
+    },
+    {
+      "path": "v9/calibration/splitStrategy.ts",
+      "sizeBytes": 3029,
+      "sha256": "3b80c5e0ed85d9691c92d86347c90099055861c27694bb5a295aca6501713a6c"
+    },
+    {
+      "path": "v9/calibration/thresholdSearch.ts",
+      "sizeBytes": 5446,
+      "sha256": "91f53172a2b883b18e5baa6732ddec3d522e8d6236e15d1f4761ca9dcdd396d1"
+    },
+    {
+      "path": "v9/calibration/types.ts",
+      "sizeBytes": 6876,
+      "sha256": "a068b4e22090691f46ce57af110b4550a052fe0807106cd12ae97ed029047b59"
+    },
+    {
+      "path": "v9/reporting/index.ts",
+      "sizeBytes": 97,
+      "sha256": "e8f4eb12f874ec41027284dfbaadc468ca7027dfa62228dcdeb9e003a184035a"
+    },
+    {
+      "path": "v9/reporting/reportBuilder.ts",
+      "sizeBytes": 8368,
+      "sha256": "f678fbb8ae2d5792bc33a42ce7a9e92040b289f263c784ee9a32bb5f32a3ebfd"
+    },
+    {
+      "path": "v9/reporting/reportIntegrityGate.ts",
+      "sizeBytes": 38742,
+      "sha256": "0c625aa0f72f3df1843ac56e69bf78bf064a2b9a9984ac5dbd9c7bfa2c9f5962"
+    },
+    {
+      "path": "v9/reporting/types.ts",
+      "sizeBytes": 1793,
+      "sha256": "106df968b0fbe7f6ccbbcc0aecd2100c818584fa7f65511751a1c1feb2cdb372"
+    },
+    {
+      "path": "v9/reports/PHASE_3_4_FINAL_REPORT.md",
+      "sizeBytes": 8736,
+      "sha256": "47b95607c08ba05bf09b492537715bdc1e230b0d08b8f8eeabd6d47576c4a724"
+    },
+    {
+      "path": "v9/reports/PHASE_3_REPORT.md",
+      "sizeBytes": 2967,
+      "sha256": "dfca4b3f231761db1c17a6674e4ab6bb1601d6866af77e243d7b10c7ee7fe2c1"
+    },
+    {
+      "path": "v9/reports/PHASE_4_REPORT.md",
+      "sizeBytes": 4378,
+      "sha256": "8c63f7b907ee39d4d31068ca51b067e0a38ad904d103080c9e8b1cd394f07ca2"
+    },
+    {
+      "path": "v9/scoring/expectedScore.ts",
+      "sizeBytes": 5415,
+      "sha256": "189f94509c6f73993ce9d878688473f9c120c5992d439b4a8d6bf3a73f77dec7"
+    },
+    {
+      "path": "v9/scoring/index.ts",
+      "sizeBytes": 191,
+      "sha256": "cec07dbfe3e3fd49e38b8ada05cfe71f1cbe3adb2e7fadf13ebf0745d9631019"
+    },
+    {
+      "path": "v9/scoring/moveLoss.ts",
+      "sizeBytes": 3401,
+      "sha256": "70da181b05698fd90103851be7927b9a5fb83983243aeb370064f79df520f746"
+    },
+    {
+      "path": "v9/scoring/scoreTransitions.ts",
+      "sizeBytes": 4367,
+      "sha256": "e0d9d15fb38298977d584f4e965057ffec2889a7bf4f33d531c44cec37d097a9"
+    },
+    {
+      "path": "v9/scoring/scoringEngine.ts",
+      "sizeBytes": 3399,
+      "sha256": "8b56f607349d2e4127eeefddf5b20f1957157d92f114c3fabe7b63387701c31c"
+    },
+    {
+      "path": "v9/scoring/types.ts",
+      "sizeBytes": 3355,
+      "sha256": "56a3088515c4e46da053c603d7da3b3cebdccb56d68a30d9256e3ba77db3e931"
+    },
+    {
+      "path": "v9/scoring/wdlNormalization.ts",
+      "sizeBytes": 2430,
+      "sha256": "7a052743bc82668dfdb1970a8cdc3aa807c36de4ea77a5c317de99a02f779644"
+    },
+    {
+      "path": "v9/tests/calibration.test.ts",
+      "sizeBytes": 17176,
+      "sha256": "cdd9703f755c90d670e32ec60cf071bf25fbd1dd12067dbed4999469f5969fc7"
+    },
+    {
+      "path": "v9/tests/golden_scoring_vectors_v9.json",
+      "sizeBytes": 11026,
+      "sha256": "9cc3820ad6913d5728817f5b631aba62705a42c8716f00f44d32c276c80a0502"
+    },
+    {
+      "path": "v9/tests/scoring_reporting.test.ts",
+      "sizeBytes": 19381,
+      "sha256": "5d93b6f6768a2d82b4e27f85b8b224dd539a588bc4b46471252b61e783c869fa"
+    },
+    {
+      "path": "v9/tests/validate_phase3_python.py",
+      "sizeBytes": 6552,
+      "sha256": "5721360eb70511ef8c2b5d363dbd9337a5e14016fa303c9e70e7f45ae15d6690"
+    },
+    {
+      "path": "v9/tests/validate_phase4_python.py",
+      "sizeBytes": 3063,
+      "sha256": "5d0826166fa1ceaaf0c200f5e1ccf7e32615ff659c20aba3bd82289d2d6cab6d"
+    }
+  ],
+  "protectedBaselineFiles": [
+    {
+      "path": "v9/README.md",
+      "sizeBytes": 5469,
+      "sha256": "ffef279a40a664b0a85160f780764a46d38f6f5f89415232af36790398f372e2",
+      "unchanged": true
+    },
+    {
+      "path": "v9/VERSION.json",
+      "sizeBytes": 1002,
+      "sha256": "c8dc6389b4ab86fda765a599aaf48ba0e8754b1091fddba2cdd1482bae4a2ad6",
+      "unchanged": true
+    },
+    {
+      "path": "v9/config/params_v9.json",
+      "sizeBytes": 4440,
+      "sha256": "c3676332e9194bad1a48661fd752838513ab743dcf7f46c0f303ac7c9b132679",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/index.ts",
+      "sizeBytes": 148,
+      "sha256": "0e008cdaa0066921249b6cd737dc8c5817e634d2ace6574f46cf00b9ab3345f9",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/nativeAdapter.ts",
+      "sizeBytes": 6151,
+      "sha256": "f480711a2928947d6ab25618ef005f57e91defaefe3e26941d696e6b89a18639",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/types.ts",
+      "sizeBytes": 4851,
+      "sha256": "d004e2e9191d4ed6e4e00a7cf5efc6bdfd90a0c4db649f4189bf709699e61f0a",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/uciParser.ts",
+      "sizeBytes": 10209,
+      "sha256": "8d569be5ab1f7bafb32ac1adbfc7657a19c89f1e0ee727527f6fa309beea26b3",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/uciSession.ts",
+      "sizeBytes": 20701,
+      "sha256": "bebd37630eb5bcc7d7cd82a8efe8d6fd1d6beff03b4c254f5fda3acc24fe8958",
+      "unchanged": true
+    },
+    {
+      "path": "v9/engine/wasmAdapter.ts",
+      "sizeBytes": 6374,
+      "sha256": "17cfad926239a870bf8d397b5966fe43f8d8e53126bd7b53323d47f337e12b67",
+      "unchanged": true
+    },
+    {
+      "path": "v9/schemas/analysis_v9.schema.json",
+      "sizeBytes": 22022,
+      "sha256": "e802a9b567b4e98fda4ea68987e5dfc926e5871c1ac52a9d95be016afd26aa2c",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/engine_adapter.test.ts",
+      "sizeBytes": 17146,
+      "sha256": "4b9af5f766f4936acc9e722f5bf50ec617f526094747b96075ec9d5e71c7b750",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/golden_math_vectors.json",
+      "sizeBytes": 12212,
+      "sha256": "5e7ce69c9ccd36f175ae5aafa6ac5bdff0941e3ccd7b0aaa1a44bcdce068f373",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/validate_contracts.py",
+      "sizeBytes": 25526,
+      "sha256": "a4e0a6b6ba93a68e3968e70dc95bb4341bcdb9fc8b25984f638bcc89816d52d8",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/validate_contracts.test.ts",
+      "sizeBytes": 8520,
+      "sha256": "cc85b51a59a7bc5fcc68d1b6165325fb80365d9c19d3c9d64490703dc143d163",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/validate_stage_a_fixtures.py",
+      "sizeBytes": 1505,
+      "sha256": "44d276b87a4ea7c908edb63754d1dbf4f3e66cb310f8dd209fe2f47a0020a364",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/validation.test.ts",
+      "sizeBytes": 5881,
+      "sha256": "dec7b7596f4e9d6d5355d77c4708f151db0234866631bea929c0dbb666c507ae",
+      "unchanged": true
+    },
+    {
+      "path": "v9/tests/validation_fixtures.json",
+      "sizeBytes": 10585,
+      "sha256": "af9280eec679d7217a9e2cc523bd34e85636b61f3ca324da1cb50b5bd6931f98",
+      "unchanged": true
+    },
+    {
+      "path": "v9/validation/fenValidator.ts",
+      "sizeBytes": 12451,
+      "sha256": "14c99cfc855854ab53973af9d7dba9fe9110e5b6fd435f2d0b3ee1f828b48c37",
+      "unchanged": true
+    },
+    {
+      "path": "v9/validation/index.ts",
+      "sizeBytes": 89,
+      "sha256": "8b6f942d801f2b39658135233fe6e4bd8e7f54901cd32456cffbf0246e9940a7",
+      "unchanged": true
+    },
+    {
+      "path": "v9/validation/pgnValidator.ts",
+      "sizeBytes": 16091,
+      "sha256": "91a22e1c3c959f6dcaa0092598a0555378ab46036f8d0a9f59fe3b4abe9ae2d2",
+      "unchanged": true
+    },
+    {
+      "path": "v9/validation/types.ts",
+      "sizeBytes": 3500,
+      "sha256": "cab74e858e55e700a87ea67796b4d9d7dedef5ef0551b3e996b1cf02a397c194",
+      "unchanged": true
+    }
+  ]
+}

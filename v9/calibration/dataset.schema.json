@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chesslab.local/v9/calibration/dataset.schema.json",
+  "title": "ChessLab V9 Calibration Dataset Contract",
+  "description": "Strict dataset & record provenance schema for ChessLab V9 Phase 4 Calibration Laboratory. Forbids synthetic, legacy deterministic_repo_seed, restricted holdout/anchor/canary/core8 sources, and unverified labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "datasetVersion",
+    "taskType",
+    "source",
+    "license",
+    "collectionMethod",
+    "collectedAtUtc",
+    "evaluatorIdentity",
+    "evaluatorSettings",
+    "referenceIsIndependent",
+    "externalHoldoutLocked",
+    "records"
+  ],
+  "properties": {
+    "datasetVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "taskType": {
+      "type": "string",
+      "enum": [
+        "wdl_outcome",
+        "move_quality",
+        "move_accuracy"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1
+    },
+    "collectionMethod": {
+      "type": "string",
+      "minLength": 1
+    },
+    "collectedAtUtc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "evaluatorIdentity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evaluatorSettings": {
+      "type": "object"
+    },
+    "referenceIsIndependent": {
+      "type": "boolean"
+    },
+    "externalHoldoutLocked": {
+      "type": "boolean"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/calibrationRecord"
+      }
+    }
+  },
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "calibrationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recordId",
+        "gameId",
+        "gameLineage",
+        "sourceGameRef",
+        "fen",
+        "normalizedPositionFingerprint",
+        "symmetryFingerprint",
+        "normalizedPgnFingerprint",
+        "evaluatorIdentity",
+        "evaluatorSettings",
+        "evaluationTimestamp",
+        "taskType",
+        "labels",
+        "labelProvenance",
+        "confidence",
+        "splitGroup",
+        "stockfishEvaluated",
+        "sideToMove",
+        "expectedScoreLossPct",
+        "cpLoss"
+      ],
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1 },
+        "gameId": { "type": "string", "minLength": 1 },
+        "gameLineage": { "type": "string", "minLength": 1 },
+        "sourceGameRef": { "type": "string", "minLength": 1 },
+        "fen": { "type": "string", "minLength": 1 },
+        "normalizedPositionFingerprint": { "$ref": "#/$defs/sha256Hex" },
+        "symmetryFingerprint": { "$ref": "#/$defs/sha256Hex" },
+        "normalizedPgnFingerprint": {
+          "oneOf": [{ "$ref": "#/$defs/sha256Hex" }, { "type": "null" }]
+        },
+        "evaluatorIdentity": { "type": "string", "minLength": 1 },
+        "evaluatorSettings": { "type": "object" },
+        "evaluationTimestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "taskType": {
+          "type": "string",
+          "enum": ["wdl_outcome", "move_quality", "move_accuracy"]
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "wdlOutcome": {
+              "type": ["integer", "null"],
+              "enum": [0, 1, 2, null]
+            },
+            "predictedWdlProbs": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": { "type": "number", "minimum": 0, "maximum": 1 }
+                },
+                { "type": "null" }
+              ]
+            },
+            "expectedScoreActualWhite": {
+              "type": ["number", "null"],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "expectedScorePredictedWhite": {
+              "type": ["number", "null"],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "moveQualityClass": { "type": ["string", "null"] },
+            "humanAccuracyPct": {
+              "type": ["number", "null"],
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "labelProvenance": { "type": "string", "minLength": 1 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "splitGroup": { "type": "string", "minLength": 1 },
+        "stockfishEvaluated": { "type": "boolean" },
+        "sideToMove": { "type": "string", "enum": ["w", "b"] },
+        "expectedScoreLossPct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "cpLoss": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "_description": "Reference schema for declarative regression files named reg_YYYYMMDD_slug.json inside tests/regressions/. This file is skipped as a test case and validated only as JSON.",
+  "supportedKinds": [
+    "classify_move",
+    "oracle_compare",
+    "eval_diff_bounds"
+  ],
+  "cases": [
+    {
+      "id": "example_zero_loss_best",
+      "kind": "classify_move",
+      "input": {
+        "is_book": false,
+        "legal_moves_count": 20,
+        "mover_white": true,
+        "played_uci": "e2e4",
+        "played_san": "e4",
+        "best_move_uci": "e2e4",
+        "win_before": 52.0,
+        "win_loss": 0.0,
+        "cp_loss": 0,
+        "mate_event": null,
+        "pv_gap_win12": 1.0,
+        "is_real_sacrifice": false,
+        "played_cp_mover": 25,
+        "win_after": 52.0
+      },
+      "expected": {
+        "classification": "best"
+      }
+    }
+  ]
+}

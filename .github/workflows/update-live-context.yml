@@ -5,9 +5,9 @@ on:
     workflows:
       - "Analyze Chess PGN"
       - "ChessLab Golden Tests"
-      - "ChessLab AI Watchdog"
+      - "ChessLab Read-Only Watchdog"
       - "ChessLab Auto Build Bundles"
-      - "ChessLab Daily Tuner"
+      - "ChessLab Tuner (Suspended)"
       - "ChessLab API Key Check"
       - "ChessLab PR Guard"
       - "ChessLab Benchmark Suite"

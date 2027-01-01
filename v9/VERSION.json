@@ -1,0 +1,27 @@
+{
+  "major": 9,
+  "version": "9.0.0-alpha.1",
+  "schemaVersion": "9.0.0",
+  "paramsContractVersion": "9.0.0",
+  "phase": "phase-1-foundation-contracts",
+  "status": "draft_foundation",
+  "engineTarget": {
+    "family": "Stockfish",
+    "intendedMajor": 19,
+    "nativeVerifiedInBuildEnv": false,
+    "wasmVerifiedInBuildEnv": true,
+    "wasmPackageObserved": "stockfish@19.0.2 (Stockfish 19 WASM Multithreaded)"
+  },
+  "unitsPolicy": {
+    "percentages": "0..100",
+    "expectedScoreMetric": "expectedScorePctWhite",
+    "cpLoss": "non_negative_integer_cp_only_for_cp_to_cp",
+    "wdlScale": "permille_0_1000_sum_1000_white_perspective"
+  },
+  "unresolvedDecisions": [
+    "accuracyPct formula and validation protocol (no V8 formula or coefficient carried over)",
+    "classification thresholds for V9 (pending independent calibration laboratory)",
+    "native Stockfish 19 UCI_ShowWDL verification on Linux CI runner",
+    "exact calibration reference dataset and locked external holdout vault"
+  ]
+}

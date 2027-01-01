@@ -1,0 +1,84 @@
+{
+  "phase": "v9_release_hardening",
+  "generatedAtUtc": "2027-01-01T01:26:30Z",
+  "status": "HARDENING_COMPLETE_WITH_LIMITATIONS",
+  "defaultPrimaryEngine": "v9",
+  "rollbackAvailable": true,
+  "nativeEngineStatus": "NATIVE_ENGINE_UNAVAILABLE",
+  "calibrationStatus": "CALIBRATION_BLOCKED_NO_ELIGIBLE_DATASET",
+  "calibrationFields": {
+    "whiteAccuracyPct": null,
+    "blackAccuracyPct": null,
+    "classification": null,
+    "activeProfile": null
+  },
+  "fixesCompleted": {
+    "pgnStrictRawPassThrough": true,
+    "pgnSilentRepairRemoved": true,
+    "multiGameBatchSupportAndPartialReject": true,
+    "shadowRunDynamicDefectDetector": true,
+    "shadowRunHardcodedDefectsRemoved": true,
+    "standaloneFenUiAndBoardPreview": true,
+    "jobAndDedupTtlBoundedLifecycle": true,
+    "terminalSideToMoveExtractionFixed": true,
+    "reportLocalStorageQuotaSafeAndJsonImportExport": true,
+    "lossTransitionLabelsAlignedWithPhase3": true
+  },
+  "retentionPolicy": {
+    "maxStoredJobs": 20,
+    "maxDedupKeys": 50,
+    "dedupWindowMs": 300000,
+    "jobRetentionMs": 900000,
+    "maxPgnPlies": 240,
+    "maxBatchGames": 25,
+    "maxBatchTotalPlies": 600
+  },
+  "shadowRun": {
+    "detectorMode": "DYNAMIC_INVARIANT_AND_PARITY_DETECTOR_V1",
+    "defectsFound": 0,
+    "countsByCategory": {
+      "expected_semantic_difference": 43,
+      "actual_functional_defect": 0,
+      "invalid_input": 2,
+      "engine_failure": 0,
+      "reporting_inconsistency": 0,
+      "incomplete_analysis": 0
+    },
+    "multiPv3LinesReturned": 3,
+    "invalidInputsRejected": true
+  },
+  "tests": {
+    "allTsTests": { "passed": 46, "failed": 0, "skipped": 0 },
+    "hardeningSuite": { "passed": 7, "failed": 0, "skipped": 0 },
+    "pythonContracts": { "passed": 45, "failed": 0, "total": 45 },
+    "pythonPhase3CrossCheck": { "ok": true, "checked": 41, "transitions": "12/12" },
+    "pythonPhase4Check": { "ok": true, "schemaValid": true, "corpusTotal": 204 },
+    "tscLintExitCode": 0,
+    "viteBuildExitCode": 0,
+    "legacyGoldenTestPy": "NOT_RUN_MISSING_PYTHON_CHESS"
+  },
+  "browserVerification": {
+    "tool": "playwright-cli",
+    "desktop1440x900FenE2E": true,
+    "invalidFenDiagnosticsShown": true,
+    "mobile390x844Overflow": false,
+    "appConsoleErrors": 0,
+    "externalLichess429Errors": 1
+  },
+  "protectedPhase1To4Files": {
+    "total": 57,
+    "missing": 0,
+    "changed": 0
+  },
+  "bundle": {
+    "baselineRawBytes": 4747036,
+    "baselineGzipBytes": 1252510,
+    "hardeningEntryJs": "index-BF_OrFs6.js",
+    "hardeningRawBytes": 1389625,
+    "hardeningGzipBytes": 404860,
+    "reductionRawPct": 70.7,
+    "reductionGzipPct": 67.7,
+    "jsChunks": 22,
+    "buildTimeSec": 1.25
+  }
+}

@@ -25,8 +25,22 @@ from pathlib import Path
 from typing import Any, List, Optional, Sequence, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PROTECTED_PREFIXES = ("lab/state/", "lab/archive/")
-PROTECTED_EXACT = ("lab/data/anchor83.sha256",)
+PROTECTED_PREFIXES = (
+    "lab/state/",
+    "lab/archive/",
+    "lab/data/anchor83/",
+    "lab/data/holdout/",
+    "holdout/",
+    "scripts/analyzer_core/",
+    ".github/workflows/",
+)
+PROTECTED_EXACT = (
+    "lab/data/anchor83.sha256",
+    "scripts/anchor_83.sha256",
+    "scripts/review_config.json",
+    "PROTECTED_PATHS.txt",
+    "lab/config/PROTECTED_PATHS.txt",
+)
 
 
 def _run(cmd: Sequence[str], cwd: Path = REPO_ROOT, timeout: int = 180) -> subprocess.CompletedProcess[str]:

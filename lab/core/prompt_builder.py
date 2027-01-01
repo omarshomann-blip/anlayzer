@@ -587,6 +587,10 @@ def _classify_root_cause_family(defect: Dict[str, Any]) -> str:
     game_id = str(ev.get("gameId") or "").lower()
     div_type = str(ev.get("divergenceType") or "").lower()
 
+    if cat in ("invalid_input", "pgn_invalid") or fp.startswith("invalid_input:") or "empty_pgn" in fp or "invalid_fen" in fp:
+        return "مدخلات شطرنجية غير صالحة (empty_pgn / invalid_fen / invalid_input)"
+    if cat in ("analyzer_crash", "analyzer_missing", "analyzer_schema") or fp.startswith("analyzer_exit_nonzero") or fp in ("analyzer_timeout", "analyzer_spawn_error"):
+        return "أخطاء تشغيل أو انهيار عملية المحلل (analyzer_crash / exit_nonzero)"
     if div_type == "best_move_penalized" or "best_move_penalized" in fp or (
         san and best_san and san == best_san and expected in ("best", "excellent", "brilliant", "great")
         and actual in ("inaccuracy", "mistake", "blunder", "miss")

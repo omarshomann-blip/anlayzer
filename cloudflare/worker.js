@@ -262,19 +262,39 @@ async function readRepoJson(env, path, fetchImpl = fetch) {
     return { ok: false, status: 0, error: "GITHUB_PAT (أو GH_PAT) غير مضبوط في متغيرات Worker.", data: null, sha: null };
   }
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-  const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
+  const baseUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
+  const url = `${baseUrl}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}&t=${Date.now()}`;
   const res = await fetchImpl(url, {
     method: "GET",
-    headers: noCacheHeaders(cfg.token),
+    headers: noCacheHeaders(cfg.token, { Accept: "application/vnd.github.raw+json" }),
     cf: { cacheTtl: 0, cacheEverything: false },
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     return { ok: false, status: res.status, error: redactSecrets(`HTTP ${res.status}: ${body.slice(0, 120)}`, env), data: null, sha: null };
   }
-  const meta = await res.json();
-  const text = decodeBase64Utf8(meta.content || "");
-  return { ok: true, status: res.status, data: JSON.parse(text), sha: meta.sha || null, error: null };
+  const rawBody = await res.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawBody);
+  } catch (err) {
+    return { ok: false, status: res.status, error: `JSON parse error: ${err.message}`, data: null, sha: null };
+  }
+  // If GitHub returned a Contents metadata wrapper (e.g. >1MB encoding: "none"), fetch via git/blobs/{sha}
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.type === "file" && parsed.sha && (parsed.encoding === "none" || (typeof parsed.content === "string" && parsed.content === ""))) {
+    const blobRes = await fetchImpl(`${baseUrl}/git/blobs/${encodeURIComponent(parsed.sha)}`, {
+      method: "GET",
+      headers: noCacheHeaders(cfg.token, { Accept: "application/vnd.github+json" }),
+      cf: { cacheTtl: 0, cacheEverything: false },
+    });
+    if (!blobRes.ok) {
+      return { ok: false, status: blobRes.status, error: `Blob fetch HTTP ${blobRes.status}`, data: null, sha: parsed.sha };
+    }
+    const blobJson = await blobRes.json();
+    const text = decodeBase64Utf8(blobJson.content || "");
+    return { ok: true, status: blobRes.status, data: JSON.parse(text), sha: parsed.sha, error: null };
+  }
+  return { ok: true, status: res.status, data: parsed, sha: res.headers.get("etag") || null, error: null };
 }
 
 async function readRepoText(env, path, fetchImpl = fetch) {

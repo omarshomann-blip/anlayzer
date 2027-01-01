@@ -1,14 +1,17 @@
-name: ChessLab Daily Tuner
+name: ChessLab Tuner (Suspended)
 
 on:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
+      confirm_v9_run:
+        description: 'Type YES_V9_VALIDATED to allow manual validation dry-run (training suspended)'
+        required: false
+        default: 'NO'
+        type: string
       dry_run:
         description: 'Evaluate only without opening PR or sending Telegram'
         required: false
-        default: 'false'
+        default: 'true'
         type: string
 
 concurrency:
@@ -16,19 +19,19 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
   actions: read
 
 jobs:
   daily_tuner:
+    if: github.event.inputs.confirm_v9_run == 'YES_V9_VALIDATED'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (read-only)
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -39,56 +42,24 @@ jobs:
         id: deps
         run: pip install --no-cache-dir python-chess
 
-      - name: Install Stockfish 19 (verify executable & export STOCKFISH_PATH)
-        id: stockfish
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/sf19
-          if curl -fsSL -o /tmp/sf19/stockfish.tar "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-ubuntu-x86-64-avx2.tar"; then
-            tar -xf /tmp/sf19/stockfish.tar -C /tmp/sf19
-            SF_BIN="$(find /tmp/sf19 -type f -name 'stockfish*' | head -n 1)"
-            chmod +x "$SF_BIN"
-            sudo mv "$SF_BIN" /usr/local/bin/stockfish
-          else
-            sudo apt-get update -y
-            sudo apt-get install -y stockfish
-          fi
-          SF_EXE="$(command -v stockfish)"
-          test -x "$SF_EXE"
-          echo "STOCKFISH_PATH=$SF_EXE" >> "$GITHUB_ENV"
-          echo "Using STOCKFISH_PATH=$SF_EXE"
-          printf "uci\nquit\n" | "$SF_EXE" | grep -E "id name|id author"
-
-      - name: Cache non-anchor tuner corpus
+      - name: Cache non-holdout V9 dataset tooling metadata
         uses: actions/cache@v4
         with:
-          path: lab/tuner/corpus.jsonl
-          key: chesslab-tuner-corpus-${{ hashFiles('lab/tuner/build_corpus.py', 'lab/data/openings_mini.json', 'lab/data/holdout/holdout_games.json', 'lab/core/game_factory.py', 'scripts/analyze_pgn.py') }}
+          path: lab/tuner/.v9_cache
+          key: chesslab-tuner-v9-${{ hashFiles('lab/tuner/v9_dataset.py', 'lab/data/openings_mini.json', 'scripts/analyze_pgn.py') }}
 
-      - name: Verify or build non-anchor tuner corpus
+      - name: Verify V9 dataset gate (rejects legacy untrusted corpus & holdout leakage)
         id: corpus
         env:
           PYTHONUNBUFFERED: '1'
         run: |
-          python3 -m lab.tuner.build_corpus
           python3 - <<'PY'
           import json
           from pathlib import Path
-          p = Path("lab/tuner/corpus.jsonl")
-          if not p.is_file() or p.stat().st_size == 0:
-              raise SystemExit("ERROR: lab/tuner/corpus.jsonl is missing or empty after build step.")
-          lines = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
-          valid = 0
-          sf_rows = 0
-          for ln in lines:
-              obj = json.loads(ln)
-              if isinstance(obj, dict):
-                  valid += 1
-                  if obj.get("stockfishEvaluated") is True:
-                      sf_rows += 1
-          if valid == 0:
-              raise SystemExit("ERROR: lab/tuner/corpus.jsonl contains 0 valid JSON objects.")
-          print(f"VERIFIED_CORPUS_LINES={valid} STOCKFISH_ROWS={sf_rows}")
+          from lab.tuner.v9_dataset import classify_legacy_corpus_file, validate_v9_dataset
+          legacy = classify_legacy_corpus_file(Path("lab/tuner/corpus.jsonl"))
+          print("LEGACY_CORPUS_AUDIT=" + json.dumps(legacy, ensure_ascii=False))
+          raise SystemExit("SUSPENDED: Legacy corpus.jsonl is untrusted_legacy. Provide a verified V9 independent-Stockfish dataset before enabling tuning.")
           PY
 
       - name: Run 6 deterministic math checks
@@ -101,131 +72,9 @@ jobs:
           PYTHONPATH: '.'
         run: python3 scripts/golden_test.py
 
-      - name: Run benchmark_runner.py smoke verification
-        id: bench
-        env:
-          BENCHMARK_MODE: '1'
-          NO_CLOUD_EVAL: '1'
-          NO_TABLEBASE: '1'
-          BENCHMARK_SINGLE_GAME: 'scholars_mate_trap'
-        run: python3 scripts/benchmark_runner.py
-
-      - name: Run isolated daily tuner (PR-only, never pushes main)
+      - name: Run dry-run tuner check (PR creation disabled while suspended)
         id: tuner
         env:
-          TUNER_DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GH_PAT: ${{ secrets.GH_PAT || '' }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          TUNER_DRY_RUN: '1'
           PYTHONUNBUFFERED: '1'
-        run: python3 -m lab.tuner.run_daily
-
-      - name: Notify Telegram on workflow success (skip on dry_run)
-        if: success() && github.event.inputs.dry_run != 'true'
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, urllib.error, urllib.request
-          def clean(v: str) -> str:
-              v = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", v or "")
-              return v.strip().strip('"').strip("'")
-          tok = clean(os.environ.get("TELEGRAM_BOT_TOKEN", ""))
-          cid = clean(os.environ.get("TELEGRAM_CHAT_ID", ""))
-          url = os.environ.get("RUN_URL", "")
-          if not tok or not cid:
-              print(f"TELEGRAM_NOTIFY_SKIPPED token_present={bool(tok)} chat_id_present={bool(cid)}")
-              raise SystemExit(1)
-          payload = {
-              "chat_id": cid,
-              "text": f"✅ اكتمل مسار المُحسِّن اليومي (auto-tuner.yml) بنجاح.\nالسجل: {url}",
-              "disable_web_page_preview": True,
-          }
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{tok}/sendMessage",
-              data=json.dumps(payload).encode("utf-8"),
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  raw = resp.read().decode("utf-8", errors="replace")
-                  data = json.loads(raw) if raw else {}
-                  ok = bool(data.get("ok"))
-                  print(f"TELEGRAM_NOTIFY_HTTP={resp.status} ok={str(ok).lower()}")
-                  if not ok:
-                      raise SystemExit(1)
-          except urllib.error.HTTPError as exc:
-              print(f"TELEGRAM_NOTIFY_HTTP={exc.code} ok=false")
-              raise SystemExit(1)
-          except Exception as exc:
-              print(f"TELEGRAM_NOTIFY_ERROR={type(exc).__name__} ok=false")
-              raise SystemExit(1)
-          PY
-
-      - name: Notify Telegram on workflow failure (never silent)
-        if: failure()
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          STEP_DEPS: ${{ steps.deps.outcome }}
-          STEP_SF: ${{ steps.stockfish.outcome }}
-          STEP_CORPUS: ${{ steps.corpus.outcome }}
-          STEP_MATH: ${{ steps.math.outcome }}
-          STEP_GOLDEN: ${{ steps.golden.outcome }}
-          STEP_BENCH: ${{ steps.bench.outcome }}
-          STEP_TUNER: ${{ steps.tuner.outcome }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, urllib.error, urllib.request
-          def clean(v: str) -> str:
-              v = re.sub(r"[\u200b-\u200f\u202a-\u202e\ufeff]", "", v or "")
-              return v.strip().strip('"').strip("'")
-          tok = clean(os.environ.get("TELEGRAM_BOT_TOKEN", ""))
-          cid = clean(os.environ.get("TELEGRAM_CHAT_ID", ""))
-          url = os.environ.get("RUN_URL", "")
-          step_map = [
-              ("deps", os.environ.get("STEP_DEPS", "")),
-              ("stockfish", os.environ.get("STEP_SF", "")),
-              ("corpus", os.environ.get("STEP_CORPUS", "")),
-              ("math_checks", os.environ.get("STEP_MATH", "")),
-              ("golden_test", os.environ.get("STEP_GOLDEN", "")),
-              ("benchmark_runner", os.environ.get("STEP_BENCH", "")),
-              ("run_daily", os.environ.get("STEP_TUNER", "")),
-          ]
-          failed = [name for name, st in step_map if st == "failure"]
-          failed_label = ", ".join(failed) if failed else "unknown"
-          if not tok or not cid:
-              print(f"TELEGRAM_NOTIFY_SKIPPED failed_step={failed_label} token_present={bool(tok)} chat_id_present={bool(cid)}")
-              raise SystemExit(1)
-          payload = {
-              "chat_id": cid,
-              "text": f"⛔ فشل مسار المُحسِّن اليومي (auto-tuner.yml).\nالخطوة الفاشلة: {failed_label}\nراجع سجل التشغيل: {url}",
-              "disable_web_page_preview": True,
-          }
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{tok}/sendMessage",
-              data=json.dumps(payload).encode("utf-8"),
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  raw = resp.read().decode("utf-8", errors="replace")
-                  data = json.loads(raw) if raw else {}
-                  ok = bool(data.get("ok"))
-                  print(f"TELEGRAM_NOTIFY_HTTP={resp.status} ok={str(ok).lower()} failed_step={failed_label}")
-                  if not ok:
-                      raise SystemExit(1)
-          except urllib.error.HTTPError as exc:
-              print(f"TELEGRAM_NOTIFY_HTTP={exc.code} ok=false failed_step={failed_label}")
-              raise SystemExit(1)
-          except Exception as exc:
-              print(f"TELEGRAM_NOTIFY_ERROR={type(exc).__name__} ok=false failed_step={failed_label}")
-              raise SystemExit(1)
-          PY
+        run: python3 -m lab.tuner.run_daily --dry-run

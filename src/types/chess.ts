@@ -1,4 +1,10 @@
-import type { ComprehensiveReviewReport } from '../review/types';
+import type {
+  CoachCardThreeLines,
+  ComprehensiveReviewReport,
+  DeterministicTacticTag,
+  MoveConfidence,
+  RawEngineProof,
+} from '../review/types';
 
 export type PieceColor = 'w' | 'b';
 
@@ -143,6 +149,8 @@ export interface AnalyzedMove {
   winAfter: number;
   /** Math.max(0, winBefore - winAfter) */
   winLoss: number;
+  /** Clamped centipawn loss [0..1000] */
+  cpLoss?: number;
   /** [0..100] */
   moveAccuracy: number;
   /** Best move in the position before this move was played */
@@ -158,6 +166,19 @@ export interface AnalyzedMove {
   afterPvUci: string[];
   afterPvSan: string[];
   tacticalTags: TacticalTag[];
+  tacticTags22?: DeterministicTacticTag[];
+  coachCard?: CoachCardThreeLines;
+  tablebaseVerdictAr?: string | null;
+  confidence?: MoveConfidence;
+  engineChoiceRank?: number | null;
+  sharpness?: number | null;
+  goodAlternativesCount?: number | null;
+  evalDriftCp?: number | null;
+  timeLimitedHit?: boolean;
+  pvGapCp12?: number | null;
+  explanationLines?: string[];
+  classificationRuleCode?: string | null;
+  rawEngineProof?: RawEngineProof | null;
 }
 
 export type ClassificationCounts = Record<MoveClassification, number>;
@@ -174,6 +195,7 @@ export interface PlayerSummary {
   phaseAccuracy: PhaseAccuracy;
   counts: ClassificationCounts;
   avgWinLoss: number;
+  estimatedRating?: number | null;
 }
 
 export interface GameHeaders {
@@ -184,6 +206,8 @@ export interface GameHeaders {
   Date?: string;
   ECO?: string;
   Opening?: string;
+  WhiteElo?: number;
+  BlackElo?: number;
 }
 
 export interface GameAnalysisResult {
