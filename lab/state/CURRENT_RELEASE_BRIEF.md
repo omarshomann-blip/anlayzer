@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2027-01-02T09:58:21Z` | Cairo: `2027-01-02 11:58:21 EET`
-- HEAD: `126eec5 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2027-01-02T03:35:32Z`
+- Generated UTC: `2027-01-02T11:00:20Z` | Cairo: `2027-01-02 13:00:20 EET`
+- HEAD: `c739d92 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2027-01-02T09:58:26Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=PAUSED_MANUAL`
 - Campaign: `50 / 50` games | WATCHLIST: `8` | CONFIRMED: `3`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- c739d92 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-02)
 - 126eec5 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-02)
 - d9e1f25 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 - 67bc71c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 - 61debb9 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
-- 211f4d6 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -62,11 +62,11 @@
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52619549742`, sha `e18ed08a`)
 - `check-keys.yml`: `success` (run `52152159481`, sha `3b3f8d75`)
-- `chesslab-loop.yml`: `success` (run `53242748485`, sha `d9e1f25d`)
+- `chesslab-loop.yml`: `success` (run `53287853023`, sha `c739d921`)
 - `deploy-worker.yml`: `success` (run `52619949728`, sha `bdf31377`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `53281438179`, sha `126eec59`)
+- `update-live-context.yml`: `in_progress` (run `53287873402`, sha `c739d921`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
