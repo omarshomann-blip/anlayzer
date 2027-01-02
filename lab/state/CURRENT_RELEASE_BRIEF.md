@@ -1,7 +1,7 @@
 # ChessLab v8.0 — CURRENT_RELEASE_BRIEF (`epoch-002`)
 
-- Generated UTC: `2027-01-02T03:35:26Z` | Cairo: `2027-01-02 05:35:26 EET`
-- HEAD: `d9e1f25 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2027-01-01T23:16:10Z`
+- Generated UTC: `2027-01-02T09:58:21Z` | Cairo: `2027-01-02 11:58:21 EET`
+- HEAD: `126eec5 | chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] | 2027-01-02T03:35:32Z`
 - Version: `v8.0` | `SCRIPT_REV=800` | `EPOCH=epoch-002` | `STATUS=PAUSED_MANUAL`
 - Campaign: `50 / 50` games | WATCHLIST: `8` | CONFIRMED: `3`
 - `ANALYZER_HASH` live: `f24aba864808e4c2` | state: `f24aba864808e4c2` | labBundle: `f24aba864808e4c2`
@@ -9,11 +9,11 @@
 - `tuned_params.json`: enabled=`True` | `corpus.jsonl`: `0` rows
 
 ## Last 5 Commits
+- 126eec5 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-02)
 - d9e1f25 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 - 67bc71c chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 - 61debb9 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 - 211f4d6 chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
-- b78616d chore(context): update CURRENT_RELEASE_BRIEF.md [skip ci] (2027-01-01)
 
 ## Protected-Files Guard
 - CLEAN (no protected file touched in last non-`[skip ci]` commit)
@@ -45,7 +45,7 @@
 ## Workflows & Open PRs
 - `ai-watchdog.yml`: `success` (run `52713460624`, sha `7618ab63`)
 - `analyze-chess.yml`: `success` (run `52422052138`, sha `349cbaa5`)
-- `auto-tuner.yml`: `failure` (run `53127040155`, sha `211f4d63`)
+- `auto-tuner.yml`: `failure` (run `53281064929`, sha `126eec59`)
   - job `daily_tuner` failed log excerpt:
     - `raise SystemExit("ERROR: lab/tuner/corpus.jsonl is missing or empty after build step.")`
     - `raise SystemExit("ERROR: lab/tuner/corpus.jsonl contains 0 valid JSON objects.")`
@@ -57,7 +57,7 @@
     - `STOCKFISH_PATH: /usr/games/stockfish`
     - `TELEGRAM_BOT_TOKEN: ***`
     - `TELEGRAM_CHAT_ID: ***`
-    - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/53127040155`
+    - `RUN_URL: https://github.com/omarshomann-blip/anlayzer/actions/runs/53281064929`
     - `STEP_DEPS: success`
 - `benchmark-suite.yml`: `success` (run `51856968839`, sha `100eed23`)
 - `build-bundles.yml`: `success` (run `52619549742`, sha `e18ed08a`)
@@ -66,7 +66,7 @@
 - `deploy-worker.yml`: `success` (run `52619949728`, sha `bdf31377`)
 - `golden-test.yml`: `success` (run `52607800639`, sha `505b8207`)
 - `pr-guard.yml`: no runs
-- `update-live-context.yml`: `in_progress` (run `53242767293`, sha `d9e1f25d`)
+- `update-live-context.yml`: `in_progress` (run `53281438179`, sha `126eec59`)
 - `v8-clean-reset.yml`: `success` (run `52550167493`, sha `b4df5c85`)
 - Open PRs: 0
 
